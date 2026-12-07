@@ -989,6 +989,7 @@ function hostSub(h) {
   let cap = null;
   if (i.cap === "failed") cap = "capture error: " + (i.capErr || "failed");
   else if (i.cap === "ok" && i.gdi) cap = "sign-in capture (GDI)" + (i.desktop ? " · " + i.desktop : "");
+  if (i.rolledBack) cap = (cap ? cap + " · " : "") + "update " + i.rolledBack;
   return [i.user || "nobody signed in", `${n} display${n === 1 ? "" : "s"}`, i.version && "v" + i.version, behind && "update pending", i.viewers > 0 && `${i.viewers} watching`, cap].filter(Boolean).join(" · ");
 }
 function connectBtn(h, label, fid) {
