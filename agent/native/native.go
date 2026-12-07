@@ -1,0 +1,142 @@
+//go:build windows
+
+// Package native wraps the C++ capture/encode and audio core.
+package native
+
+/*
+#cgo CXXFLAGS: -std=c++17 -O2 -I${SRCDIR}/../third_party/opus
+#cgo LDFLAGS: -L${SRCDIR}/../third_party/opus -lopus -ld3d11 -ldxgi -lmfplat -lmfuuid -lmf -lole32 -loleaut32 -lwinmm -lavrt -luuid -lgdi32 -luser32 -lstdc++
+#include <stdlib.h>
+#include "capture.h"
+*/
+import "C"
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"unsafe"
+)
+
+type Monitor struct {
+	Index   int    `json:"i"`
+	Name    string `json:"name"`
+	X       int    `json:"x"`
+	Y       int    `json:"y"`
+	W       int    `json:"w"`
+	H       int    `json:"h"`
+	Primary bool   `json:"primary"`
+}
+
+type Info struct {
+	SrcW, SrcH, OutW, OutH int
+	Left, Top              int
+	Hardware               bool
+	Encoder                string
+	Desktop                string
+	GDI                    bool
+}
+
+type Cursor struct {
+	X, Y, Visible    int
+	Serial           int
+	W, H, HotX, HotY int
+	RGBA             []byte
+}
+
+var ErrRetry = errors.New("desktop in transition")
+var ErrReopen = errors.New("capture must be reopened")
+
+func Monitors() []Monitor {
+	buf := make([]byte, 8192)
+	n := C.nr_list_monitors((*C.char)(unsafe.Pointer(&buf[0])), C.int(len(buf)))
+	if n <= 0 {
+		return nil
+	}
+	var m []Monitor
+	json.Unmarshal(buf[:n], &m)
+	return m
+}
+
+func lastErr() string { return C.GoString(C.nr_last_error()) }
+
+// Open must be called from the locked capture thread.
+func Open(monitor, fps, kbps, maxW, maxH int) (Info, error) {
+	var ci C.nr_info
+	r := C.nr_open(C.int(monitor), C.int(fps), C.int(kbps), C.int(maxW), C.int(maxH), &ci)
+	if r == -3 {
+		return Info{}, fmt.Errorf("%w: %s", ErrRetry, lastErr())
+	}
+	if r != 0 {
+		return Info{}, errors.New(lastErr())
+	}
+	return Info{
+		SrcW: int(ci.src_w), SrcH: int(ci.src_h), OutW: int(ci.out_w), OutH: int(ci.out_h),
+		Left: int(ci.left), Top: int(ci.top), Hardware: ci.hw != 0,
+		Encoder: C.GoString(&ci.encoder[0]), Desktop: C.GoString(&ci.desktop[0]),
+		GDI: ci.gdi != 0,
+	}, nil
+}
+
+// Frame returns an encoded H.264 access unit (copied), or nil when nothing new.
+func Frame(timeoutMs int) ([]byte, bool, error) {
+	var p *C.uint8_t
+	var l, k C.int
+	r := C.nr_frame(C.int(timeoutMs), &p, &l, &k)
+	switch {
+	case r == 1:
+		return C.GoBytes(unsafe.Pointer(p), l), k != 0, nil
+	case r == 0:
+		return nil, false, nil
+	default:
+		return nil, false, fmt.Errorf("%w: %s", ErrReopen, lastErr())
+	}
+}
+
+func Close()              { C.nr_close() }
+func ForceKeyframe()      { C.nr_force_key() }
+func SetBitrate(kbps int) { C.nr_set_bitrate(C.int(kbps)) }
+
+// GetCursor returns the cursor position (top-left of the shape, monitor pixels) and,
+// withShape, an exact-size copy of the RGBA shape.
+func GetCursor(withShape bool) Cursor {
+	var c C.nr_cursor
+	cur := Cursor{}
+	n := int(C.nr_get_cursor(&c, nil, 0))
+	if withShape {
+		// The shape can change between the size query and the copy; retry a few times.
+		for i := 0; i < 3 && n > 0; i++ {
+			buf := make([]byte, n)
+			m := int(C.nr_get_cursor(&c, (*C.uint8_t)(unsafe.Pointer(&buf[0])), C.int(len(buf))))
+			if m == n {
+				cur.RGBA = buf
+				break
+			}
+			n = m
+		}
+	}
+	cur.X, cur.Y, cur.Visible = int(c.x), int(c.y), int(c.visible)
+	cur.Serial, cur.W, cur.H, cur.HotX, cur.HotY = int(c.shape_serial), int(c.w), int(c.h), int(c.hot_x), int(c.hot_y)
+	return cur
+}
+
+func AudioOpen(kbps int) error {
+	if r := C.nr_audio_open(C.int(kbps)); r != 0 {
+		return fmt.Errorf("audio open failed (%d)", int(r))
+	}
+	return nil
+}
+
+// AudioRead returns one 10 ms Opus packet, nil on timeout.
+func AudioRead(buf []byte, timeoutMs int) ([]byte, error) {
+	n := C.nr_audio_read((*C.uint8_t)(unsafe.Pointer(&buf[0])), C.int(len(buf)), C.int(timeoutMs))
+	if n < 0 {
+		return nil, errors.New("audio device lost")
+	}
+	if n == 0 {
+		return nil, nil
+	}
+	return buf[:n], nil
+}
+
+func AudioClose() { C.nr_audio_close() }

@@ -1,0 +1,50 @@
+// NEINER//REMOTE native core: DXGI capture + GPU color convert + Media Foundation H.264,
+// and WASAPI loopback + Opus audio. All video calls must happen on one OS thread.
+#pragma once
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    int src_w, src_h;      // captured monitor size (physical pixels)
+    int out_w, out_h;      // encoded size
+    int left, top;         // monitor position on the virtual desktop
+    int hw;                // 1 = hardware encoder, 0 = software
+    char encoder[128];     // encoder friendly name
+    char desktop[64];      // current input desktop name (Default / Winlogon)
+    int gdi;               // 1 = GDI BitBlt fallback (secure desktop), 0 = DXGI
+} nr_info;
+
+typedef struct {
+    int x, y;              // cursor position relative to monitor, source pixels
+    int visible;
+    int shape_serial;      // increments when the shape changes
+    int w, h, hot_x, hot_y;
+} nr_cursor;
+
+// Writes a JSON array of monitors into buf. Returns length or <0.
+int nr_list_monitors(char* buf, int buflen);
+
+// Opens capture+encoder. Returns 0 on success, <0 on error (see nr_last_error).
+// -3 means "desktop in transition, retry shortly".
+int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_info* info);
+
+// Captures and encodes. Returns 1 with a packet (valid until next call),
+// 0 if nothing new, -2 if capture must be reopened (desktop switch, mode change).
+int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key);
+
+void nr_force_key(void);           // thread safe
+void nr_set_bitrate(int kbps);     // thread safe
+int  nr_get_cursor(nr_cursor* c, uint8_t* rgba, int cap);  // copies shape if cap large enough
+void nr_close(void);
+const char* nr_last_error(void);
+
+// Audio (separate thread)
+int  nr_audio_open(int kbps);
+int  nr_audio_read(uint8_t* out, int cap, int timeout_ms); // returns bytes of one 10ms Opus packet, 0 none, <0 error
+void nr_audio_close(void);
+
+#ifdef __cplusplus
+}
+#endif

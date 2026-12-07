@@ -1,0 +1,979 @@
+// NEINER//REMOTE video core.
+// Pipeline: DXGI Desktop Duplication -> GPU copy -> D3D11 VideoProcessor (BGRA->NV12 + scale)
+//           -> Media Foundation H.264 (hardware async MFT, software sync fallback) -> Annex B.
+// Follows the input desktop so UAC prompts / lock screen / login screen are captured
+// (requires running as SYSTEM inside the console session).
+
+#define WIN32_LEAN_AND_MEAN
+#define COBJMACROS
+#include <windows.h>
+#include <timeapi.h>
+#include <d3d11.h>
+#include <dxgi1_2.h>
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mferror.h>
+#include <mftransform.h>
+#include <codecapi.h>
+#include <strmif.h>
+#include <stdio.h>
+#include <string.h>
+#include <vector>
+#include <deque>
+#include <string>
+#include <atomic>
+#include <mutex>
+#include <avrt.h>
+#include "capture.h"
+
+// Exported by mfplat but not declared in the MinGW headers. 100 ns units, QPC based.
+extern "C" LONGLONG WINAPI MFGetSystemTime(void);
+static inline LONGLONG now_hns() { return MFGetSystemTime(); }
+static const LONGLONG HNS_PER_MS = 10000;
+
+#ifndef MF_E_NO_EVENTS_AVAILABLE
+#define MF_E_NO_EVENTS_AVAILABLE ((HRESULT)0xC00D3E80L)
+#endif
+
+template <class T> static void SafeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
+
+// {1D39518C-E220-4DA8-A07F-BA172552D6B1}
+static const GUID NR_MFT_ENUM_ADAPTER_LUID = {0x1d39518c, 0xe220, 0x4da8, {0xa0, 0x7f, 0xba, 0x17, 0x25, 0x52, 0xd6, 0xb1}};
+static const IID NR_IID_ICodecAPI = {0x901db4c7, 0x31ce, 0x41a2, {0x85, 0xdc, 0x8f, 0xa0, 0xbf, 0x41, 0xb8, 0xda}};
+typedef HRESULT(WINAPI* PFN_MFTEnum2)(GUID, UINT32, const MFT_REGISTER_TYPE_INFO*, const MFT_REGISTER_TYPE_INFO*,
+                                      IMFAttributes*, IMFActivate***, UINT32*);
+
+static char g_err[512];
+static void seterr(const char* what, HRESULT hr) { snprintf(g_err, sizeof g_err, "%s (hr=0x%08lx)", what, (unsigned long)hr); }
+extern "C" const char* nr_last_error(void) { return g_err; }
+
+struct Packet { std::vector<uint8_t> data; bool key; };
+
+static struct State {
+    bool com = false, mf = false;
+    HDESK desk = nullptr;
+    char deskname[64] = {0};
+
+    ID3D11Device* dev = nullptr;
+    ID3D11DeviceContext* ctx = nullptr;
+    ID3D11VideoDevice* vdev = nullptr;
+    ID3D11VideoContext* vctx = nullptr;
+    ID3D11VideoProcessorEnumerator* vpe = nullptr;
+    ID3D11VideoProcessor* vp = nullptr;
+    IDXGIOutputDuplication* dup = nullptr;
+    ID3D11Texture2D* bgra = nullptr;                // our copy of the desktop (texture orientation)
+    int texW = 0, texH = 0;                         // duplicated texture size (panel orientation)
+    bool rotated = false;
+    bool gdi = false;                               // secure-desktop GDI BitBlt fallback (no DXGI dup)
+    HBITMAP gdiBmp = nullptr;                        // top-down BGRA DIB for the GDI path
+    void* gdiBits = nullptr;
+    char openDesk[64] = {0};                         // input desktop name at open, to detect a switch
+    ID3D11VideoProcessorInputView* inView = nullptr;
+    static const int RING = 4;
+    ID3D11Texture2D* nv12[RING] = {};
+    ID3D11VideoProcessorOutputView* outView[RING] = {};
+    ID3D11Texture2D* staging = nullptr;              // software path readback
+    int ringPos = 0, lastNv12 = -1;
+    LUID luid{};
+
+    IMFDXGIDeviceManager* devmgr = nullptr;
+    UINT devToken = 0;
+    IMFTransform* mft = nullptr;
+    IMFMediaEventGenerator* events = nullptr;
+    ICodecAPI* codec = nullptr;
+    bool async = false, hw = false, providesSamples = false;
+    DWORD outBufSize = 0;
+    IMFSample* outSample = nullptr;                  // reused output sample (software / sync path)
+    IMFMediaBuffer* outBuf = nullptr;
+    int needInput = 0;
+    std::vector<uint8_t> seqHeader;
+
+    int srcW = 0, srcH = 0, outW = 0, outH = 0, fps = 60, kbps = 8000;
+    int left = 0, top = 0;
+    // Timing, all in 100 ns units from MFGetSystemTime.
+    LONGLONG t0 = 0;                // stream epoch (reset in nr_open)
+    LONGLONG lastTs = -1;           // last input sample time (relative to t0)
+    LONGLONG wantTs = -1;           // sample time of the frame we are waiting to come out
+    LONGLONG lastOutTs = -1;        // sample time of the newest output
+    LONGLONG lastEncHns = 0, lastNewFrameHns = 0;
+    bool dirty = false;             // bgra holds a frame that has not been encoded yet
+
+    bool timerPeriod = false;       // timeBeginPeriod(1) active
+    HANDLE mmTask = nullptr;        // MMCSS registration of the capture thread
+    std::deque<Packet> queue;
+    Packet current;
+    char encName[128] = {0};
+    bool open = false;
+
+    // cursor
+    std::mutex curMu;
+    nr_cursor cur{};
+    std::vector<uint8_t> curRGBA;
+    std::vector<uint8_t> shapeBuf;
+} S;
+
+static std::atomic<int> g_forceKey{0};
+static std::atomic<int> g_newKbps{0};
+
+// ---------------------------------------------------------------- desktop
+
+static bool attach_input_desktop() {
+    HDESK d = OpenInputDesktop(0, FALSE, GENERIC_ALL);
+    if (!d) return false;
+    char name[64] = {0};
+    DWORD n = 0;
+    GetUserObjectInformationA(d, UOI_NAME, name, sizeof name - 1, &n);
+    if (!SetThreadDesktop(d)) {
+        CloseDesktop(d);
+        return false;
+    }
+    if (S.desk) CloseDesktop(S.desk);
+    S.desk = d;
+    strncpy(S.deskname, name, sizeof S.deskname - 1);
+    return true;
+}
+
+// ---------------------------------------------------------------- monitors
+
+struct Mon { IDXGIAdapter1* adapter; IDXGIOutput* output; DXGI_OUTPUT_DESC desc; };
+
+static void enum_monitors(std::vector<Mon>& out) {
+    IDXGIFactory1* f = nullptr;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&f))) return;
+    IDXGIAdapter1* a = nullptr;
+    for (UINT i = 0; f->EnumAdapters1(i, &a) != DXGI_ERROR_NOT_FOUND; i++) {
+        IDXGIOutput* o = nullptr;
+        bool used = false;
+        for (UINT j = 0; a->EnumOutputs(j, &o) != DXGI_ERROR_NOT_FOUND; j++) {
+            DXGI_OUTPUT_DESC d;
+            o->GetDesc(&d);
+            if (d.AttachedToDesktop) {
+                a->AddRef();
+                out.push_back({a, o, d});
+                used = true;
+            } else {
+                o->Release();
+            }
+        }
+        (void)used;
+        a->Release();
+    }
+    f->Release();
+    // primary monitor (contains 0,0) first
+    for (size_t i = 0; i < out.size(); i++) {
+        RECT r = out[i].desc.DesktopCoordinates;
+        if (r.left == 0 && r.top == 0 && i != 0) { std::swap(out[0], out[i]); break; }
+    }
+}
+
+static void free_monitors(std::vector<Mon>& v) {
+    for (auto& m : v) { m.output->Release(); m.adapter->Release(); }
+    v.clear();
+}
+
+extern "C" int nr_list_monitors(char* buf, int buflen) {
+    std::vector<Mon> mons;
+    enum_monitors(mons);
+    std::string s = "[";
+    for (size_t i = 0; i < mons.size(); i++) {
+        RECT r = mons[i].desc.DesktopCoordinates;
+        char name[64];
+        WideCharToMultiByte(CP_UTF8, 0, mons[i].desc.DeviceName, -1, name, sizeof name, nullptr, nullptr);
+        std::string esc;
+        for (char* p = name; *p; p++) { if (*p == '\\' || *p == '"') esc += '\\'; esc += *p; }
+        char item[320];
+        snprintf(item, sizeof item, "%s{\"i\":%d,\"name\":\"%s\",\"x\":%ld,\"y\":%ld,\"w\":%ld,\"h\":%ld,\"primary\":%s}", i ? "," : "",
+                 (int)i, esc.c_str(), r.left, r.top, r.right - r.left, r.bottom - r.top,
+                 (r.left == 0 && r.top == 0) ? "true" : "false");
+        s += item;
+    }
+    s += "]";
+    free_monitors(mons);
+    if ((int)s.size() + 1 > buflen) return -1;
+    memcpy(buf, s.c_str(), s.size() + 1);
+    return (int)s.size();
+}
+
+// ---------------------------------------------------------------- encoder
+
+static HRESULT set_var_u4(const GUID& g, ULONG v) {
+    if (!S.codec) return E_NOINTERFACE;
+    VARIANT var; VariantInit(&var); var.vt = VT_UI4; var.ulVal = v;
+    return S.codec->SetValue(&g, &var);
+}
+static HRESULT set_var_bool(const GUID& g, bool v) {
+    if (!S.codec) return E_NOINTERFACE;
+    VARIANT var; VariantInit(&var); var.vt = VT_BOOL; var.boolVal = v ? VARIANT_TRUE : VARIANT_FALSE;
+    return S.codec->SetValue(&g, &var);
+}
+
+// VBV buffer of ~2 frames at the current rate: smaller buffer => less encoder
+// output buffering => lower glass-to-glass latency, while still keeping frame
+// sizes even enough to avoid bitrate spikes that stall the network.
+static void apply_buffer_size() {
+    unsigned long long b = (unsigned long long)S.kbps * 1000ULL / 8ULL / (unsigned long long)(S.fps > 0 ? S.fps : 60) * 2ULL;
+    if (b < 4096) b = 4096;
+    set_var_u4(CODECAPI_AVEncCommonBufferSize, (ULONG)b);
+}
+
+static HRESULT configure_types(IMFTransform* t, UINT32 profile) {
+    HRESULT hr;
+    IMFMediaType* out = nullptr;
+    MFCreateMediaType(&out);
+    out->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+    out->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
+    out->SetUINT32(MF_MT_AVG_BITRATE, S.kbps * 1000);
+    MFSetAttributeSize(out, MF_MT_FRAME_SIZE, S.outW, S.outH);
+    MFSetAttributeRatio(out, MF_MT_FRAME_RATE, S.fps, 1);
+    MFSetAttributeRatio(out, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
+    out->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
+    out->SetUINT32(MF_MT_MPEG2_PROFILE, profile);
+    hr = t->SetOutputType(0, out, 0);
+    out->Release();
+    if (FAILED(hr)) return hr;
+
+    IMFMediaType* in = nullptr;
+    MFCreateMediaType(&in);
+    in->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+    in->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
+    MFSetAttributeSize(in, MF_MT_FRAME_SIZE, S.outW, S.outH);
+    MFSetAttributeRatio(in, MF_MT_FRAME_RATE, S.fps, 1);
+    MFSetAttributeRatio(in, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
+    in->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
+    hr = t->SetInputType(0, in, 0);
+    in->Release();
+    if (SUCCEEDED(hr)) return hr;
+
+    // Some encoders insist on one of their own advertised input types.
+    for (DWORD i = 0;; i++) {
+        IMFMediaType* av = nullptr;
+        if (FAILED(t->GetInputAvailableType(0, i, &av))) break;
+        GUID sub{};
+        av->GetGUID(MF_MT_SUBTYPE, &sub);
+        if (sub == MFVideoFormat_NV12) {
+            MFSetAttributeSize(av, MF_MT_FRAME_SIZE, S.outW, S.outH);
+            MFSetAttributeRatio(av, MF_MT_FRAME_RATE, S.fps, 1);
+            hr = t->SetInputType(0, av, 0);
+            av->Release();
+            if (SUCCEEDED(hr)) return hr;
+        } else {
+            av->Release();
+        }
+    }
+    return hr;
+}
+
+static HRESULT setup_mft(IMFTransform* t, bool hardware) {
+    HRESULT hr;
+    if (hardware) {
+        IMFAttributes* attrs = nullptr;
+        if (SUCCEEDED(t->GetAttributes(&attrs)) && attrs) {
+            UINT32 isAsync = 0;
+            attrs->GetUINT32(MF_TRANSFORM_ASYNC, &isAsync);
+            if (isAsync) attrs->SetUINT32(MF_TRANSFORM_ASYNC_UNLOCK, TRUE);
+            S.async = isAsync != 0;
+            attrs->SetUINT32(MF_LOW_LATENCY, TRUE);
+            attrs->Release();
+        }
+        hr = t->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, (ULONG_PTR)S.devmgr);
+        if (FAILED(hr)) return hr;
+    } else {
+        S.async = false;
+        IMFAttributes* attrs = nullptr;
+        if (SUCCEEDED(t->GetAttributes(&attrs)) && attrs) { attrs->SetUINT32(MF_LOW_LATENCY, TRUE); attrs->Release(); }
+    }
+
+    // Codec settings must be applied before media types on several drivers.
+    t->QueryInterface(NR_IID_ICodecAPI, (void**)&S.codec);
+    set_var_bool(CODECAPI_AVLowLatencyMode, true);
+    set_var_u4(CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_CBR);
+    set_var_u4(CODECAPI_AVEncCommonMeanBitRate, S.kbps * 1000);
+    apply_buffer_size();
+    set_var_u4(CODECAPI_AVEncMPVGOPSize, S.fps * 120);   // keyframes on demand (PLI) instead
+    set_var_u4(CODECAPI_AVEncMPVDefaultBPictureCount, 0);
+    // Single reference frame: smallest decoded-picture buffer, no multi-ref
+    // lookahead on the encoder, and the decoder can output each frame the
+    // instant it arrives. Lowest-latency choice for screen/game streaming.
+    // (Ignored harmlessly by encoders that don't expose it.)
+    set_var_u4(CODECAPI_AVEncVideoMaxNumRefFrame, 1);
+
+    hr = configure_types(t, eAVEncH264VProfile_ConstrainedBase);
+    if (FAILED(hr)) hr = configure_types(t, eAVEncH264VProfile_Base);
+    if (FAILED(hr)) hr = configure_types(t, eAVEncH264VProfile_Main);
+    if (FAILED(hr)) return hr;
+
+    MFT_OUTPUT_STREAM_INFO si{};
+    t->GetOutputStreamInfo(0, &si);
+    S.providesSamples = (si.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) != 0;
+    S.outBufSize = si.cbSize ? si.cbSize : (DWORD)(S.outW * S.outH * 3 / 2);
+
+    if (S.async) {
+        hr = t->QueryInterface(IID_PPV_ARGS(&S.events));
+        if (FAILED(hr)) return hr;
+    }
+    t->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+    t->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
+    t->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+    return S_OK;
+}
+
+static void teardown_mft() {
+    if (S.mft) {
+        S.mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+        S.mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+        IMFShutdown* sh = nullptr;
+        if (SUCCEEDED(S.mft->QueryInterface(IID_PPV_ARGS(&sh)))) { sh->Shutdown(); sh->Release(); }
+    }
+    SafeRelease(S.events);
+    SafeRelease(S.codec);
+    SafeRelease(S.mft);
+    SafeRelease(S.outBuf);
+    SafeRelease(S.outSample);
+    S.needInput = 0;
+}
+
+static bool try_encoders(bool hardware) {
+    MFT_REGISTER_TYPE_INFO in = {MFMediaType_Video, MFVideoFormat_NV12};
+    MFT_REGISTER_TYPE_INFO out = {MFMediaType_Video, MFVideoFormat_H264};
+    IMFActivate** acts = nullptr;
+    UINT32 n = 0;
+    UINT32 flags = (hardware ? MFT_ENUM_FLAG_HARDWARE : MFT_ENUM_FLAG_SYNCMFT) | MFT_ENUM_FLAG_SORTANDFILTER;
+
+    if (hardware) {
+        // Prefer the encoder on the same GPU as the captured monitor (hybrid laptops).
+        HMODULE m = GetModuleHandleA("mfplat.dll");
+        PFN_MFTEnum2 enum2 = m ? (PFN_MFTEnum2)GetProcAddress(m, "MFTEnum2") : nullptr;
+        if (enum2) {
+            IMFAttributes* a = nullptr;
+            MFCreateAttributes(&a, 1);
+            a->SetBlob(NR_MFT_ENUM_ADAPTER_LUID, (const UINT8*)&S.luid, sizeof S.luid);
+            if (FAILED(enum2(MFT_CATEGORY_VIDEO_ENCODER, flags, &in, &out, a, &acts, &n))) { acts = nullptr; n = 0; }
+            a->Release();
+        }
+    }
+    if (n == 0) {
+        if (FAILED(MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, flags, &in, &out, &acts, &n))) return false;
+    }
+
+    bool ok = false;
+    for (UINT32 i = 0; i < n && !ok; i++) {
+        IMFTransform* t = nullptr;
+        if (FAILED(acts[i]->ActivateObject(IID_PPV_ARGS(&t)))) continue;
+        WCHAR* wname = nullptr; UINT32 wl = 0;
+        acts[i]->GetAllocatedString(MFT_FRIENDLY_NAME_Attribute, &wname, &wl);
+        S.mft = t;
+        HRESULT hr = setup_mft(t, hardware);
+        if (SUCCEEDED(hr)) {
+            ok = true;
+            S.hw = hardware;
+            if (wname) WideCharToMultiByte(CP_UTF8, 0, wname, -1, S.encName, sizeof S.encName, nullptr, nullptr);
+            else strcpy(S.encName, hardware ? "Hardware H.264" : "Software H.264");
+        } else {
+            seterr("encoder setup failed", hr);
+            teardown_mft();
+            acts[i]->ShutdownObject();
+        }
+        if (wname) CoTaskMemFree(wname);
+    }
+    for (UINT32 i = 0; i < n; i++) acts[i]->Release();
+    CoTaskMemFree(acts);
+    return ok;
+}
+
+// ---------------------------------------------------------------- output handling
+
+static bool has_nal(const uint8_t* p, size_t n, int type) {
+    for (size_t i = 0; i + 4 < n; i++) {
+        if (p[i] == 0 && p[i + 1] == 0 && (p[i + 2] == 1 || (p[i + 2] == 0 && p[i + 3] == 1))) {
+            size_t h = p[i + 2] == 1 ? i + 3 : i + 4;
+            if (h < n && (p[h] & 0x1f) == type) return true;
+            i = h;
+        }
+    }
+    return false;
+}
+
+static void grab_seq_header() {
+    if (!S.seqHeader.empty() || !S.mft) return;
+    IMFMediaType* t = nullptr;
+    if (FAILED(S.mft->GetOutputCurrentType(0, &t))) return;
+    UINT32 sz = 0;
+    if (SUCCEEDED(t->GetBlobSize(MF_MT_MPEG_SEQUENCE_HEADER, &sz)) && sz > 0) {
+        S.seqHeader.resize(sz);
+        t->GetBlob(MF_MT_MPEG_SEQUENCE_HEADER, S.seqHeader.data(), sz, nullptr);
+    }
+    t->Release();
+}
+
+static HRESULT pull_output() {
+    MFT_OUTPUT_DATA_BUFFER odb{};
+    IMFSample* own = nullptr;
+    if (!S.providesSamples) {
+        // One sample/buffer reused for every call; the data is copied out below.
+        if (!S.outSample) {
+            if (FAILED(MFCreateSample(&S.outSample))) return E_OUTOFMEMORY;
+            if (FAILED(MFCreateMemoryBuffer(S.outBufSize, &S.outBuf))) { SafeRelease(S.outSample); return E_OUTOFMEMORY; }
+            S.outSample->AddBuffer(S.outBuf);
+        }
+        S.outBuf->SetCurrentLength(0);
+        own = S.outSample;
+        odb.pSample = own;
+    }
+    DWORD status = 0;
+    HRESULT hr = S.mft->ProcessOutput(0, 1, &odb, &status);
+    if (odb.pEvents) odb.pEvents->Release();
+    if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
+        IMFMediaType* t = nullptr;
+        if (SUCCEEDED(S.mft->GetOutputAvailableType(0, 0, &t))) { S.mft->SetOutputType(0, t, 0); t->Release(); }
+        S.seqHeader.clear();
+        return hr;
+    }
+    if (FAILED(hr)) return hr;
+
+    IMFSample* smp = odb.pSample;
+    if (smp) {
+        LONGLONG st = 0;
+        if (SUCCEEDED(smp->GetSampleTime(&st))) { if (st > S.lastOutTs) S.lastOutTs = st; }
+        else S.lastOutTs = S.wantTs;  // encoder does not stamp outputs: assume it is the newest
+        IMFMediaBuffer* buf = nullptr;
+        if (SUCCEEDED(smp->ConvertToContiguousBuffer(&buf))) {
+            BYTE* p = nullptr; DWORD len = 0;
+            if (SUCCEEDED(buf->Lock(&p, nullptr, &len))) {
+                Packet pk;
+                UINT32 clean = 0;
+                smp->GetUINT32(MFSampleExtension_CleanPoint, &clean);
+                pk.key = clean != 0 || has_nal(p, len, 5);
+                if (pk.key) {
+                    grab_seq_header();
+                    if (!has_nal(p, len, 7) && !S.seqHeader.empty())
+                        pk.data.insert(pk.data.end(), S.seqHeader.begin(), S.seqHeader.end());
+                }
+                pk.data.insert(pk.data.end(), p, p + len);
+                buf->Unlock();
+                S.queue.push_back(std::move(pk));
+            }
+            buf->Release();
+        }
+        if (smp != own) smp->Release();
+    }
+    return S_OK;
+}
+
+// Async MFT event pump. Drains all pending events; with wantOutput it keeps waiting until the
+// output for the most recently submitted frame (S.wantTs) arrived, or maxWaitMs expired.
+static void pump(bool wantOutput, int maxWaitMs) {
+    if (!S.events) return;
+    LONGLONG start = now_hns();
+    for (;;) {
+        IMFMediaEvent* ev = nullptr;
+        HRESULT hr = S.events->GetEvent(MF_EVENT_FLAG_NO_WAIT, &ev);
+        if (hr == MF_E_NO_EVENTS_AVAILABLE) {
+            if (!wantOutput || S.lastOutTs >= S.wantTs) break;
+            if (now_hns() - start >= (LONGLONG)maxWaitMs * HNS_PER_MS) break;
+            Sleep(1);
+            continue;
+        }
+        if (FAILED(hr)) break;
+        MediaEventType t = MEUnknown;
+        ev->GetType(&t);
+        ev->Release();
+        if (t == METransformNeedInput) S.needInput++;
+        else if (t == METransformHaveOutput) pull_output();
+    }
+}
+
+static void apply_pending() {
+    int k = g_newKbps.exchange(0);
+    if (k > 0 && k != S.kbps) {
+        S.kbps = k;
+        set_var_u4(CODECAPI_AVEncCommonMeanBitRate, k * 1000);
+        apply_buffer_size();
+    }
+    if (g_forceKey.exchange(0)) set_var_u4(CODECAPI_AVEncVideoForceKeyFrame, 1);
+}
+
+static HRESULT encode_texture(int idx) {
+    apply_pending();
+    IMFMediaBuffer* buf = nullptr;
+    IMFSample* smp = nullptr;
+    HRESULT hr;
+
+    if (S.hw) {
+        hr = MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), S.nv12[idx], 0, FALSE, &buf);
+        if (FAILED(hr)) return hr;
+        IMF2DBuffer* b2 = nullptr;
+        DWORD len = 0;
+        if (SUCCEEDED(buf->QueryInterface(IID_PPV_ARGS(&b2)))) { b2->GetContiguousLength(&len); b2->Release(); }
+        buf->SetCurrentLength(len);
+    } else {
+        // Software encoder: read NV12 back to system memory.
+        S.ctx->CopyResource(S.staging, S.nv12[idx]);
+        D3D11_MAPPED_SUBRESOURCE m;
+        hr = S.ctx->Map(S.staging, 0, D3D11_MAP_READ, 0, &m);
+        if (FAILED(hr)) return hr;
+        DWORD size = S.outW * S.outH * 3 / 2;
+        MFCreateMemoryBuffer(size, &buf);
+        BYTE* dst = nullptr;
+        buf->Lock(&dst, nullptr, nullptr);
+        const BYTE* src = (const BYTE*)m.pData;
+        for (int y = 0; y < S.outH; y++) memcpy(dst + y * S.outW, src + y * m.RowPitch, S.outW);
+        const BYTE* uv = src + m.RowPitch * S.outH;
+        for (int y = 0; y < S.outH / 2; y++) memcpy(dst + S.outW * S.outH + y * S.outW, uv + y * m.RowPitch, S.outW);
+        buf->Unlock();
+        buf->SetCurrentLength(size);
+        S.ctx->Unmap(S.staging, 0);
+    }
+
+    MFCreateSample(&smp);
+    smp->AddBuffer(buf);
+    buf->Release();
+    // Real capture timestamps (strictly increasing) so the encoder's rate control sees true pacing.
+    LONGLONG ts = now_hns() - S.t0;
+    if (ts <= S.lastTs) ts = S.lastTs + 1;
+    LONGLONG dur = S.lastTs < 0 ? 10000000LL / S.fps : ts - S.lastTs;
+    S.lastTs = ts;
+    smp->SetSampleTime(ts);
+    smp->SetSampleDuration(dur);
+
+    S.lastEncHns = now_hns();
+    if (S.async) {
+        if (S.needInput == 0) pump(false, 0);
+        LONGLONG w0 = now_hns();
+        while (S.needInput == 0 && now_hns() - w0 < 40 * HNS_PER_MS) { Sleep(1); pump(false, 0); }
+        if (S.needInput == 0) { smp->Release(); return S_FALSE; }  // encoder busy: drop frame
+        S.wantTs = ts;
+        hr = S.mft->ProcessInput(0, smp, 0);
+        smp->Release();
+        if (FAILED(hr)) return hr;
+        S.needInput--;
+        pump(true, 33);
+    } else {
+        S.wantTs = ts;
+        hr = S.mft->ProcessInput(0, smp, 0);
+        smp->Release();
+        if (FAILED(hr)) return hr;
+        while (SUCCEEDED(pull_output())) {}
+    }
+    return S_OK;
+}
+
+// ---------------------------------------------------------------- cursor
+
+static void update_cursor(const DXGI_OUTDUPL_FRAME_INFO& fi) {
+    std::lock_guard<std::mutex> lk(S.curMu);
+    if (fi.LastMouseUpdateTime.QuadPart != 0) {
+        S.cur.x = fi.PointerPosition.Position.x;
+        S.cur.y = fi.PointerPosition.Position.y;
+        S.cur.visible = fi.PointerPosition.Visible ? 1 : 0;
+    }
+    if (fi.PointerShapeBufferSize == 0) return;
+    if (S.shapeBuf.size() < fi.PointerShapeBufferSize) S.shapeBuf.resize(fi.PointerShapeBufferSize);
+    UINT req = 0;
+    DXGI_OUTDUPL_POINTER_SHAPE_INFO si{};
+    if (FAILED(S.dup->GetFramePointerShape((UINT)S.shapeBuf.size(), S.shapeBuf.data(), &req, &si))) return;
+    int w = si.Width, h = si.Height;
+    const uint8_t* src = S.shapeBuf.data();
+    if (si.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME) h /= 2;
+    if (w <= 0 || h <= 0 || w > 256 || h > 256) return;
+    S.curRGBA.assign((size_t)w * h * 4, 0);
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            uint8_t* d = &S.curRGBA[((size_t)y * w + x) * 4];
+            if (si.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME) {
+                int andBit = (src[y * si.Pitch + x / 8] >> (7 - x % 8)) & 1;
+                int xorBit = (src[(y + h) * si.Pitch + x / 8] >> (7 - x % 8)) & 1;
+                if (andBit && !xorBit) continue;                 // transparent
+                uint8_t c = (!andBit && xorBit) ? 255 : 0;       // white, black, or invert->black
+                d[0] = d[1] = d[2] = c; d[3] = 255;
+            } else {
+                const uint8_t* s = src + y * si.Pitch + x * 4;   // BGRA
+                if (si.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR) {
+                    d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; d[3] = s[3];
+                } else {                                          // masked color
+                    bool xorPix = s[3] == 0xFF;
+                    if (xorPix && (s[0] | s[1] | s[2]) == 0) continue;
+                    d[0] = xorPix ? 0 : s[2]; d[1] = xorPix ? 0 : s[1]; d[2] = xorPix ? 0 : s[0]; d[3] = 255;
+                }
+            }
+        }
+    }
+    S.cur.w = w; S.cur.h = h;
+    S.cur.hot_x = si.HotSpot.x; S.cur.hot_y = si.HotSpot.y;
+    S.cur.shape_serial++;
+}
+
+extern "C" int nr_get_cursor(nr_cursor* c, uint8_t* rgba, int cap) {
+    std::lock_guard<std::mutex> lk(S.curMu);
+    *c = S.cur;
+    int need = (int)S.curRGBA.size();
+    if (rgba && need > 0 && cap >= need) memcpy(rgba, S.curRGBA.data(), need);
+    return need;
+}
+
+// ---------------------------------------------------------------- open/close
+
+static void release_video() {
+    teardown_mft();
+    if (S.devmgr) SafeRelease(S.devmgr);
+    for (int i = 0; i < State::RING; i++) { SafeRelease(S.outView[i]); SafeRelease(S.nv12[i]); }
+    SafeRelease(S.staging);
+    SafeRelease(S.inView);
+    SafeRelease(S.bgra);
+    SafeRelease(S.vp);
+    SafeRelease(S.vpe);
+    SafeRelease(S.vctx);
+    SafeRelease(S.vdev);
+    if (S.dup) { S.dup->ReleaseFrame(); SafeRelease(S.dup); }
+    if (S.gdiBmp) { DeleteObject(S.gdiBmp); S.gdiBmp = nullptr; S.gdiBits = nullptr; }
+    S.gdi = false; S.openDesk[0] = 0;
+    SafeRelease(S.ctx);
+    SafeRelease(S.dev);
+    S.queue.clear();
+    S.seqHeader.clear();
+    S.lastNv12 = -1;
+    S.dirty = false;
+    S.open = false;
+}
+
+extern "C" void nr_close(void) {
+    release_video();
+    if (S.mmTask) { AvRevertMmThreadCharacteristics(S.mmTask); S.mmTask = nullptr; }
+    if (S.timerPeriod) { timeEndPeriod(1); S.timerPeriod = false; }
+}
+
+// For 90/270 rotation we assume the duplicated texture is the transpose of the desktop size.
+// If a driver hands us the other layout, flip the assumption once and reopen.
+static bool g_flipTex = false;
+
+static HRESULT encode_dirty(); // defined after nr_open
+
+// gdi_setup allocates a top-down 32-bit BGRA DIB the size of the secure desktop,
+// so the GDI BitBlt fallback can copy the sign-in screen into it and reuse the
+// existing D3D11/encoder pipeline.
+static bool gdi_setup(int w, int h) {
+    if (S.gdiBmp) { DeleteObject(S.gdiBmp); S.gdiBmp = nullptr; S.gdiBits = nullptr; }
+    BITMAPINFO bi = {};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h; // negative -> top-down, matching the D3D texture
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    HDC scr = GetDC(nullptr);
+    S.gdiBmp = CreateDIBSection(scr, &bi, DIB_RGB_COLORS, &S.gdiBits, nullptr, 0);
+    if (scr) ReleaseDC(nullptr, scr);
+    return S.gdiBmp && S.gdiBits;
+}
+
+// gdi_tick captures the current (secure) desktop with BitBlt, uploads it into the
+// bgra texture and encodes one frame. Returns 1 if a frame was produced, 0 on a
+// transient miss, or -2 to request a reopen (e.g. the user signed in and the
+// desktop switched back to Default, where the faster DXGI path works again).
+static int gdi_tick() {
+    attach_input_desktop(); // follow the input desktop (Winlogon <-> Default)
+    if (strncmp(S.deskname, S.openDesk, sizeof S.openDesk) != 0) { seterr("desktop switched", 0); return -2; }
+    HDC scr = GetDC(nullptr);
+    if (!scr) return 0;
+    HDC mem = CreateCompatibleDC(scr);
+    HGDIOBJ old = SelectObject(mem, S.gdiBmp);
+    BOOL ok = BitBlt(mem, 0, 0, S.texW, S.texH, scr, S.left, S.top, SRCCOPY | CAPTUREBLT);
+    SelectObject(mem, old);
+    DeleteDC(mem);
+    ReleaseDC(nullptr, scr);
+    if (!ok || !S.gdiBits) return 0;
+    S.ctx->UpdateSubresource(S.bgra, 0, nullptr, S.gdiBits, S.texW * 4, 0);
+    if (FAILED(encode_dirty())) return -2;
+    S.lastEncHns = now_hns();
+    S.lastNewFrameHns = S.lastEncHns;
+    return 1;
+}
+
+extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_info* info) {
+    release_video();
+    g_err[0] = 0;
+    static thread_local bool comInit = false;
+    if (!comInit) { CoInitializeEx(nullptr, COINIT_MULTITHREADED); comInit = true; }
+    if (!S.timerPeriod) { timeBeginPeriod(1); S.timerPeriod = true; }
+    if (!S.mmTask) { DWORD ti = 0; S.mmTask = AvSetMmThreadCharacteristicsW(L"Capture", &ti); }
+    if (!S.mf) { if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET))) { seterr("MFStartup", E_FAIL); return -1; } S.mf = true; }
+
+    attach_input_desktop();
+
+    S.fps = fps < 5 ? 5 : (fps > 240 ? 240 : fps);
+    S.kbps = kbps < 300 ? 300 : kbps;
+    S.t0 = now_hns();
+    S.lastTs = S.wantTs = S.lastOutTs = -1;
+
+    std::vector<Mon> mons;
+    enum_monitors(mons);
+    if (mons.empty()) { seterr("no monitors (desktop in transition?)", E_FAIL); return -3; }
+    if (monitor < 0 || monitor >= (int)mons.size()) monitor = 0;
+    Mon& m = mons[monitor];
+    DXGI_ADAPTER_DESC1 ad;
+    m.adapter->GetDesc1(&ad);
+    S.luid = ad.AdapterLuid;
+    RECT r = m.desc.DesktopCoordinates;
+    S.left = r.left; S.top = r.top;
+    int deskW = r.right - r.left, deskH = r.bottom - r.top;
+
+    D3D_FEATURE_LEVEL fl;
+    HRESULT hr = D3D11CreateDevice(m.adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr,
+                                   D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0,
+                                   D3D11_SDK_VERSION, &S.dev, &fl, &S.ctx);
+    if (FAILED(hr)) { free_monitors(mons); seterr("D3D11CreateDevice", hr); return -1; }
+    ID3D10Multithread* mt = nullptr;
+    if (SUCCEEDED(S.dev->QueryInterface(IID_PPV_ARGS(&mt)))) { mt->SetMultithreadProtected(TRUE); mt->Release(); }
+    IDXGIDevice* dxd = nullptr;
+    if (SUCCEEDED(S.dev->QueryInterface(IID_PPV_ARGS(&dxd)))) { dxd->SetGPUThreadPriority(7); dxd->Release(); }
+
+    IDXGIOutput1* o1 = nullptr;
+    hr = m.output->QueryInterface(IID_PPV_ARGS(&o1));
+    if (SUCCEEDED(hr)) { hr = o1->DuplicateOutput(S.dev, &S.dup); o1->Release(); }
+    free_monitors(mons);
+    D3D11_VIDEO_PROCESSOR_ROTATION rot = D3D11_VIDEO_PROCESSOR_ROTATION_IDENTITY;
+    if (FAILED(hr)) {
+        // DXGI Desktop Duplication fails on the secure desktop (sign-in / UAC / lock
+        // screen) and in some VMs/basic display adapters. We already have a working
+        // D3D11 device for this monitor, so fall back to a GDI BitBlt capture for ANY
+        // DuplicateOutput failure: the login screen stays visible and typeable, and
+        // gdi_tick requests a reopen (-2) the moment the desktop switches back to one
+        // where the faster DXGI path works.
+        if (deskW <= 0 || deskH <= 0 || !gdi_setup(deskW, deskH)) {
+            seterr("GDI fallback setup", hr); release_video(); return -3;
+        }
+        S.gdi = true; S.rotated = false;
+        S.srcW = deskW; S.srcH = deskH; S.texW = deskW; S.texH = deskH;
+    } else {
+        DXGI_OUTDUPL_DESC dd;
+        S.dup->GetDesc(&dd);
+        // Cap capture/encode fps at the panel's refresh rate.
+        if (dd.ModeDesc.RefreshRate.Denominator > 0) {
+            int refresh = (int)((dd.ModeDesc.RefreshRate.Numerator + dd.ModeDesc.RefreshRate.Denominator / 2) / dd.ModeDesc.RefreshRate.Denominator);
+            if (refresh >= 24 && refresh < S.fps) S.fps = refresh;
+        }
+        S.srcW = dd.ModeDesc.Width; S.srcH = dd.ModeDesc.Height;
+        if (deskW > 0 && deskH > 0 && S.srcW == deskH && S.srcH == deskW && deskW != deskH) { S.srcW = deskW; S.srcH = deskH; }
+        S.texW = S.srcW; S.texH = S.srcH;
+        switch (dd.Rotation) {
+        case DXGI_MODE_ROTATION_ROTATE90: rot = D3D11_VIDEO_PROCESSOR_ROTATION_90; break;
+        case DXGI_MODE_ROTATION_ROTATE180: rot = D3D11_VIDEO_PROCESSOR_ROTATION_180; break;
+        case DXGI_MODE_ROTATION_ROTATE270: rot = D3D11_VIDEO_PROCESSOR_ROTATION_270; break;
+        default: break;
+        }
+        S.rotated = rot == D3D11_VIDEO_PROCESSOR_ROTATION_90 || rot == D3D11_VIDEO_PROCESSOR_ROTATION_270;
+        if (S.rotated && !g_flipTex) std::swap(S.texW, S.texH);
+    }
+    strncpy(S.openDesk, S.deskname, sizeof S.openDesk - 1);
+
+    // output size: fit inside max, keep aspect, even dimensions
+    double sc = 1.0;
+    if (max_w > 0 && S.srcW > max_w) sc = (double)max_w / S.srcW;
+    if (max_h > 0 && S.srcH * sc > max_h) sc = (double)max_h / S.srcH;
+    S.outW = ((int)(S.srcW * sc)) & ~1;
+    S.outH = ((int)(S.srcH * sc)) & ~1;
+    if (S.outW < 2) S.outW = 2;
+    if (S.outH < 2) S.outH = 2;
+
+    // textures
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = S.texW; td.Height = S.texH; td.MipLevels = 1; td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(hr = S.dev->CreateTexture2D(&td, nullptr, &S.bgra))) { seterr("bgra texture", hr); release_video(); return -1; }
+
+    if (FAILED(hr = S.dev->QueryInterface(IID_PPV_ARGS(&S.vdev))) || FAILED(hr = S.ctx->QueryInterface(IID_PPV_ARGS(&S.vctx)))) {
+        seterr("video device", hr); release_video(); return -1;
+    }
+    D3D11_VIDEO_PROCESSOR_CONTENT_DESC cd{};
+    cd.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
+    cd.InputFrameRate = {(UINT)S.fps, 1}; cd.InputWidth = S.texW; cd.InputHeight = S.texH;
+    cd.OutputFrameRate = {(UINT)S.fps, 1}; cd.OutputWidth = S.outW; cd.OutputHeight = S.outH;
+    cd.Usage = D3D11_VIDEO_USAGE_OPTIMAL_SPEED;
+    if (FAILED(hr = S.vdev->CreateVideoProcessorEnumerator(&cd, &S.vpe)) || FAILED(hr = S.vdev->CreateVideoProcessor(S.vpe, 0, &S.vp))) {
+        seterr("video processor", hr); release_video(); return -1;
+    }
+    D3D11_VIDEO_PROCESSOR_COLOR_SPACE inCs{};  inCs.RGB_Range = 0;             // full range RGB
+    D3D11_VIDEO_PROCESSOR_COLOR_SPACE outCs{}; outCs.YCbCr_Matrix = 1;         // BT.709
+    outCs.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
+    S.vctx->VideoProcessorSetStreamColorSpace(S.vp, 0, &inCs);
+    S.vctx->VideoProcessorSetOutputColorSpace(S.vp, &outCs);
+    S.vctx->VideoProcessorSetStreamFrameFormat(S.vp, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+    S.vctx->VideoProcessorSetStreamAutoProcessingMode(S.vp, 0, FALSE);
+    if (rot != D3D11_VIDEO_PROCESSOR_ROTATION_IDENTITY) S.vctx->VideoProcessorSetStreamRotation(S.vp, 0, TRUE, rot);
+
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd{};
+    ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+    if (FAILED(hr = S.vdev->CreateVideoProcessorInputView(S.bgra, S.vpe, &ivd, &S.inView))) { seterr("input view", hr); release_video(); return -1; }
+
+    D3D11_TEXTURE2D_DESC nd{};
+    nd.Width = S.outW; nd.Height = S.outH; nd.MipLevels = 1; nd.ArraySize = 1;
+    nd.Format = DXGI_FORMAT_NV12; nd.SampleDesc.Count = 1; nd.Usage = D3D11_USAGE_DEFAULT;
+    nd.BindFlags = D3D11_BIND_RENDER_TARGET;
+    for (int i = 0; i < State::RING; i++) {
+        if (FAILED(hr = S.dev->CreateTexture2D(&nd, nullptr, &S.nv12[i]))) { seterr("nv12 texture", hr); release_video(); return -1; }
+        D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC ovd{};
+        ovd.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+        if (FAILED(hr = S.vdev->CreateVideoProcessorOutputView(S.nv12[i], S.vpe, &ovd, &S.outView[i]))) { seterr("output view", hr); release_video(); return -1; }
+    }
+
+    // encoder
+    MFCreateDXGIDeviceManager(&S.devToken, &S.devmgr);
+    S.devmgr->ResetDevice(S.dev, S.devToken);
+    S.encName[0] = 0;
+    if (!try_encoders(true)) {
+        D3D11_TEXTURE2D_DESC sd = nd;
+        sd.Usage = D3D11_USAGE_STAGING; sd.BindFlags = 0; sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(hr = S.dev->CreateTexture2D(&sd, nullptr, &S.staging)) || !try_encoders(false)) {
+            if (!g_err[0]) seterr("no usable H.264 encoder", hr);
+            release_video();
+            return -1;
+        }
+    }
+
+    S.open = true;
+    S.lastEncHns = 0;
+    S.lastNewFrameHns = now_hns();
+    S.dirty = false;
+    g_forceKey = 1;
+    if (info) {
+        info->src_w = S.srcW; info->src_h = S.srcH; info->out_w = S.outW; info->out_h = S.outH;
+        info->left = S.left; info->top = S.top; info->hw = S.hw ? 1 : 0;
+        strncpy(info->encoder, S.encName, sizeof info->encoder - 1);
+        strncpy(info->desktop, S.deskname, sizeof info->desktop - 1);
+        info->gdi = S.gdi ? 1 : 0;
+    }
+    return 0;
+}
+
+extern "C" void nr_force_key(void) { g_forceKey = 1; }
+extern "C" void nr_set_bitrate(int kbps) { if (kbps >= 200) g_newKbps = kbps; }
+
+static int pop_packet(uint8_t** data, int* len, int* key) {
+    if (S.queue.empty()) return 0;
+    S.current = std::move(S.queue.front());
+    S.queue.pop_front();
+    *data = S.current.data.data();
+    *len = (int)S.current.data.size();
+    *key = S.current.key ? 1 : 0;
+    return 1;
+}
+
+// Converts the pending desktop copy (S.bgra) into a fresh NV12 ring slot and encodes it.
+static HRESULT encode_dirty() {
+    int idx = S.ringPos;
+    S.ringPos = (S.ringPos + 1) % State::RING;
+    D3D11_VIDEO_PROCESSOR_STREAM st{};
+    st.Enable = TRUE;
+    st.pInputSurface = S.inView;
+    HRESULT hr = S.vctx->VideoProcessorBlt(S.vp, S.outView[idx], 0, 1, &st);
+    S.dirty = false;
+    if (FAILED(hr)) { seterr("VideoProcessorBlt", hr); return hr; }
+    S.lastNv12 = idx;
+    hr = encode_texture(idx);
+    if (FAILED(hr)) seterr("encode", hr);
+    return hr;
+}
+
+extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
+    if (!S.open) return -2;
+    // Collect anything the async encoder finished in the meantime, and hand out queued packets first.
+    if (S.async) pump(false, 0);
+    if (pop_packet(data, len, key)) return 1;
+
+    // Secure-desktop GDI fallback: BitBlt the sign-in screen at a modest rate
+    // (it is nearly static) and reuse the encoder.
+    if (S.gdi) {
+        LONGLONG gnow = now_hns();
+        int gfps = S.fps < 15 ? S.fps : 15;
+        LONGLONG ginterval = 10000000LL / (gfps > 0 ? gfps : 10);
+        if (gnow - S.lastEncHns < ginterval && !g_forceKey.load()) {
+            int sl = timeout_ms > 50 ? 50 : timeout_ms;
+            if (sl > 0) Sleep(sl);
+            if (S.async) pump(false, 0);
+            return pop_packet(data, len, key) ? 1 : 0;
+        }
+        int r = gdi_tick();
+        if (r < 0) return r;
+        if (S.async) pump(false, 0);
+        return pop_packet(data, len, key) ? 1 : 0;
+    }
+
+    // Frame pacing: encode at most once per 1/fps (minus 1 ms of slack).
+    LONGLONG interval = 10000000LL / S.fps - HNS_PER_MS;
+    if (interval < 0) interval = 0;
+    LONGLONG nextSlot = S.lastEncHns + interval;
+    LONGLONG now = now_hns();
+    if (S.dirty) {
+        LONGLONG waitMs = (nextSlot - now + HNS_PER_MS - 1) / HNS_PER_MS;
+        if (waitMs < 0) waitMs = 0;
+        if (waitMs < timeout_ms) timeout_ms = (int)waitMs;
+    }
+    if (timeout_ms < 0) timeout_ms = 0;
+
+    DXGI_OUTDUPL_FRAME_INFO fi{};
+    IDXGIResource* res = nullptr;
+    HRESULT hr = S.dup->AcquireNextFrame(timeout_ms, &fi, &res);
+    now = now_hns();
+    if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
+        if (S.dirty) {
+            if (now >= nextSlot || g_forceKey.load()) {
+                if (FAILED(encode_dirty())) return -2;
+            }
+        } else if (S.lastNv12 >= 0) {
+            // Static screen: re-send the last frame now and then so quality converges and
+            // keyframe requests are honored without new desktop activity.
+            LONGLONG idle = now - S.lastNewFrameHns;
+            LONGLONG every = (idle < 2000 * HNS_PER_MS ? 100 : 1000) * HNS_PER_MS;
+            if (now - S.lastEncHns >= every || g_forceKey.load()) encode_texture(S.lastNv12);
+        }
+        return pop_packet(data, len, key);
+    }
+    if (hr == DXGI_ERROR_ACCESS_LOST || hr == DXGI_ERROR_INVALID_CALL || hr == DXGI_ERROR_DEVICE_REMOVED ||
+        hr == DXGI_ERROR_DEVICE_RESET || hr == DXGI_ERROR_SESSION_DISCONNECTED) {
+        seterr("duplication lost", hr);
+        return -2;
+    }
+    if (FAILED(hr)) { seterr("AcquireNextFrame", hr); return -2; }
+
+    update_cursor(fi);
+    bool fresh = false;
+    if (fi.LastPresentTime.QuadPart != 0 && res) {
+        ID3D11Texture2D* tex = nullptr;
+        if (SUCCEEDED(res->QueryInterface(IID_PPV_ARGS(&tex)))) {
+            D3D11_TEXTURE2D_DESC d;
+            tex->GetDesc(&d);
+            if ((int)d.Width == S.texW && (int)d.Height == S.texH) {
+                S.ctx->CopyResource(S.bgra, tex);
+                fresh = true;
+            } else if (S.rotated && (int)d.Width == S.texH && (int)d.Height == S.texW) {
+                tex->Release();
+                res->Release();
+                S.dup->ReleaseFrame();
+                g_flipTex = !g_flipTex;
+                seterr("rotated surface layout differs, reopening", E_FAIL);
+                return -2;
+            } else {
+                // Unexpected size (mode change in flight): copy what overlaps, the reopen follows.
+                D3D11_BOX box{0, 0, 0, (UINT)(d.Width < (UINT)S.texW ? d.Width : S.texW), (UINT)(d.Height < (UINT)S.texH ? d.Height : S.texH), 1};
+                S.ctx->CopySubresourceRegion(S.bgra, 0, 0, 0, 0, tex, 0, &box);
+                fresh = true;
+            }
+            tex->Release();
+        }
+    }
+    if (res) res->Release();
+    S.dup->ReleaseFrame();
+
+    if (fresh) {
+        S.dirty = true;
+        S.lastNewFrameHns = now;
+    }
+    if (S.dirty) {
+        if (now >= nextSlot || g_forceKey.load()) {
+            if (FAILED(encode_dirty())) return -2;
+        }
+    } else if (g_forceKey.load() && S.lastNv12 >= 0) {
+        encode_texture(S.lastNv12);
+    }
+    return pop_packet(data, len, key);
+}

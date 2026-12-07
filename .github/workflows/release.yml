@@ -1,0 +1,108 @@
+name: build-and-release
+
+# One push to main does everything:
+#  - worker job: bundles client.html into the worker and deploys it to Cloudflare
+#    (keeps every existing binding and secret), so the dashboard is always current.
+#  - agent job: when the version in agent/main.go is new, cross-builds the Windows
+#    agent, signs the update manifest, and publishes a GitHub release. The worker
+#    serves releases/latest/download/, so every installed PC updates itself.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CF_ACCOUNT: 00e48638ba8c4aee4cdb84a4fc93bf32
+  CF_SCRIPT: remote
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    env:
+      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Bundle client into worker
+        run: |
+          python3 - <<'PY'
+          import json
+          html = open('worker/client.html').read()
+          src = open('worker/worker.src.js').read()
+          open('worker/neiner-remote-worker.js', 'w').write(src.replace('__CLIENT_HTML__', json.dumps(html)))
+          PY
+
+      - name: Deploy worker to Cloudflare
+        if: env.CF_TOKEN != ''
+        run: |
+          cat > meta.json <<'EOF'
+          {"main_module":"worker.js","compatibility_date":"2026-11-25",
+           "keep_bindings":["secret_text","plain_text","d1","r2_bucket","kv_namespace"],
+           "observability":{"enabled":true,"logs":{"enabled":true,"invocation_logs":true}}}
+          EOF
+          curl -fsS -X PUT \
+            "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/$CF_SCRIPT" \
+            -H "Authorization: Bearer $CF_TOKEN" \
+            -F "metadata=@meta.json;type=application/json" \
+            -F "worker.js=@worker/neiner-remote-worker.js;type=application/javascript+module" \
+            | python3 -c 'import json,sys; r=json.load(sys.stdin); print("deployed" if r.get("success") else r); sys.exit(0 if r.get("success") else 1)'
+
+      - name: Note when no token is set
+        if: env.CF_TOKEN == ''
+        run: echo "CLOUDFLARE_API_TOKEN secret not set; skipping worker deploy."
+
+  agent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read agent version
+        id: ver
+        run: echo "version=$(grep -oP 'version\s*=\s*"\K[0-9][0-9.]*' agent/main.go | head -1)" >> "$GITHUB_OUTPUT"
+
+      - name: Skip if already released
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.ver.outputs.version }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "build=no" >> "$GITHUB_OUTPUT"; echo "v${{ steps.ver.outputs.version }} already released."
+          else
+            echo "build=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-go@v5
+        if: steps.gate.outputs.build == 'yes'
+        with:
+          go-version: '1.24'
+
+      - name: Install mingw-w64
+        if: steps.gate.outputs.build == 'yes'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mingw-w64
+
+      - name: Build the Windows agent
+        if: steps.gate.outputs.build == 'yes'
+        working-directory: agent
+        run: |
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=1 \
+            CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
+            go build -trimpath -ldflags '-s -w -extldflags "-static"' -o ../neiner-remote.exe .
+
+      - name: Sign the update manifest
+        if: steps.gate.outputs.build == 'yes'
+        working-directory: tools/sign
+        env:
+          UPDATE_PRIVKEY: ${{ secrets.UPDATE_PRIVKEY }}
+        run: go run . ../../neiner-remote.exe "${{ steps.ver.outputs.version }}" > ../../manifest.json
+
+      - name: Publish release
+        if: steps.gate.outputs.build == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ steps.ver.outputs.version }}" neiner-remote.exe manifest.json \
+            --repo "$GITHUB_REPOSITORY" --title "v${{ steps.ver.outputs.version }}" \
+            --notes "Automated build of neiner//remote agent v${{ steps.ver.outputs.version }}."

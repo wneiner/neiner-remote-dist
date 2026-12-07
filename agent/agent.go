@@ -1,0 +1,1556 @@
+//go:build windows
+
+package main
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"hash/fnv"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"os/signal"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/pion/interceptor"
+	"github.com/pion/interceptor/pkg/cc"
+	"github.com/pion/interceptor/pkg/gcc"
+	"github.com/pion/rtcp"
+	"github.com/pion/webrtc/v4"
+	"github.com/pion/webrtc/v4/pkg/media"
+
+	"neinerremote/native"
+)
+
+// ============================================================ signaling
+
+type Signal struct {
+	cfg    *Config
+	client *http.Client
+
+	iceMu sync.Mutex
+	ice   []webrtc.ICEServer
+	iceAt time.Time
+}
+
+const iceCacheTTL = 6 * time.Hour
+
+func (s *Signal) post(path string, body any, out any) error {
+	b, _ := json.Marshal(body)
+	req, err := http.NewRequest("POST", s.cfg.Server+path, bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.cfg.Key)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		return fmt.Errorf("%s: HTTP %d", path, resp.StatusCode)
+	}
+	if out != nil {
+		return json.NewDecoder(resp.Body).Decode(out)
+	}
+	return nil
+}
+
+func (s *Signal) Send(sid string, data any) {
+	if err := s.post("/api/host/send", map[string]any{"id": s.cfg.ID, "sid": sid, "data": data}, nil); err != nil {
+		log.Printf("signal send: %v", err)
+	}
+}
+
+// ICE returns the ICE servers from the Worker, cached for 6 h. Falls back to public STUN.
+func (s *Signal) ICE() []webrtc.ICEServer {
+	s.iceMu.Lock()
+	defer s.iceMu.Unlock()
+	if s.ice != nil && time.Since(s.iceAt) < iceCacheTTL {
+		return s.ice
+	}
+	fallback := []webrtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478"}}}
+	var out struct {
+		IceServers []struct {
+			URLs       any    `json:"urls"`
+			Username   string `json:"username"`
+			Credential string `json:"credential"`
+		} `json:"iceServers"`
+	}
+	req, err := http.NewRequest("GET", s.cfg.Server+"/api/ice", nil)
+	if err != nil {
+		return fallback
+	}
+	req.Header.Set("Authorization", "Bearer "+s.cfg.Key)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		log.Printf("ice: %v", err)
+		if s.ice != nil {
+			return s.ice // stale beats nothing
+		}
+		return fallback
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&out) != nil {
+		if s.ice != nil {
+			return s.ice
+		}
+		return fallback
+	}
+	var servers []webrtc.ICEServer
+	for _, is := range out.IceServers {
+		var urls []string
+		switch u := is.URLs.(type) {
+		case string:
+			urls = []string{u}
+		case []any:
+			for _, x := range u {
+				if s, ok := x.(string); ok {
+					urls = append(urls, s)
+				}
+			}
+		}
+		if len(urls) > 0 {
+			servers = append(servers, webrtc.ICEServer{URLs: urls, Username: is.Username, Credential: is.Credential})
+		}
+	}
+	if len(servers) == 0 {
+		return fallback
+	}
+	s.ice, s.iceAt = servers, time.Now()
+	return servers
+}
+
+// ============================================================ streamer
+
+type Settings struct {
+	Monitor int    `json:"monitor"`
+	FPS     int    `json:"fps"`
+	Kbps    int    `json:"kbps"` // ceiling; congestion control picks the actual rate
+	MaxW    int    `json:"maxw"`
+	MaxH    int    `json:"maxh"`
+	Audio   bool   `json:"audio"`
+	Perf    string `json:"perf"`  // "" = balanced (adaptive), "ultra" = LAN/low-latency (start near ceiling)
+	Vmode   string `json:"vmode"` // "" = RTP video track, "wc" = WebCodecs: H.264 AUs over a data channel
+}
+
+func (s Settings) norm() Settings {
+	if s.FPS <= 0 {
+		s.FPS = 60
+	}
+	if s.FPS > 144 {
+		s.FPS = 144
+	}
+	if s.Kbps <= 0 {
+		s.Kbps = 20000
+	}
+	if s.Kbps < 500 {
+		s.Kbps = 500
+	}
+	if s.Kbps > 100000 {
+		s.Kbps = 100000
+	}
+	if s.MaxW < 0 {
+		s.MaxW = 0
+	}
+	if s.MaxH < 0 {
+		s.MaxH = 0
+	}
+	if s.Monitor < 0 {
+		s.Monitor = 0
+	}
+	if s.Perf != "ultra" {
+		s.Perf = ""
+	}
+	if s.Vmode != "wc" {
+		s.Vmode = ""
+	}
+	return s
+}
+
+const (
+	gccMaxBitrate  = 100_000_000 // bps; the user's ceiling is enforced in encodeLoop
+	pingTimeout    = 5 * time.Second
+	keyframeMinGap = 300 * time.Millisecond
+	cursorRefresh  = 250 * time.Millisecond
+	captureToastIv = 10 * time.Second
+)
+
+type Streamer struct {
+	mu       sync.Mutex
+	video    *webrtc.TrackLocalStaticSample
+	audio    *webrtc.TrackLocalStaticSample
+	peers    map[string]*Peer
+	settings Settings
+	info     native.Info
+	stopV    chan struct{}
+	stopA    chan struct{}
+	doneV    chan struct{} // closed when the current/last video loop has fully exited
+	doneA    chan struct{} // same for audio (the native code is single-instance)
+	reopen   chan struct{}
+	inj      *Injector
+	clip     *Clipboard
+	banner   *Banner
+	viewers  atomic.Int32
+	name     string
+	frames   atomic.Int64
+	bytes    atomic.Int64
+	target   atomic.Int64
+
+	lastShape  []byte // last {t:"shape"} JSON, re-sent to new viewers (mu)
+	lastCurPkt []byte // last 0x81 cursor packet (mu)
+
+	// capture status, surfaced in the heartbeat so a host can be diagnosed from the
+	// dashboard without a live session (mu).
+	capState   string // "ok" | "opening" | "failed"
+	capErr     string // last capture-open error, "" when ok
+	capDesktop string // input desktop at last open (Default / Winlogon)
+	capGDI     bool   // true when the sign-in GDI fallback is in use
+
+	// video thread only
+	lastVideoWrite time.Time
+	lastCapToast   time.Time
+	vseq           uint32 // WebCodecs frame sequence; monotonic, never reset (clients resync on keyframes)
+	vsps, vpps     []byte // last SPS/PPS NALs seen (Annex B, incl. start code), re-sent with keyframes
+	vstart         time.Time
+	wcTargets      []*Peer // scratch reused each frame by sendWC (video goroutine only)
+}
+
+func NewStreamer(cfg *Config) *Streamer {
+	v, _ := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264}, "video", "neiner")
+	// Separate stream id: browsers would otherwise lip-sync (delay) video to audio.
+	a, _ := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus}, "audio", "neiner-audio")
+	s := &Streamer{video: v, audio: a, peers: map[string]*Peer{}, reopen: make(chan struct{}, 1), name: cfg.Name,
+		settings: Settings{}.norm()}
+	s.inj = NewInjector()
+	s.clip = NewClipboard(func() bool { return s.viewers.Load() > 0 }, func(t string) {
+		s.broadcast(map[string]any{"t": "clip", "text": t})
+	})
+	s.banner = NewBanner(cfg.Helper, func() {
+		log.Printf("disconnect requested by the person at the PC")
+		s.DisconnectAll("disconnected by the person at the PC")
+	})
+	go s.watchdog()
+	return s
+}
+
+func (s *Streamer) broadcastRaw(b []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.peers {
+		if p.ready.Load() {
+			p.ctl.SendText(string(b))
+		}
+	}
+}
+
+func (s *Streamer) broadcast(v map[string]any) {
+	b, _ := json.Marshal(v)
+	s.broadcastRaw(b)
+}
+
+func (s *Streamer) broadcastInput(b []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.peers {
+		if p.ready.Load() && p.inp != nil && p.inp.ReadyState() == webrtc.DataChannelStateOpen {
+			p.inp.Send(b)
+		}
+	}
+}
+
+func (s *Streamer) toastAll(level, msg string) {
+	s.broadcast(map[string]any{"t": "toast", "level": level, "msg": msg})
+}
+
+func (s *Streamer) infoMsg() map[string]any {
+	s.mu.Lock()
+	in, st := s.info, s.settings
+	s.mu.Unlock()
+	blocked, _ := s.inj.Blocked()
+	mons := native.Monitors()
+	if mons == nil {
+		mons = []native.Monitor{}
+	}
+	return map[string]any{"t": "info", "name": s.name, "version": version, "monitors": mons, "monitor": st.Monitor,
+		"settings": st, "w": in.SrcW, "h": in.SrcH, "outw": in.OutW, "outh": in.OutH,
+		"encoder": in.Encoder, "hw": in.Hardware, "desktop": in.Desktop, "gdi": in.GDI,
+		"secure":  in.Desktop != "" && !strings.EqualFold(in.Desktop, "Default"),
+		"blocked": blocked, "viewers": int(s.viewers.Load()), "user": consoleUser()}
+}
+
+func (s *Streamer) broadcastInfo() { s.broadcast(s.infoMsg()) }
+
+func (s *Streamer) join(p *Peer) {
+	if p.closed.Load() {
+		return
+	}
+	s.mu.Lock()
+	if _, ok := s.peers[p.sid]; ok {
+		s.mu.Unlock()
+		return
+	}
+	s.peers[p.sid] = p
+	n := int32(len(s.peers))
+	s.viewers.Store(n)
+	if s.stopV == nil {
+		s.stopV = make(chan struct{})
+		prev := s.doneV
+		s.doneV = make(chan struct{})
+		go s.videoLoop(s.stopV, prev, s.doneV)
+	}
+	s.mu.Unlock()
+	s.updateAudio()
+	s.banner.SetViewers(int(n))
+	theTray.Connected(int(n))
+	native.ForceKeyframe()
+	log.Printf("viewer %s joined (%d watching)", p.sid, n)
+	s.broadcastInfo()
+}
+
+func (s *Streamer) leave(sid string) {
+	s.mu.Lock()
+	if _, ok := s.peers[sid]; !ok {
+		s.mu.Unlock()
+		return
+	}
+	delete(s.peers, sid)
+	n := int32(len(s.peers))
+	s.viewers.Store(n)
+	if n == 0 && s.stopV != nil {
+		close(s.stopV)
+		s.stopV = nil
+	}
+	s.mu.Unlock()
+	s.updateAudio()
+	s.inj.ReleaseAll()
+	s.banner.SetViewers(int(n))
+	theTray.Connected(int(n))
+	if blocked, by := s.inj.Blocked(); blocked && (by == sid || n == 0) {
+		log.Printf("releasing blocked input (viewer %s left)", sid)
+		s.inj.BlockLocal(false, "")
+	}
+	log.Printf("viewer %s left (%d watching)", sid, n)
+	s.broadcastInfo()
+}
+
+// setBlock changes the local input block and tells every viewer.
+func (s *Streamer) setBlock(on bool, sid string) bool {
+	got := s.inj.BlockLocal(on, sid)
+	s.broadcastInfo()
+	return got == on
+}
+
+// watchdog releases blocked input when nobody is watching or no viewer has pinged for 5 s.
+func (s *Streamer) watchdog() {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for range t.C {
+		blocked, _ := s.inj.Blocked()
+		if !blocked {
+			continue
+		}
+		s.mu.Lock()
+		n := len(s.peers)
+		var newest int64
+		for _, p := range s.peers {
+			if lp := p.lastPing.Load(); lp > newest {
+				newest = lp
+			}
+		}
+		s.mu.Unlock()
+		if n == 0 || time.Since(time.Unix(0, newest)) > pingTimeout {
+			log.Printf("releasing blocked input (viewers=%d, no ping for %v)", n, time.Since(time.Unix(0, newest)).Round(time.Second))
+			s.setBlock(false, "")
+			if n > 0 {
+				s.toastAll("warn", "Lost contact for a moment, so the person at the PC can use their mouse and keyboard again")
+			}
+		}
+	}
+}
+
+// DisconnectAll closes every viewer with a reason they will see.
+func (s *Streamer) DisconnectAll(reason string) {
+	s.mu.Lock()
+	ps := make([]*Peer, 0, len(s.peers))
+	for _, p := range s.peers {
+		ps = append(ps, p)
+	}
+	s.mu.Unlock()
+	for _, p := range ps {
+		p.Close(reason)
+	}
+}
+
+// Shutdown says goodbye to every viewer and releases the local input block.
+func (s *Streamer) Shutdown(reason string) {
+	s.DisconnectAll(reason)
+	s.inj.BlockLocal(false, "")
+	s.inj.ReleaseAll()
+	time.Sleep(400 * time.Millisecond) // let the bye messages leave
+}
+
+func (s *Streamer) updateAudio() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	want := false
+	for _, p := range s.peers {
+		if p.wantAudio.Load() {
+			want = true
+		}
+	}
+	if want && s.stopA == nil {
+		s.stopA = make(chan struct{})
+		prev := s.doneA
+		s.doneA = make(chan struct{})
+		go s.audioLoop(s.stopA, prev, s.doneA)
+	} else if !want && s.stopA != nil {
+		close(s.stopA)
+		s.stopA = nil
+	}
+}
+
+func (s *Streamer) apply(n Settings) {
+	n = n.norm()
+	if mons := native.Monitors(); len(mons) > 0 && n.Monitor > len(mons)-1 {
+		n.Monitor = len(mons) - 1
+	} else if len(mons) == 0 {
+		n.Monitor = 0
+	}
+	s.mu.Lock()
+	old := s.settings
+	s.settings = n
+	s.mu.Unlock()
+	if old.Monitor != n.Monitor || old.FPS != n.FPS || old.MaxW != n.MaxW || old.MaxH != n.MaxH {
+		select {
+		case s.reopen <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (s *Streamer) setCap(state, errStr, desktop string, gdi bool) {
+	s.mu.Lock()
+	s.capState, s.capErr, s.capGDI = state, errStr, gdi
+	if desktop != "" {
+		s.capDesktop = desktop
+	}
+	s.mu.Unlock()
+}
+
+// capInfo returns the current capture status for the heartbeat so the dashboard can
+// show why a host is black without opening a session or reading its files.
+func (s *Streamer) capInfo() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m := map[string]any{"cap": s.capState, "gdi": s.capGDI}
+	if s.capErr != "" {
+		m["capErr"] = s.capErr
+	}
+	if s.capDesktop != "" {
+		m["desktop"] = s.capDesktop
+	}
+	return m
+}
+
+func (s *Streamer) captureToast() {
+	if time.Since(s.lastCapToast) < captureToastIv {
+		return
+	}
+	s.lastCapToast = time.Now()
+	s.toastAll("warn", "Can't capture the screen right now (sign-in screen or display change). Retrying…")
+}
+
+func (s *Streamer) videoLoop(stop, prev, done chan struct{}) {
+	defer close(done)
+	if prev != nil {
+		<-prev // the previous loop must have released the capture state
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer native.Close()
+	var retrySince time.Time
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		// A settings change queued before this open is already included in it.
+		select {
+		case <-s.reopen:
+		default:
+		}
+		s.mu.Lock()
+		st := s.settings
+		s.mu.Unlock()
+		startKbps := st.Kbps / 2
+		if startKbps > 8000 {
+			startKbps = 8000
+		}
+		info, err := native.Open(st.Monitor, st.FPS, startKbps, st.MaxW, st.MaxH)
+		if err != nil {
+			if errors.Is(err, native.ErrRetry) {
+				if retrySince.IsZero() {
+					log.Printf("capture: %v (retrying)", err)
+					retrySince = time.Now()
+				} else if time.Since(retrySince) > 3*time.Second {
+					s.captureToast()
+				}
+				s.setCap("opening", err.Error(), "", false)
+				time.Sleep(50 * time.Millisecond)
+			} else {
+				log.Printf("capture open: %v", err)
+				s.setCap("failed", err.Error(), "", false)
+				s.captureToast()
+				time.Sleep(time.Second)
+			}
+			continue
+		}
+		retrySince = time.Time{}
+		log.Printf("capture %dx%d -> %dx%d @%d on %s, encoder %q hw=%v gdi=%v", info.SrcW, info.SrcH, info.OutW, info.OutH, st.FPS, info.Desktop, info.Encoder, info.Hardware, info.GDI)
+		s.setCap("ok", "", info.Desktop, info.GDI)
+		s.mu.Lock()
+		s.info = info
+		s.mu.Unlock()
+		s.inj.SetMonitor(monRect{info.Left, info.Top, info.SrcW, info.SrcH})
+		s.broadcastInfo()
+		s.encodeLoop(stop, info, startKbps)
+	}
+}
+
+func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps int) {
+	s.frames.Store(0)
+	s.bytes.Store(0)
+	lastBR := time.Now()
+	lastStats := time.Now()
+	curSerial := -1
+	lastX, lastY, lastVis := -1<<30, -1<<30, -1
+	var lastPosSent time.Time
+	applied := startKbps
+	s.target.Store(int64(startKbps))
+	for {
+		select {
+		case <-stop:
+			return
+		case <-s.reopen:
+			return
+		default:
+		}
+		pkt, _, err := native.Frame(20)
+		if err != nil {
+			log.Printf("capture: %v", err)
+			time.Sleep(20 * time.Millisecond)
+			return
+		}
+		now := time.Now()
+		if pkt != nil {
+			// Advance the RTP clock by the real elapsed time (empty payload = SkipSamples),
+			// then send the frame stamped "now".
+			if !s.lastVideoWrite.IsZero() {
+				s.video.WriteSample(media.Sample{Duration: now.Sub(s.lastVideoWrite)})
+			}
+			s.lastVideoWrite = now
+			s.video.WriteSample(media.Sample{Data: pkt})
+			s.sendWC(pkt, now)
+			s.frames.Add(1)
+			s.bytes.Add(int64(len(pkt)))
+		}
+
+		// cursor shape
+		c := native.GetCursor(false)
+		if c.Serial != curSerial {
+			c = native.GetCursor(true)
+			curSerial = c.Serial
+			if c.W > 0 && c.H > 0 && len(c.RGBA) == c.W*c.H*4 {
+				b, _ := json.Marshal(map[string]any{"t": "shape", "id": fnvHex(c.RGBA), "w": c.W, "h": c.H,
+					"hx": c.HotX, "hy": c.HotY, "rgba": base64.StdEncoding.EncodeToString(c.RGBA)})
+				s.mu.Lock()
+				s.lastShape = b
+				s.mu.Unlock()
+				s.broadcastRaw(b)
+			}
+		}
+		// cursor position: hotspot, re-sent every 250 ms (the input channel is lossy)
+		hx, hy := c.X+c.HotX, c.Y+c.HotY
+		if hx != lastX || hy != lastY || c.Visible != lastVis || now.Sub(lastPosSent) >= cursorRefresh {
+			lastX, lastY, lastVis, lastPosSent = hx, hy, c.Visible, now
+			b := make([]byte, 6)
+			b[0] = 0x81
+			binary.LittleEndian.PutUint16(b[1:], norm16(hx, info.SrcW))
+			binary.LittleEndian.PutUint16(b[3:], norm16(hy, info.SrcH))
+			b[5] = byte(c.Visible)
+			s.mu.Lock()
+			s.lastCurPkt = b
+			s.mu.Unlock()
+			s.broadcastInput(b)
+		}
+
+		// congestion control: lowest estimate among viewers, capped by the user's ceiling
+		if now.Sub(lastBR) > 250*time.Millisecond {
+			lastBR = now
+			s.mu.Lock()
+			ceiling := s.settings.Kbps
+			target := ceiling
+			for _, p := range s.peers {
+				if p.est != nil {
+					if e := p.est.GetTargetBitrate() / 1000; e > 0 && e < target {
+						target = e
+					}
+				}
+			}
+			s.mu.Unlock()
+			// leave headroom for audio/RTP overhead
+			target = target * 9 / 10
+			if target < 400 {
+				target = 400
+			}
+			if target > ceiling {
+				target = ceiling
+			}
+			if applied == 0 || abs(target-applied)*10 > applied {
+				native.SetBitrate(target)
+				applied = target
+				s.target.Store(int64(target))
+			}
+		}
+		if now.Sub(lastStats) >= time.Second {
+			el := now.Sub(lastStats).Seconds()
+			lastStats = now
+			s.broadcast(map[string]any{"t": "hstats", "fps": float64(s.frames.Swap(0)) / el,
+				"kbps": float64(s.bytes.Swap(0)) * 8 / 1000 / el, "target": s.target.Load()})
+		}
+	}
+}
+
+func (s *Streamer) audioLoop(stop, prev, done chan struct{}) {
+	defer close(done)
+	if prev != nil {
+		<-prev
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	defer native.AudioClose()
+	buf := make([]byte, 1500)
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+		if err := native.AudioOpen(128); err != nil {
+			log.Printf("audio: %v", err)
+			select {
+			case <-stop:
+				return
+			case <-time.After(3 * time.Second):
+			}
+			continue
+		}
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			pkt, err := native.AudioRead(buf, 50)
+			if err != nil {
+				log.Printf("audio: %v (reopening)", err)
+				time.Sleep(500 * time.Millisecond)
+				break
+			}
+			if pkt != nil {
+				s.audio.WriteSample(media.Sample{Data: pkt, Duration: 10 * time.Millisecond})
+			}
+		}
+	}
+}
+
+// norm16 maps a pixel to 0..65535 at the pixel's center.
+func norm16(v, size int) uint16 {
+	if size <= 0 {
+		return 0
+	}
+	f := (float64(v) + 0.5) / float64(size) * 65535
+	if f < 0 {
+		f = 0
+	}
+	if f > 65535 {
+		f = 65535
+	}
+	return uint16(f)
+}
+
+func fnvHex(b []byte) string {
+	h := fnv.New64a()
+	h.Write(b)
+	return fmt.Sprintf("%016x", h.Sum64())
+}
+
+func abs(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
+// lastKeyReq throttles keyframe requests (PLI/FIR storms on lossy links).
+var lastKeyReq atomic.Int64
+
+func requestKeyframe() {
+	now := time.Now().UnixNano()
+	if now-lastKeyReq.Load() < int64(keyframeMinGap) {
+		return
+	}
+	lastKeyReq.Store(now)
+	native.ForceKeyframe()
+}
+
+// ============================================================ WebCodecs video transport
+
+const (
+	wcChunk  = 60000            // max payload bytes per data-channel message
+	wcHdr    = 16               // chunk header size
+	wcBufCap = 12 * 1024 * 1024 // per-peer send-buffer cap; skip a frame for a peer past this
+	nalSPS   = 7
+	nalPPS   = 8
+	nalIDR   = 5
+)
+
+// nalType returns the H.264 NAL type of a NAL body (first byte after the start code).
+func nalType(b []byte) byte {
+	if len(b) == 0 {
+		return 0
+	}
+	return b[0] & 0x1f
+}
+
+// scanAnnexB calls fn for each NAL unit in an Annex B buffer, giving the slice
+// that spans the start code plus the NAL body (so callers can re-emit verbatim).
+func scanAnnexB(b []byte, fn func(nal []byte)) {
+	n := len(b)
+	// find first start code
+	i := 0
+	for i+3 <= n && !(b[i] == 0 && b[i+1] == 0 && b[i+2] == 1) {
+		i++
+	}
+	for i+3 <= n {
+		start := i // points at 00 00 01
+		body := i + 3
+		// next start code
+		j := body
+		for j+3 <= n && !(b[j] == 0 && b[j+1] == 0 && b[j+2] == 1) {
+			j++
+		}
+		end := n
+		if j+3 <= n {
+			end = j
+			// a 4-byte start code (00 00 00 01) belongs to the next NAL
+			if end > start && b[end-1] == 0 {
+				end--
+			}
+		}
+		fn(b[start:end])
+		if j+3 > n {
+			break
+		}
+		i = j
+	}
+}
+
+// wcPrepare inspects an access unit, updates the SPS/PPS cache, and returns the
+// bytes to transmit (prepending cached SPS/PPS to a keyframe that lacks them)
+// plus whether it is a keyframe. Called only from the single video goroutine.
+func (s *Streamer) wcPrepare(au []byte) (out []byte, key bool) {
+	var hasSPS, hasPPS, hasIDR bool
+	scanAnnexB(au, func(nal []byte) {
+		switch nalType(nal[3:]) {
+		case nalSPS:
+			s.vsps = append(s.vsps[:0], nal...)
+			hasSPS = true
+		case nalPPS:
+			s.vpps = append(s.vpps[:0], nal...)
+			hasPPS = true
+		case nalIDR:
+			hasIDR = true
+		}
+	})
+	key = hasIDR
+	if key && !(hasSPS && hasPPS) && len(s.vsps) > 0 && len(s.vpps) > 0 {
+		out = make([]byte, 0, len(s.vsps)+len(s.vpps)+len(au))
+		out = append(out, s.vsps...)
+		out = append(out, s.vpps...)
+		out = append(out, au...)
+		return out, key
+	}
+	return au, key
+}
+
+// sendWC fans one access unit out to every WebCodecs peer as chunked messages.
+func (s *Streamer) sendWC(au []byte, ts time.Time) {
+	// Reuse a scratch slice (this runs only on the single video goroutine) so a
+	// stream at up to 144 fps doesn't allocate a peer list every frame.
+	targets := s.wcTargets[:0]
+	s.mu.Lock()
+	for _, p := range s.peers {
+		if p.wc && p.vs != nil && p.vs.ReadyState() == webrtc.DataChannelStateOpen {
+			targets = append(targets, p)
+		}
+	}
+	s.mu.Unlock()
+	s.wcTargets = targets
+	if len(targets) == 0 {
+		return
+	}
+	if s.vstart.IsZero() {
+		s.vstart = ts
+	}
+	payload, key := s.wcPrepare(au)
+	seq := s.vseq
+	s.vseq++
+	micros := uint32(ts.Sub(s.vstart).Microseconds())
+
+	total := len(payload)
+	count := (total + wcChunk - 1) / wcChunk
+	if count == 0 {
+		count = 1
+	}
+	flags := byte(0)
+	if key {
+		flags = 1
+	}
+	for _, p := range targets {
+		if p.vs.BufferedAmount() > wcBufCap {
+			continue // this peer is backed up; drop the frame, it will resync on the next keyframe
+		}
+		for idx := 0; idx < count; idx++ {
+			off := idx * wcChunk
+			endp := off + wcChunk
+			if endp > total {
+				endp = total
+			}
+			msg := make([]byte, wcHdr+(endp-off))
+			msg[0] = 1 // version
+			msg[1] = flags
+			binary.LittleEndian.PutUint16(msg[2:], uint16(idx))
+			binary.LittleEndian.PutUint16(msg[4:], uint16(count))
+			// msg[6:8] reserved
+			binary.LittleEndian.PutUint32(msg[8:], seq)
+			binary.LittleEndian.PutUint32(msg[12:], micros)
+			copy(msg[wcHdr:], payload[off:endp])
+			if err := p.vs.Send(msg); err != nil {
+				break
+			}
+		}
+	}
+}
+
+// ============================================================ peers
+
+type Peer struct {
+	sid       string
+	pc        *webrtc.PeerConnection
+	ctl, inp  *webrtc.DataChannel
+	vs        *webrtc.DataChannel // WebCodecs video stream (nil unless opts.vmode == "wc")
+	wc        bool
+	est       cc.BandwidthEstimator
+	s         *Streamer
+	ready     atomic.Bool // ctl channel open
+	wantAudio atomic.Bool
+	connected atomic.Bool
+	closed    atomic.Bool
+	restarting atomic.Bool // an ICE restart is in flight
+	lastPing  atomic.Int64 // unix nanos of the last ctl ping
+	once      sync.Once
+	connTimer *time.Timer
+
+	sigMu        sync.Mutex
+	remoteSet    bool
+	pendingCands []webrtc.ICECandidateInit
+}
+
+func newAPI(ceilingKbps int, perf string, estCh chan cc.BandwidthEstimator) (*webrtc.API, error) {
+	m := &webrtc.MediaEngine{}
+	fb := []webrtc.RTCPFeedback{{Type: "goog-remb"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}, {Type: "transport-cc"}}
+	for i, prof := range []string{"42e01f", "42001f", "640c1f", "4d001f"} {
+		if err := m.RegisterCodec(webrtc.RTPCodecParameters{
+			RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000,
+				SDPFmtpLine: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=" + prof, RTCPFeedback: fb},
+			PayloadType: webrtc.PayloadType(102 + i*2),
+		}, webrtc.RTPCodecTypeVideo); err != nil {
+			return nil, err
+		}
+	}
+	if err := m.RegisterCodec(webrtc.RTPCodecParameters{
+		RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus, ClockRate: 48000, Channels: 2,
+			SDPFmtpLine: "minptime=10;useinbandfec=1;stereo=1;sprop-stereo=1"},
+		PayloadType: 111,
+	}, webrtc.RTPCodecTypeAudio); err != nil {
+		return nil, err
+	}
+	reg := &interceptor.Registry{}
+	// Balanced: start at half the ceiling (cap 8 Mbps) and let GCC probe upward,
+	// with a low floor so a bad link degrades gracefully. Ultra (LAN/Tailscale):
+	// start near the ceiling for full quality from the first frame and hold a
+	// high floor so a brief blip never collapses quality. Ultra assumes a fast,
+	// near-lossless link; on a constrained path it would cause early loss, which
+	// is why it is opt-in.
+	initial := ceilingKbps * 1000 / 2
+	if initial > 8_000_000 {
+		initial = 8_000_000
+	}
+	minBitrate := 300_000
+	if perf == "ultra" {
+		initial = ceilingKbps * 1000 * 9 / 10
+		minBitrate = ceilingKbps * 1000 / 2
+		if minBitrate < 300_000 {
+			minBitrate = 300_000
+		}
+		if initial < minBitrate {
+			initial = minBitrate
+		}
+	}
+	ccf, err := cc.NewInterceptor(func() (cc.BandwidthEstimator, error) {
+		return gcc.NewSendSideBWE(
+			gcc.SendSideBWEInitialBitrate(initial),
+			gcc.SendSideBWEMinBitrate(minBitrate),
+			gcc.SendSideBWEMaxBitrate(gccMaxBitrate),
+			gcc.SendSideBWEPacer(gcc.NewNoOpPacer()), // no pacing delay: lowest latency
+		)
+	})
+	if err != nil {
+		return nil, err
+	}
+	ccf.OnNewPeerConnection(func(_ string, e cc.BandwidthEstimator) {
+		select {
+		case estCh <- e:
+		default:
+		}
+	})
+	reg.Add(ccf)
+	if err := webrtc.ConfigureTWCCHeaderExtensionSender(m, reg); err != nil {
+		return nil, err
+	}
+	if err := webrtc.RegisterDefaultInterceptors(m, reg); err != nil {
+		return nil, err
+	}
+	se := webrtc.SettingEngine{}
+	se.SetICETimeouts(5*time.Second, 15*time.Second, 1*time.Second)
+	se.SetSTUNGatherTimeout(1500 * time.Millisecond)
+	if !gUseOverlay {
+		// Don't gather candidates on overlay networks (Tailscale, ZeroTier) or
+		// in the CGNAT 100.64.0.0/10 range. The viewer is a browser that's
+		// almost never on the same overlay, so these candidates are dead ends
+		// that ICE can still briefly select and then drop, killing the session.
+		se.SetIPFilter(func(ip net.IP) bool { return !isCGNAT(ip) })
+		se.SetInterfaceFilter(func(name string) bool {
+			n := strings.ToLower(name)
+			return !strings.Contains(n, "tailscale") && !strings.Contains(n, "zerotier")
+		})
+	}
+	return webrtc.NewAPI(webrtc.WithMediaEngine(m), webrtc.WithInterceptorRegistry(reg), webrtc.WithSettingEngine(se)), nil
+}
+
+// gUseOverlay lets a host opt back into advertising overlay/CGNAT candidates
+// (set via config "use_overlay": true). Off by default.
+var gUseOverlay bool
+
+// isCGNAT reports whether ip is in 100.64.0.0/10 (RFC 6598), which Tailscale and
+// similar overlays use.
+func isCGNAT(ip net.IP) bool {
+	ip4 := ip.To4()
+	return ip4 != nil && ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127
+}
+
+// candTag summarizes a candidate for the log: its type and whether it's on an
+// overlay/CGNAT address.
+func candTag(c *webrtc.ICECandidate) string {
+	if c == nil {
+		return "none"
+	}
+	tag := fmt.Sprintf("%s %s:%d", c.Typ, c.Address, c.Port)
+	if ip := net.ParseIP(c.Address); ip != nil && isCGNAT(ip) {
+		tag += " [CGNAT/overlay]"
+	}
+	return tag
+}
+
+// logSelectedPair records which ICE candidate pair actually carried the media,
+// so a flaky session can be traced to host/srflx/relay and to Tailscale.
+func logSelectedPair(sid string, pc *webrtc.PeerConnection) {
+	sctp := pc.SCTP()
+	if sctp == nil {
+		return
+	}
+	dtls := sctp.Transport()
+	if dtls == nil {
+		return
+	}
+	ice := dtls.ICETransport()
+	if ice == nil {
+		return
+	}
+	pair, err := ice.GetSelectedCandidatePair()
+	if err != nil || pair == nil {
+		return
+	}
+	log.Printf("peer %s ICE pair: local=%s  remote=%s", sid, candTag(pair.Local), candTag(pair.Remote))
+}
+
+func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, sig *Signal) (*Peer, error) {
+	s.apply(opts)
+	estCh := make(chan cc.BandwidthEstimator, 1)
+	n := opts.norm()
+	api, err := newAPI(n.Kbps, n.Perf, estCh)
+	if err != nil {
+		return nil, err
+	}
+	pc, err := api.NewPeerConnection(webrtc.Configuration{ICEServers: ice})
+	if err != nil {
+		return nil, err
+	}
+	p := &Peer{sid: sid, pc: pc, s: s}
+	p.wantAudio.Store(opts.Audio)
+	// Never keep a half-open peer around: if it isn't connected in 30 s, drop it.
+	p.connTimer = time.AfterFunc(30*time.Second, func() {
+		if !p.connected.Load() {
+			log.Printf("peer %s: not connected after 30s, closing", sid)
+			p.Close("The connection could not be set up in time")
+		}
+	})
+	select {
+	case p.est = <-estCh:
+	case <-time.After(time.Second):
+	}
+
+	p.wc = n.Vmode == "wc"
+	if !p.wc {
+		// Classic path: the browser decodes an RTP H.264 track via its <video> element.
+		vt, err := pc.AddTrack(s.video)
+		if err != nil {
+			p.Close("setup failed")
+			return nil, err
+		}
+		go readRTCP(vt, true)
+	}
+	if as, err := pc.AddTrack(s.audio); err == nil {
+		go readRTCP(as, false)
+	}
+
+	ordered := true
+	unordered, zero := false, uint16(0)
+	p.ctl, err = pc.CreateDataChannel("ctl", &webrtc.DataChannelInit{Ordered: &ordered})
+	if err != nil {
+		p.Close("setup failed")
+		return nil, err
+	}
+	p.inp, _ = pc.CreateDataChannel("input", &webrtc.DataChannelInit{Ordered: &unordered, MaxRetransmits: &zero})
+	keys, _ := pc.CreateDataChannel("keys", &webrtc.DataChannelInit{Ordered: &ordered})
+	fdc, _ := pc.CreateDataChannel("file", &webrtc.DataChannelInit{Ordered: &ordered})
+	if p.inp == nil || keys == nil || fdc == nil {
+		p.Close("setup failed")
+		return nil, errors.New("could not create data channels")
+	}
+	if p.wc {
+		// WebCodecs path: raw H.264 access units chunked over an unreliable,
+		// unordered channel. No head-of-line blocking; a lost chunk drops one
+		// frame and the client asks for a fresh keyframe.
+		p.vs, err = pc.CreateDataChannel("vstream", &webrtc.DataChannelInit{Ordered: &unordered, MaxRetransmits: &zero})
+		if err != nil || p.vs == nil {
+			p.Close("setup failed")
+			return nil, errors.New("could not create video channel")
+		}
+		p.vs.OnOpen(func() { requestKeyframe() }) // fresh IDR so the new decoder can start immediately
+	}
+
+	p.inp.OnMessage(func(m webrtc.DataChannelMessage) { s.inj.Handle(m.Data) })
+	p.inp.OnOpen(func() {
+		s.mu.Lock()
+		cur := s.lastCurPkt
+		s.mu.Unlock()
+		if cur != nil {
+			p.inp.Send(cur)
+		}
+	})
+	keys.OnMessage(func(m webrtc.DataChannelMessage) { s.inj.Handle(m.Data) })
+	p.ctl.OnOpen(func() {
+		p.lastPing.Store(time.Now().UnixNano())
+		p.ready.Store(true)
+		p.sendCtl(s.infoMsg())
+		s.mu.Lock()
+		shape, cur := s.lastShape, s.lastCurPkt
+		s.mu.Unlock()
+		if shape != nil {
+			p.ctl.SendText(string(shape))
+		}
+		if cur != nil && p.inp.ReadyState() == webrtc.DataChannelStateOpen {
+			p.inp.Send(cur)
+		}
+	})
+	p.ctl.OnMessage(func(m webrtc.DataChannelMessage) { p.onCtl(m.Data) })
+	NewFileChannel(fdc)
+
+	pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
+		log.Printf("peer %s: %s", sid, st)
+		switch st {
+		case webrtc.PeerConnectionStateConnected:
+			p.connected.Store(true)
+			logSelectedPair(sid, pc)
+			s.join(p)
+		case webrtc.PeerConnectionStateDisconnected:
+			// A blip, not a death yet. Drive an ICE restart from here (we are the
+			// offerer, so the browser can't do it) to rebuild the path before it
+			// fails outright.
+			go p.restartICE(sig)
+		case webrtc.PeerConnectionStateFailed:
+			p.Close("The connection was lost")
+		case webrtc.PeerConnectionStateClosed:
+			p.Close("closed")
+		}
+	})
+
+	offer, err := pc.CreateOffer(nil)
+	if err != nil {
+		p.Close("setup failed")
+		return nil, err
+	}
+	gathered := webrtc.GatheringCompletePromise(pc)
+	if err := pc.SetLocalDescription(offer); err != nil {
+		p.Close("setup failed")
+		return nil, err
+	}
+	select {
+	case <-gathered:
+	case <-time.After(2500 * time.Millisecond):
+	}
+	if p.closed.Load() {
+		return nil, errors.New("closed while gathering")
+	}
+	ld := pc.LocalDescription()
+	sig.Send(sid, map[string]any{"type": "offer", "sdp": ld.SDP})
+	return p, nil
+}
+
+// restartICE rebuilds the ICE path after a disconnect by sending a fresh offer
+// with new ICE credentials. The host is the offerer, so this must come from
+// here; the browser resumes polling for the re-offer and answers it.
+func (p *Peer) restartICE(sig *Signal) {
+	if !p.restarting.CompareAndSwap(false, true) {
+		return
+	}
+	defer p.restarting.Store(false)
+	time.Sleep(1500 * time.Millisecond) // give a transient blip a chance to self-heal
+	if p.closed.Load() || p.pc.ConnectionState() != webrtc.PeerConnectionStateDisconnected {
+		return
+	}
+	offer, err := p.pc.CreateOffer(&webrtc.OfferOptions{ICERestart: true})
+	if err != nil {
+		log.Printf("peer %s: ice-restart offer: %v", p.sid, err)
+		return
+	}
+	gathered := webrtc.GatheringCompletePromise(p.pc)
+	if err := p.pc.SetLocalDescription(offer); err != nil {
+		log.Printf("peer %s: ice-restart set-local: %v", p.sid, err)
+		return
+	}
+	select {
+	case <-gathered:
+	case <-time.After(2500 * time.Millisecond):
+	}
+	if p.closed.Load() {
+		return
+	}
+	p.sigMu.Lock()
+	p.remoteSet = false // a fresh answer is coming for this restart
+	p.sigMu.Unlock()
+	ld := p.pc.LocalDescription()
+	sig.Send(p.sid, map[string]any{"type": "offer", "sdp": ld.SDP})
+	log.Printf("peer %s: ICE restart offer sent", p.sid)
+}
+
+// handleSignal applies the browser's answer and trickled candidates.
+func (p *Peer) handleSignal(raw json.RawMessage) {
+	var d struct {
+		Type string                   `json:"type"`
+		SDP  string                   `json:"sdp"`
+		C    *webrtc.ICECandidateInit `json:"c"`
+	}
+	if json.Unmarshal(raw, &d) != nil {
+		return
+	}
+	p.sigMu.Lock()
+	defer p.sigMu.Unlock()
+	switch d.Type {
+	case "answer":
+		if p.remoteSet {
+			return
+		}
+		if err := p.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: d.SDP}); err != nil {
+			log.Printf("answer %s: %v", p.sid, err)
+			return
+		}
+		p.remoteSet = true
+		for _, c := range p.pendingCands {
+			if err := p.pc.AddICECandidate(c); err != nil {
+				log.Printf("candidate %s: %v", p.sid, err)
+			}
+		}
+		p.pendingCands = nil
+	case "cand":
+		if d.C == nil || d.C.Candidate == "" { // end of candidates
+			return
+		}
+		if !p.remoteSet {
+			if len(p.pendingCands) < 200 {
+				p.pendingCands = append(p.pendingCands, *d.C)
+			}
+			return
+		}
+		if err := p.pc.AddICECandidate(*d.C); err != nil {
+			log.Printf("candidate %s: %v", p.sid, err)
+		}
+	}
+}
+
+func readRTCP(sender *webrtc.RTPSender, video bool) {
+	for {
+		pkts, _, err := sender.ReadRTCP()
+		if err != nil {
+			return
+		}
+		if !video {
+			continue
+		}
+		for _, p := range pkts {
+			switch p.(type) {
+			case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
+				requestKeyframe()
+			}
+		}
+	}
+}
+
+func (p *Peer) sendCtl(v any) bool {
+	if !p.ready.Load() || p.ctl == nil {
+		return false
+	}
+	b, _ := json.Marshal(v)
+	return p.ctl.SendText(string(b)) == nil
+}
+
+// Close tells the viewer why (best effort), leaves the streamer and tears the connection down.
+func (p *Peer) Close(reason string) {
+	p.once.Do(func() {
+		p.closed.Store(true)
+		if p.connTimer != nil {
+			p.connTimer.Stop()
+		}
+		sent := false
+		if p.pc.ConnectionState() == webrtc.PeerConnectionStateConnected {
+			sent = p.sendCtl(map[string]any{"t": "bye", "reason": reason})
+		}
+		p.ready.Store(false)
+		p.s.leave(p.sid)
+		go func() {
+			if sent {
+				time.Sleep(200 * time.Millisecond) // let the bye go out before SCTP shuts down
+			}
+			p.pc.Close()
+		}()
+	})
+}
+
+func (p *Peer) onCtl(b []byte) {
+	var m struct {
+		Cmd   string  `json:"cmd"`
+		Text  string  `json:"text"`
+		On    bool    `json:"on"`
+		TS    float64 `json:"ts"`
+		Which string  `json:"which"`
+		Lines int     `json:"lines"`
+		Settings
+	}
+	if json.Unmarshal(b, &m) != nil {
+		return
+	}
+	s := p.s
+	switch m.Cmd {
+	case "settings":
+		p.wantAudio.Store(m.Audio)
+		s.apply(m.Settings)
+		s.updateAudio()
+		s.broadcastInfo()
+	case "cad":
+		if err := requestSAS(); err != nil {
+			log.Printf("cad: %v", err)
+			p.toast("warn", "Ctrl+Alt+Del only works when neiner//remote is installed as a service on that PC")
+		}
+		s.broadcastInfo()
+	case "lock":
+		go func() {
+			if msg := lockPC(s.inj); msg != "" {
+				p.toast("warn", msg)
+			}
+		}()
+	case "clip":
+		s.clip.Set(m.Text)
+	case "keyframe":
+		requestKeyframe()
+	case "block":
+		if m.On {
+			if !s.setBlock(true, p.sid) {
+				p.toast("warn", "Windows didn't let us block the keyboard and mouse on that PC")
+			}
+		} else {
+			s.setBlock(false, "")
+		}
+	case "getlog":
+		// Pull the tail of a log file back over the control channel so the host can be
+		// diagnosed from the dashboard without touching its filesystem. Works even when
+		// capture is failing (the sign-in screen), because the control channel is up.
+		which, data := tailLog(m.Which)
+		p.sendCtl(map[string]any{"t": "log", "which": which, "data": data})
+	case "ping":
+		p.lastPing.Store(time.Now().UnixNano())
+		p.sendCtl(map[string]any{"t": "pong", "ts": m.TS})
+	case "bye":
+		go p.Close("viewer left")
+	}
+}
+
+func (p *Peer) toast(level, msg string) {
+	p.sendCtl(map[string]any{"t": "toast", "level": level, "msg": msg})
+}
+
+// tailLog returns the last ~24 KB of one of the agent's own log files, for remote
+// diagnosis over the control channel. which is clamped to a known log name so a
+// viewer can't read arbitrary files.
+func tailLog(which string) (string, string) {
+	switch which {
+	case "service", "run", "install":
+	default:
+		which = "agent"
+	}
+	const maxBytes = 24000
+	path := filepath.Join(dataDir, which+".log")
+	f, err := os.Open(path)
+	if err != nil {
+		return which, "(no " + which + ".log yet: " + err.Error() + ")"
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return which, "(stat failed: " + err.Error() + ")"
+	}
+	size := fi.Size()
+	start := int64(0)
+	if size > maxBytes {
+		start = size - maxBytes
+	}
+	buf := make([]byte, size-start)
+	if _, err := f.ReadAt(buf, start); err != nil && err.Error() != "EOF" {
+		return which, "(read failed: " + err.Error() + ")"
+	}
+	out := string(buf)
+	if start > 0 {
+		if i := strings.IndexByte(out, '\n'); i >= 0 && i < len(out)-1 {
+			out = out[i+1:] // drop the partial first line
+		}
+		out = "… (truncated to last 24 KB)\n" + out
+	}
+	return which, out
+}
+
+// ============================================================ main loop
+
+type signalMsg struct {
+	T    string          `json:"t"`
+	Sid  string          `json:"sid"`
+	Opts Settings        `json:"opts"`
+	Data json.RawMessage `json:"data"`
+	Age  float64         `json:"age"`
+}
+
+// connecting tracks a peer whose offer is still being built; signals for it wait here.
+type connecting struct {
+	started time.Time
+	sigs    []json.RawMessage
+}
+
+func runAgent(foreground bool) {
+	setDPIAware()
+	cfg, err := loadConfig()
+	if err != nil && foreground {
+		if c, e := readConfigFile(sideConfigPath()); e == nil {
+			cfg, err = c, nil
+		}
+	}
+	if err != nil {
+		log.Fatalf("no config: %v (run install first, or put neiner-remote.json next to the exe)", err)
+	}
+	if cfg.placeholderProblem() {
+		log.Fatalf("config still has placeholder server/key values; fill in neiner-remote.json")
+	}
+	gUseOverlay = cfg.UseOverlay
+	log.Printf("agent %s for %q (%s) -> %s (overlay candidates: %v)", version, cfg.Name, cfg.ID, cfg.Server, gUseOverlay)
+
+	NewTray(cfg.Helper)                    // persistent tray presence on the user's desktop
+	cleanupUpdate()                        // clear leftovers from any prior self-update
+	if v := takeUpdatedMarker(); v != "" { // we just came back from a self-update
+		theTray.Balloon("neiner//remote", "Updated to the latest version (v"+v+").")
+		theTray.SetStatus("Ready")
+	}
+	sig := &Signal{cfg: cfg, client: &http.Client{Timeout: 30 * time.Second}}
+	st := NewStreamer(cfg)
+	go updateManager(cfg, st) // signed self-update, applied only while idle
+
+	var shutOnce sync.Once
+	shutdown := func(reason string) {
+		shutOnce.Do(func() {
+			log.Printf("shutting down: %s", reason)
+			theTray.remove() // take the tray icon down cleanly (also on update restart)
+			st.Shutdown(reason)
+			os.Exit(0)
+		})
+	}
+	waitForStopEvent(func() { shutdown("neiner//remote on that PC is restarting") })
+	if foreground {
+		ch := make(chan os.Signal, 1)
+		signal.Notify(ch, os.Interrupt)
+		go func() {
+			<-ch
+			shutdown("neiner//remote on that PC was stopped")
+		}()
+	}
+
+	var mu sync.Mutex
+	peers := map[string]*Peer{}
+	pending := map[string]*connecting{}
+	tomb := map[string]time.Time{} // sids that said bye (possibly before their peer existed)
+	backoff := time.Second
+
+	for {
+		var resp struct {
+			Msgs []signalMsg `json:"msgs"`
+		}
+		hbInfo := map[string]any{"version": version, "monitors": len(native.Monitors()), "viewers": st.viewers.Load(),
+			"user": consoleUser()}
+		for k, v := range st.capInfo() {
+			hbInfo[k] = v
+		}
+		err := sig.post("/api/host/poll", map[string]any{"id": cfg.ID, "name": cfg.Name, "info": hbInfo}, &resp)
+		if err != nil {
+			log.Printf("poll: %v", err)
+			time.Sleep(backoff)
+			if backoff *= 2; backoff > 15*time.Second {
+				backoff = 15 * time.Second
+			}
+			continue
+		}
+		backoff = time.Second
+
+		now := time.Now()
+		mu.Lock()
+		for k, t := range tomb {
+			if now.Sub(t) > 2*time.Minute {
+				delete(tomb, k)
+			}
+		}
+		mu.Unlock()
+
+		for _, m := range resp.Msgs {
+			sid := m.Sid
+			if sid == "" {
+				continue
+			}
+			switch m.T {
+			case "connect":
+				if m.Age > 30000 {
+					log.Printf("connect %s ignored: %.0f ms old", sid, m.Age)
+					continue
+				}
+				mu.Lock()
+				_, live := peers[sid]
+				_, busy := pending[sid]
+				_, dead := tomb[sid]
+				if live || busy || dead {
+					mu.Unlock()
+					continue
+				}
+				pending[sid] = &connecting{started: now}
+				mu.Unlock()
+				log.Printf("connect request %s", sid)
+				go func(sid string, opts Settings) {
+					p, err := st.newPeer(sid, opts, sig.ICE(), sig)
+					mu.Lock()
+					pc := pending[sid]
+					delete(pending, sid)
+					_, dead := tomb[sid]
+					if err == nil && !dead {
+						peers[sid] = p
+					}
+					mu.Unlock()
+					if err != nil {
+						log.Printf("peer %s: %v", sid, err)
+						if !dead {
+							sig.Send(sid, map[string]any{"type": "error", "msg": "That PC couldn't start the connection. Please try again."})
+						}
+						return
+					}
+					if dead {
+						p.Close("viewer left")
+						return
+					}
+					if pc != nil {
+						for _, d := range pc.sigs {
+							p.handleSignal(d)
+						}
+					}
+				}(sid, m.Opts)
+			case "signal":
+				mu.Lock()
+				if p := peers[sid]; p != nil {
+					mu.Unlock()
+					p.handleSignal(m.Data)
+				} else if pc := pending[sid]; pc != nil {
+					if len(pc.sigs) < 256 {
+						pc.sigs = append(pc.sigs, m.Data)
+					}
+					mu.Unlock()
+				} else {
+					mu.Unlock()
+				}
+			case "bye":
+				mu.Lock()
+				tomb[sid] = now
+				p := peers[sid]
+				delete(peers, sid)
+				mu.Unlock()
+				if p != nil {
+					p.Close("viewer left")
+				}
+			}
+		}
+		// forget closed peers
+		mu.Lock()
+		for k, p := range peers {
+			if p.closed.Load() {
+				delete(peers, k)
+			}
+		}
+		mu.Unlock()
+	}
+}
