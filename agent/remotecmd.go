@@ -1,0 +1,236 @@
+//go:build windows
+
+package main
+
+// Tile commands: actions queued from a PC's dashboard tile and picked up on the
+// agent's regular check-in, so nobody has to open a remote session to run them.
+// Results go back to the worker and show on the tile.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+type tileCmd struct {
+	ID  int64  `json:"id"`
+	Cmd string `json:"cmd"`
+	Arg string `json:"arg"`
+}
+
+// forceUpdateCheck makes updateManager check for an update on its next pass.
+var forceUpdateCheck atomic.Bool
+
+var (
+	kernel32x              = windows.NewLazySystemDLL("kernel32.dll")
+	procGetSystemTimes     = kernel32x.NewProc("GetSystemTimes")
+	procGlobalMemoryStatus = kernel32x.NewProc("GlobalMemoryStatusEx")
+	procGetTickCount64     = kernel32x.NewProc("GetTickCount64")
+	wtsapi                 = windows.NewLazySystemDLL("wtsapi32.dll")
+	procWTSSendMessageW    = wtsapi.NewProc("WTSSendMessageW")
+	procWTSLogoffSession   = wtsapi.NewProc("WTSLogoffSession")
+)
+
+func runTileCmds(cmds []tileCmd, sig *Signal, cfg *Config, st *Streamer) {
+	for _, c := range cmds {
+		c := c
+		go func() {
+			out, err := execTileCmd(c, st)
+			ok := err == nil
+			if err != nil {
+				if out != "" {
+					out += "\n"
+				}
+				out += "error: " + err.Error()
+			}
+			log.Printf("tile cmd %d %s: ok=%v", c.ID, c.Cmd, ok)
+			var resp map[string]any
+			if perr := sig.post("/api/host/cmdresult", map[string]any{"id": cfg.ID, "cmdId": c.ID, "ok": ok, "out": out}, &resp); perr != nil {
+				log.Printf("tile cmd %d result post: %v", c.ID, perr)
+			}
+			if ok && c.Cmd == "restart-agent" {
+				time.Sleep(time.Second)
+				os.Exit(0) // the service relaunches the agent
+			}
+		}()
+	}
+}
+
+func execTileCmd(c tileCmd, st *Streamer) (string, error) {
+	switch c.Cmd {
+	case "stats":
+		b, _ := json.MarshalIndent(systemStats(true), "", "  ")
+		return string(b), nil
+	case "lock":
+		if msg := lockPC(st.inj); msg != "" {
+			return "", fmt.Errorf("%s", msg)
+		}
+		return "locked", nil
+	case "message":
+		text := strings.TrimSpace(c.Arg)
+		if text == "" {
+			return "", fmt.Errorf("empty message")
+		}
+		return sendUserMessage("neiner//remote", text)
+	case "reboot":
+		return runCapture(30*time.Second, "shutdown.exe", "/r", "/t", "10", "/c", "Restarting from neiner//remote")
+	case "shutdown":
+		return runCapture(30*time.Second, "shutdown.exe", "/s", "/t", "10", "/c", "Shutting down from neiner//remote")
+	case "logoff":
+		sid := windows.WTSGetActiveConsoleSessionId()
+		r, _, e := procWTSLogoffSession.Call(0, uintptr(sid), 0)
+		if r == 0 {
+			return "", e
+		}
+		return "signed out", nil
+	case "restart-agent":
+		return "restarting the agent", nil
+	case "check-update":
+		forceUpdateCheck.Store(true)
+		return "checking for an update now; it installs when nobody is connected", nil
+	case "getlog":
+		which, data := tailLog(c.Arg)
+		return "===== " + which + ".log =====\n" + data, nil
+	case "run":
+		if strings.TrimSpace(c.Arg) == "" {
+			return "", fmt.Errorf("empty command")
+		}
+		return runPS(90*time.Second, c.Arg)
+	case "processes":
+		return runPS(30*time.Second, `Get-Process | Sort-Object CPU -Descending | Select-Object -First 30 Id, ProcessName, @{n='CPU(s)';e={[math]::Round($_.CPU,1)}}, @{n='MemMB';e={[math]::Round($_.WorkingSet64/1MB)}} | Format-Table -AutoSize | Out-String -Width 200`)
+	case "kill":
+		pid := strings.TrimSpace(c.Arg)
+		if pid == "" {
+			return "", fmt.Errorf("no process id")
+		}
+		return runPS(30*time.Second, "Stop-Process -Id "+psQuoteInt(pid)+" -Force -PassThru | Select-Object Id, ProcessName | Out-String")
+	case "services":
+		return runPS(30*time.Second, `Get-Service | Where-Object StartType -eq 'Automatic' | Sort-Object Status, DisplayName | Select-Object Status, Name, DisplayName | Format-Table -AutoSize | Out-String -Width 200`)
+	}
+	return "", fmt.Errorf("unknown command %q", c.Cmd)
+}
+
+func psQuoteInt(s string) string {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return "0"
+		}
+	}
+	return s
+}
+
+func runPS(timeout time.Duration, script string) (string, error) {
+	return runCapture(timeout, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
+}
+
+func runCapture(timeout time.Duration, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	out, err := cmd.CombinedOutput()
+	s := strings.TrimRight(string(out), "\r\n ")
+	if ctx.Err() == context.DeadlineExceeded {
+		return s, fmt.Errorf("timed out after %s", timeout)
+	}
+	if len(s) > 50000 {
+		s = s[:50000] + "\n… (truncated)"
+	}
+	return s, err
+}
+
+// sendUserMessage pops a message box on the signed-in user's screen without
+// waiting for them to click it.
+func sendUserMessage(title, text string) (string, error) {
+	sid := windows.WTSGetActiveConsoleSessionId()
+	t, _ := windows.UTF16FromString(title)
+	m, _ := windows.UTF16FromString(text)
+	var resp uint32
+	r, _, e := procWTSSendMessageW.Call(0, uintptr(sid),
+		uintptr(unsafe.Pointer(&t[0])), uintptr(len(t)*2),
+		uintptr(unsafe.Pointer(&m[0])), uintptr(len(m)*2),
+		0x40 /* MB_ICONINFORMATION */, 0, uintptr(unsafe.Pointer(&resp)), 0 /* don't wait */)
+	if r == 0 {
+		return "", e
+	}
+	return "message shown", nil
+}
+
+// ---------------------------------------------------------------- stats
+
+type memStatusEx struct {
+	Length, MemoryLoad                     uint32
+	TotalPhys, AvailPhys                   uint64
+	TotalPageFile, AvailPageFile           uint64
+	TotalVirtual, AvailVirtual, AvailExtVt uint64
+}
+
+var (
+	statsMu     sync.Mutex
+	statsCache  map[string]any
+	statsAt     time.Time
+	cpuIdlePrev uint64
+	cpuTotPrev  uint64
+)
+
+func ft(f windows.Filetime) uint64 { return uint64(f.HighDateTime)<<32 | uint64(f.LowDateTime) }
+
+// cpuPercent returns overall CPU use since the previous call (or over 300 ms the first time).
+func cpuPercent() float64 {
+	read := func() (idle, total uint64) {
+		var i, k, u windows.Filetime
+		procGetSystemTimes.Call(uintptr(unsafe.Pointer(&i)), uintptr(unsafe.Pointer(&k)), uintptr(unsafe.Pointer(&u)))
+		return ft(i), ft(k) + ft(u)
+	}
+	if cpuTotPrev == 0 {
+		cpuIdlePrev, cpuTotPrev = read()
+		time.Sleep(300 * time.Millisecond)
+	}
+	idle, tot := read()
+	di, dt := idle-cpuIdlePrev, tot-cpuTotPrev
+	cpuIdlePrev, cpuTotPrev = idle, tot
+	if dt == 0 {
+		return 0
+	}
+	return float64(int((1-float64(di)/float64(dt))*1000)) / 10
+}
+
+// systemStats returns a small stats snapshot; cached for 60 s unless fresh is set.
+func systemStats(fresh bool) map[string]any {
+	statsMu.Lock()
+	defer statsMu.Unlock()
+	if !fresh && statsCache != nil && time.Since(statsAt) < 60*time.Second {
+		return statsCache
+	}
+	m := map[string]any{"cpu": cpuPercent()}
+	ms := memStatusEx{}
+	ms.Length = uint32(unsafe.Sizeof(ms))
+	if r, _, _ := procGlobalMemoryStatus.Call(uintptr(unsafe.Pointer(&ms))); r != 0 {
+		m["memUsedGB"] = float64(int(float64(ms.TotalPhys-ms.AvailPhys)/(1<<30)*10)) / 10
+		m["memTotalGB"] = float64(int(float64(ms.TotalPhys)/(1<<30)*10)) / 10
+	}
+	var free, total, totalFree uint64
+	if windows.GetDiskFreeSpaceEx(windows.StringToUTF16Ptr(`C:\`), &free, &total, &totalFree) == nil && total > 0 {
+		m["diskFreeGB"] = free / (1 << 30)
+		m["diskTotalGB"] = total / (1 << 30)
+	}
+	if r, _, _ := procGetTickCount64.Call(); r != 0 {
+		m["uptimeH"] = float64(int(float64(r)/3600000*10)) / 10
+	}
+	if h, err := os.Hostname(); err == nil {
+		m["host"] = h
+	}
+	statsCache, statsAt = m, time.Now()
+	return m
+}

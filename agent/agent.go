@@ -1446,12 +1446,14 @@ func runAgent(foreground bool) {
 	for {
 		var resp struct {
 			Msgs []signalMsg `json:"msgs"`
+			Cmds []tileCmd   `json:"cmds"`
 		}
 		hbInfo := map[string]any{"version": version, "monitors": len(native.Monitors()), "viewers": st.viewers.Load(),
 			"user": consoleUser()}
 		for k, v := range st.capInfo() {
 			hbInfo[k] = v
 		}
+		hbInfo["stats"] = systemStats(false) // CPU / RAM / disk / uptime for the dashboard tile (refreshed each minute)
 		if rb := rolledBackInfo(); rb != "" {
 			hbInfo["rolledBack"] = rb // the watchdog undid a bad update; surfaced in the dashboard
 		}
@@ -1469,6 +1471,9 @@ func runAgent(foreground bool) {
 			continue
 		}
 		backoff = time.Second
+		if len(resp.Cmds) > 0 {
+			runTileCmds(resp.Cmds, sig, cfg, st)
+		}
 
 		now := time.Now()
 		mu.Lock()

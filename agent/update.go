@@ -242,7 +242,7 @@ func updateManager(cfg *Config, st *Streamer) {
 				return // service restarting; this process will be killed
 			}
 		}
-		if updStagedVersion == "" && time.Since(lastCheck) > 15*time.Minute {
+		if updStagedVersion == "" && (time.Since(lastCheck) > 15*time.Minute || forceUpdateCheck.Swap(false)) {
 			lastCheck = time.Now()
 			if v, err := checkAndStage(cfg); err != nil {
 				log.Printf("update check: %v", err)

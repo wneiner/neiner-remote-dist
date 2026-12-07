@@ -30,6 +30,10 @@ async function ensureSchema(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS chat (id INTEGER PRIMARY KEY AUTOINCREMENT, host TEXT NOT NULL, who TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)"),
     db.prepare("CREATE INDEX IF NOT EXISTS chat_host ON chat (host, id)"),
     db.prepare("CREATE TABLE IF NOT EXISTS release (id INTEGER PRIMARY KEY CHECK (id = 1), version TEXT, sha256 TEXT, sig TEXT, bin_url TEXT, updated INTEGER)"),
+    // Tile commands: the dashboard queues an action, the PC picks it up on its
+    // next check-in (no session needed) and posts the result back.
+    db.prepare("CREATE TABLE IF NOT EXISTS cmds (id INTEGER PRIMARY KEY AUTOINCREMENT, host TEXT NOT NULL, cmd TEXT NOT NULL, arg TEXT, status TEXT NOT NULL, result TEXT, created INTEGER NOT NULL, done INTEGER)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS cmds_host ON cmds (host, id)"),
   ]);
   // manifest_url: when set, the signed manifest is fetched from there (e.g. a
   // GitHub release's latest/download/manifest.json) instead of the D1 columns,
@@ -203,6 +207,21 @@ export default {
           }),
         });
       }
+      // Tile actions: queue a command for a PC, and read recent results.
+      if (p === "/api/hosts/cmd" && req.method === "POST") {
+        const allowed = ["stats", "lock", "message", "reboot", "shutdown", "logoff", "restart-agent", "check-update", "getlog", "run", "processes", "kill", "services"];
+        const cmd = String(body.cmd || "");
+        if (!body.id || !allowed.includes(cmd)) return json({ error: "bad command" }, 400);
+        const arg = body.arg == null ? null : String(body.arg).slice(0, 4000);
+        const r = await db.prepare("INSERT INTO cmds (host, cmd, arg, status, created) VALUES (?1, ?2, ?3, 'queued', ?4) RETURNING id")
+          .bind(String(body.id), cmd, arg, Date.now()).first();
+        return json({ ok: true, cmdId: r.id });
+      }
+      if (p === "/api/hosts/cmds") {
+        const hid = String(url.searchParams.get("id") || body.id || "");
+        const { results } = await db.prepare("SELECT id, cmd, arg, status, result, created, done FROM cmds WHERE host = ? ORDER BY id DESC LIMIT 20").bind(hid).all();
+        return json({ cmds: results });
+      }
       if (p === "/api/hosts/rename") {
         const alias = String(body.name || "").trim().slice(0, 80);
         if (!body.id) return json({ error: "id required" }, 400);
@@ -307,7 +326,18 @@ export default {
           await db.prepare("DELETE FROM msgs WHERE created < ?").bind(Date.now() - 2 * 60000).run();
           await db.prepare("DELETE FROM authfail WHERE until < ?").bind(Date.now() - 3600000).run();
         }
-        return json({ msgs: await take(db, "host:" + hid, 12000, 300) });
+        // Hand queued tile commands to the PC (expire ones nobody picked up in 10 min).
+        await db.prepare("UPDATE cmds SET status = 'expired', done = ?2 WHERE status = 'queued' AND created < ?1").bind(Date.now() - 600000, Date.now()).run();
+        const { results: cq } = await db.prepare("SELECT id, cmd, arg FROM cmds WHERE host = ? AND status = 'queued' ORDER BY id LIMIT 5").bind(hid).all();
+        if (cq.length) await db.prepare(`UPDATE cmds SET status = 'sent' WHERE id IN (${cq.map(() => "?").join(",")})`).bind(...cq.map((c) => c.id)).run();
+        if (Math.random() < 0.05) await db.prepare("DELETE FROM cmds WHERE created < ?").bind(Date.now() - 7 * 86400000).run();
+        return json({ msgs: await take(db, "host:" + hid, 12000, 300), cmds: cq });
+      }
+      if (p === "/api/host/cmdresult") {
+        const out = String(body.out ?? "").slice(0, 60000);
+        await db.prepare("UPDATE cmds SET status = ?1, result = ?2, done = ?3 WHERE id = ?4 AND host = ?5")
+          .bind(body.ok ? "done" : "failed", out, Date.now(), Number(body.cmdId), String(body.id)).run();
+        return json({ ok: true });
       }
       if (p === "/api/host/send") {
         await put(db, "client:" + body.sid, { t: "signal", data: body.data });

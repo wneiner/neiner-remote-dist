@@ -155,6 +155,16 @@ dl.kv{display:grid;grid-template-columns:auto 1fr;gap:var(--s1) var(--s3);margin
 dl.kv dt{color:var(--dim)}
 dl.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .clipbox{max-height:120px;overflow:auto;padding:var(--s2) var(--s3);background:var(--bg);border:1px solid var(--line);border-radius:var(--r2);font:var(--fs-12)/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.mghead{display:flex;align-items:center;justify-content:space-between;gap:var(--s3)}.mghead h2{margin:0}
+.mgacts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s2);margin:var(--s4) 0}
+.mgacts .danger{color:var(--bad,#e5484d)}
+.mgh{margin:var(--s3) 0 var(--s2);font-size:var(--fs-14)}
+.mglog{display:flex;flex-direction:column;gap:var(--s2)}
+.mgitem{border:1px solid var(--line);border-radius:var(--r2);padding:var(--s2) var(--s3);background:var(--bg)}
+.mgitem summary{cursor:pointer}.mgitem .when,.mgitem .arg{color:var(--dim,var(--muted));font-size:var(--fs-12)}
+.mgitem.failed summary b,.mgitem.expired summary b{color:var(--bad,#e5484d)}
+.mgitem pre{max-height:320px;overflow:auto;margin:var(--s2) 0 0;font:var(--fs-12)/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.host .stats{opacity:.85}
 .logout{max-height:260px;overflow:auto;margin-top:var(--s2);padding:var(--s2) var(--s3);background:var(--bg);border:1px solid var(--line);border-radius:var(--r2);font:var(--fs-12)/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .clipbox.empty-clip{color:var(--dim);font-family:var(--sans)}
 .sublbl{display:block;margin:var(--s3) 0 var(--s1);font-size:var(--fs-12);color:var(--dim)}
@@ -514,7 +524,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 
 <script>
 "use strict";
-const VERSION = "0.3.11";
+const VERSION = "0.3.12";
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1004,14 +1014,83 @@ function hostRow(h) {
   const name = h.name || h.id, acts = el("div", { class: "acts" }, connectBtn(h, "Connect", "c:" + h.id));
   acts.append(el("button", { type: "button", class: "btn ghost", text: "Rename", "data-fid": "rn:" + h.id,
     "data-tip": "Change the name shown for this PC", on: { click: () => renameHost(h) } }));
+  if (h.online) acts.append(el("button", { type: "button", class: "btn ghost", text: "Manage", "data-fid": "m:" + h.id,
+    "data-tip": "Stats, restart, lock, message, run commands, without connecting", on: { click: () => manageHost(h) } }));
   if (!h.online) acts.append(el("button", { type: "button", class: "btn ghost", text: "Remove…", "data-fid": "r:" + h.id,
     "data-tip": "Remove this PC from the list", on: { click: () => removeHost(h) } }));
   return el("div", { class: "host" + (h.online ? " on" : "") },
     el("div", { class: "meta" },
       el("div", { class: "nameline" }, el("span", { class: "name", text: name }),
         el("span", { class: "status" }, el("span", { class: "dot", "aria-hidden": "true" }), h.online ? "Online" : "Offline")),
-      el("div", { class: "sub", text: hostSub(h) })),
+      el("div", { class: "sub", text: hostSub(h) }),
+      h.online && hostStats(h) ? el("div", { class: "sub stats", text: hostStats(h) }) : null),
     acts);
+}
+function hostStats(h) {
+  const t = h.info?.stats; if (!t) return "";
+  const parts = [];
+  if (t.cpu != null) parts.push(`CPU ${Math.round(t.cpu)}%`);
+  if (t.memTotalGB) parts.push(`RAM ${t.memUsedGB}/${t.memTotalGB} GB`);
+  if (t.diskTotalGB) parts.push(`C: ${t.diskFreeGB} GB free`);
+  if (t.uptimeH != null) parts.push(`up ${t.uptimeH < 48 ? t.uptimeH + " h" : Math.round(t.uptimeH / 24) + " d"}`);
+  return parts.join(" · ");
+}
+// ---------------------------------------------------------------- Manage (tile actions)
+// Runs on the PC's next check-in (seconds), no remote session needed.
+const MANAGE_ACTS = [
+  { cmd: "stats", label: "Refresh stats" },
+  { cmd: "processes", label: "Top processes" },
+  { cmd: "services", label: "Services" },
+  { cmd: "getlog", label: "Agent log", arg: "agent" },
+  { cmd: "getlog", label: "Service log", arg: "service" },
+  { cmd: "message", label: "Send message…", ask: { title: "Message on their screen", label: "Message", placeholder: "Hi Mom, I'm taking a look at the PC" } },
+  { cmd: "lock", label: "Lock" },
+  { cmd: "check-update", label: "Check for update" },
+  { cmd: "restart-agent", label: "Restart neiner//remote" },
+  { cmd: "kill", label: "End a process…", ask: { title: "End a process", label: "Process ID (from Top processes)", placeholder: "1234" } },
+  { cmd: "run", label: "Run PowerShell…", ask: { title: "Run PowerShell as SYSTEM", label: "Command", placeholder: "Get-ComputerInfo | Select OsName, CsModel" } },
+  { cmd: "logoff", label: "Sign out user", confirm: "Sign the current user out? Unsaved work is lost.", danger: true },
+  { cmd: "reboot", label: "Restart PC", confirm: "Restart this PC in 10 seconds?", danger: true },
+  { cmd: "shutdown", label: "Shut down", confirm: "Shut this PC down? It won't come back until someone turns it on.", danger: true },
+];
+let manageTimer = null;
+function manageHost(h) {
+  const name = h.name || h.id;
+  let d = $("mgDlg");
+  if (!d) { d = el("dialog", { id: "mgDlg", class: "sheet wide" }); document.body.append(d); }
+  const out = el("div", { class: "mglog" });
+  const grid = el("div", { class: "mgacts" }, ...MANAGE_ACTS.map((a) => el("button", { type: "button", class: "btn" + (a.danger ? " ghost danger" : " ghost"), text: a.label,
+    on: { click: () => runManage(h, a, out) } })));
+  d.replaceChildren(
+    el("div", { class: "mghead" }, el("h2", { text: name }), el("button", { type: "button", class: "btn ghost", text: "Close", on: { click: () => d.close() } })),
+    el("div", { class: "sub", text: [hostSub(h), hostStats(h)].filter(Boolean).join(" · ") }),
+    grid, el("h3", { class: "mgh", text: "Results" }), out);
+  d.addEventListener("close", () => { clearInterval(manageTimer); manageTimer = null; }, { once: true });
+  d.showModal();
+  const refresh = () => loadManageResults(h, out);
+  refresh(); clearInterval(manageTimer); manageTimer = setInterval(refresh, 2500);
+}
+async function runManage(h, a, out) {
+  let arg = a.arg ?? null;
+  if (a.ask) { arg = await askText({ ...a.ask, ok: "Send" }); if (arg === null || arg === "") return; }
+  if (a.confirm && !(await ask({ msg: a.confirm, yes: a.label, danger: !!a.danger }))) return;
+  try { await api("/api/hosts/cmd", { id: h.id, cmd: a.cmd, arg }); notify(`${a.label.replace("…", "")}: sent`); loadManageResults(h, out); }
+  catch (e) { if (e.code !== "auth") notify(e.message, { level: "error" }); }
+}
+async function loadManageResults(h, out) {
+  let r; try { r = await api("/api/hosts/cmds", { id: h.id }); } catch { return; }
+  const label = (c) => (MANAGE_ACTS.find((a) => a.cmd === c.cmd && (a.arg == null || a.arg === c.arg))?.label || c.cmd).replace("…", "");
+  const when = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+  const state = { queued: "waiting for the PC…", sent: "running…", done: "", failed: "failed", expired: "PC didn't pick it up" };
+  const opened = new Set([...out.querySelectorAll("details[open]")].map((x) => x.dataset.id));
+  const first = !out.dataset.loaded; out.dataset.loaded = "1";
+  const newest = r.cmds?.[0]?.id, isNew = newest && newest != out.dataset.newest; out.dataset.newest = newest || "";
+  out.replaceChildren(...(r.cmds || []).map((c) => el("details", { class: "mgitem " + c.status, "data-id": c.id,
+    open: opened.has(String(c.id)) || ((first || isNew) && c.id === newest) },
+    el("summary", {}, el("b", { text: label(c) }), c.arg && c.cmd !== "getlog" ? el("span", { class: "arg", text: " " + c.arg.slice(0, 60) }) : null,
+      el("span", { class: "when", text: " · " + when(c.created) + (state[c.status] ? " · " + state[c.status] : "") })),
+    c.result ? el("pre", { text: c.result }) : null)));
+  if (!r.cmds?.length) out.replaceChildren(el("div", { class: "sub", text: "Nothing run yet. Actions run on the PC within a few seconds." }));
 }
 async function renameHost(h) {
   const name = await askText({ title: "Rename PC", label: "Shown as", value: h.name || "", placeholder: h.realName || "Mom PC", ok: "Save" });
