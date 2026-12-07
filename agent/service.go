@@ -312,6 +312,7 @@ func uninstall() error {
 		}
 		return errElevated
 	}
+	removeWatchdog() // first, so it can't restart the service we're removing
 	stopAndWait()
 	m, err := mgr.Connect()
 	if err != nil {
@@ -391,7 +392,23 @@ func (s *service) Execute(args []string, req <-chan svc.ChangeRequest, status ch
 	done := make(chan struct{})
 	go func() { sessionLoop(stop); close(done) }()
 	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange}
-	for c := range req {
+	go ensureSelfHeal()
+	restart := restartRequests()
+	for {
+		var c svc.ChangeRequest
+		select {
+		case <-restart:
+			// An update swapped the exe in place. Exit as a failure (no STOPPED
+			// report) so Windows' recovery policy starts the new build.
+			log.Printf("service: restarting into the updated build")
+			close(stop)
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+			}
+			os.Exit(3)
+		case c = <-req:
+		}
 		switch c.Cmd {
 		case svc.Interrogate:
 			status <- c.CurrentStatus
@@ -407,7 +424,6 @@ func (s *service) Execute(args []string, req <-chan svc.ChangeRequest, status ch
 			return false, 0
 		}
 	}
-	return false, 0
 }
 
 // sessionLoop keeps exactly one agent alive in the active console session,

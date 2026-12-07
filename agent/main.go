@@ -27,7 +27,7 @@ const (
 	serviceName = "NeinerRemote"
 	displayName = "neiner//remote Host"
 	pipeName    = `\\.\pipe\neinerremote`
-	version     = "0.3.10"
+	version     = "0.3.11"
 )
 
 var (

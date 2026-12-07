@@ -24,11 +24,9 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -108,6 +106,9 @@ func checkAndStage(cfg *Config) (string, error) {
 	if !versionGreater(m.Version, version) {
 		return "", nil // not newer
 	}
+	if strings.Contains(rolledBackInfo(), "-> "+m.Version+" ") {
+		return "", nil // this exact version was rolled back here; wait for a newer one
+	}
 	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(m.Sig))
 	if err != nil {
 		return "", fmt.Errorf("bad signature encoding")
@@ -153,36 +154,52 @@ func applyStaged() error {
 	dir := filepath.Dir(exe)
 	target := filepath.Join(dir, "neiner-remote.exe")
 	stage := filepath.Join(dir, "neiner-remote.exe.new")
+	old := target + ".old"
 	if _, err := os.Stat(stage); err != nil {
 		return fmt.Errorf("no staged binary: %w", err)
 	}
-	cmdPath := filepath.Join(dataDir, "nr-apply.cmd")
-	script := "@echo off\r\n" +
-		"sc stop " + serviceName + " >nul 2>&1\r\n" +
-		":wait\r\n" +
-		"sc query " + serviceName + " | find \"STOPPED\" >nul\r\n" +
-		"if errorlevel 1 ( timeout /t 1 /nobreak >nul & goto wait )\r\n" +
-		"timeout /t 1 /nobreak >nul\r\n" +
-		"del /f /q \"" + target + ".old\" >nul 2>&1\r\n" +
-		// Copy (not move) the live exe aside so neiner-remote.exe is never
-		// absent: a power loss mid-swap must still leave a bootable binary.
-		"copy /y \"" + target + "\" \"" + target + ".old\" >nul\r\n" +
-		"move /y \"" + stage + "\" \"" + target + "\" >nul\r\n" +
-		// Belt-and-suspenders: if the replace somehow left no exe, roll back.
-		"if not exist \"" + target + "\" ( copy /y \"" + target + ".old\" \"" + target + "\" >nul )\r\n" +
-		"sc start " + serviceName + " >nul 2>&1\r\n" +
-		"del /f /q \"%~f0\" >nul 2>&1\r\n"
-	if err := os.WriteFile(cmdPath, []byte(script), 0o644); err != nil {
-		return err
+	// Windows lets a running exe be renamed, so swap in place: the running build
+	// becomes .old, the staged one becomes neiner-remote.exe. No stop/start script.
+	_ = os.Remove(old)
+	if err := os.Rename(target, old); err != nil {
+		return fmt.Errorf("move running exe aside: %w", err)
 	}
-	c := exec.Command("cmd", "/c", cmdPath)
-	// DETACHED_PROCESS | CREATE_NO_WINDOW: survives the service stop that kills us.
-	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000008 | 0x08000000}
-	if err := c.Start(); err != nil {
-		return err
+	if err := os.Rename(stage, target); err != nil {
+		_ = os.Rename(old, target)
+		return fmt.Errorf("move new exe in: %w", err)
 	}
-	log.Printf("update: applying; the service is restarting into the new build")
+	// Pending marker: the watchdog rolls back to .old if the new build has not
+	// checked in with the worker within 5 minutes.
+	_ = os.WriteFile(updatePendingPath(), []byte(version+" -> "+updStagedVersion), 0o644)
+	// Ask the service to exit as a failure; Windows' recovery policy restarts it
+	// within seconds on the new exe. The watchdog task is the backstop.
+	if err := signalServiceRestart(); err != nil {
+		log.Printf("update: restart signal failed (%v); watchdog will restart the service", err)
+	}
+	log.Printf("update: swapped to %s, service restarting", updStagedVersion)
 	return nil
+}
+
+func updatePendingPath() string  { return filepath.Join(dataDir, "nr-update-pending") }
+func updateRolledBackPath() string { return filepath.Join(dataDir, "nr-rolledback") }
+
+// confirmUpdate is called after the agent's first successful check-in: the new
+// build works, so clear the pending marker and the watchdog leaves it alone.
+func confirmUpdate() {
+	if b, err := os.ReadFile(updatePendingPath()); err == nil {
+		_ = os.Remove(updatePendingPath())
+		_ = os.Remove(updateRolledBackPath())
+		log.Printf("update confirmed (%s)", strings.TrimSpace(string(b)))
+	}
+}
+
+// rolledBackInfo reports a rollback the watchdog performed, for the heartbeat.
+func rolledBackInfo() string {
+	b, err := os.ReadFile(updateRolledBackPath())
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
 }
 
 // cleanupUpdate clears leftovers from a prior update at startup.

@@ -1441,6 +1441,7 @@ func runAgent(foreground bool) {
 	pending := map[string]*connecting{}
 	tomb := map[string]time.Time{} // sids that said bye (possibly before their peer existed)
 	backoff := time.Second
+	confirmed := false
 
 	for {
 		var resp struct {
@@ -1451,7 +1452,14 @@ func runAgent(foreground bool) {
 		for k, v := range st.capInfo() {
 			hbInfo[k] = v
 		}
+		if rb := rolledBackInfo(); rb != "" {
+			hbInfo["rolledBack"] = rb // the watchdog undid a bad update; surfaced in the dashboard
+		}
 		err := sig.post("/api/host/poll", map[string]any{"id": cfg.ID, "name": cfg.Name, "info": hbInfo}, &resp)
+		if err == nil && !confirmed {
+			confirmed = true
+			confirmUpdate() // this build reached the worker: commit any pending update
+		}
 		if err != nil {
 			log.Printf("poll: %v", err)
 			time.Sleep(backoff)
