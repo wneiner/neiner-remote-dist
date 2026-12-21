@@ -22,6 +22,13 @@ const ONLINE_MS = 45000; // host long-polls every ~12s; 45s tolerates a couple o
 let schemaReady = false;
 async function ensureSchema(db) {
   if (schemaReady) return;
+  // Fresh isolate: one cheap probe of the newest columns instead of re-running all
+  // the DDL, which alone could blow the free plan's 10 ms CPU limit.
+  try {
+    await db.prepare("SELECT (SELECT ip FROM hosts LIMIT 1), (SELECT alias FROM hosts LIMIT 1), (SELECT manifest_url FROM release LIMIT 1), (SELECT id FROM cmds LIMIT 1), (SELECT id FROM chat LIMIT 1), (SELECT id FROM msgs LIMIT 1), (SELECT n FROM authfail LIMIT 1)").first();
+    schemaReady = true;
+    return;
+  } catch { /* missing table or column: build it below */ }
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS hosts (id TEXT PRIMARY KEY, name TEXT, info TEXT, last_seen INTEGER)"),
     db.prepare("CREATE TABLE IF NOT EXISTS msgs (id INTEGER PRIMARY KEY AUTOINCREMENT, box TEXT NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL)"),
@@ -168,7 +175,7 @@ export default {
     await ensureSchema(env.DB);
     const db = env.DB;
     const body = req.method === "POST" ? await req.json().catch(() => ({})) : {};
-    if (req.method === "POST" && JSON.stringify(body).length > 16384) return json({ error: "request too large" }, 413);
+    if (req.method === "POST" && JSON.stringify(body).length > (p === "/api/host/cmdresult" ? 200000 : 16384)) return json({ error: "request too large" }, 413);
 
     // ---- browser
     if (p === "/api/login" && req.method === "POST") {
@@ -267,7 +274,7 @@ export default {
       }
       if (p === "/api/client/poll") {
         if (!safeEqual(String(body.sidTok || ""), await sidToken(env, String(body.sid || "")))) return json({ error: "bad session" }, 403);
-        return json({ msgs: await take(db, "client:" + body.sid, 8000, 250) });
+        return json({ msgs: await take(db, "client:" + body.sid, 8000, 800) }); // same CPU budget as the host poll
       }
       if (p === "/api/hosts/forget") {
         await db.prepare("DELETE FROM hosts WHERE id = ?").bind(body.id).run();
@@ -320,23 +327,21 @@ export default {
         // Only write when something changed or the heartbeat is getting old (saves D1 free-tier writes).
         await db
           .prepare(
-            "INSERT INTO hosts (id, name, info, last_seen) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = ?2, info = ?3, last_seen = ?4 " +
+            "INSERT INTO hosts (id, name, info, last_seen, ip) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET name = ?2, info = ?3, last_seen = ?4, ip = ?5 " +
               "WHERE hosts.last_seen < ?4 - 20000 OR hosts.info IS NOT ?3 OR hosts.name IS NOT ?2"
           )
-          .bind(hid, String(body.name || hid).slice(0, 80), hinfo, Date.now())
+          .bind(hid, String(body.name || hid).slice(0, 80), hinfo, Date.now(), req.headers.get("cf-connecting-ip") || "")
           .run();
-        const cip = req.headers.get("cf-connecting-ip") || "";
-        if (cip) await db.prepare("UPDATE hosts SET ip = ?1 WHERE id = ?2 AND (ip IS NULL OR ip <> ?1)").bind(cip, hid).run();
         if (Math.random() < 0.1) {
           await db.prepare("DELETE FROM msgs WHERE created < ?").bind(Date.now() - 2 * 60000).run();
           await db.prepare("DELETE FROM authfail WHERE until < ?").bind(Date.now() - 3600000).run();
         }
         // Hand queued tile commands to the PC (expire ones nobody picked up in 10 min).
-        await db.prepare("UPDATE cmds SET status = 'expired', done = ?2 WHERE status = 'queued' AND created < ?1").bind(Date.now() - 600000, Date.now()).run();
-        const { results: cq } = await db.prepare("SELECT id, cmd, arg FROM cmds WHERE host = ? AND status = 'queued' ORDER BY id LIMIT 5").bind(hid).all();
+        if (Math.random() < 0.1) await db.prepare("UPDATE cmds SET status = 'expired', done = ?2 WHERE status = 'queued' AND created < ?1").bind(Date.now() - 600000, Date.now()).run();
+        const { results: cq } = await db.prepare("SELECT id, cmd, arg FROM cmds WHERE host = ? AND status = 'queued' AND created > ? ORDER BY id LIMIT 5").bind(hid, Date.now() - 600000).all();
         if (cq.length) await db.prepare(`UPDATE cmds SET status = 'sent' WHERE id IN (${cq.map(() => "?").join(",")})`).bind(...cq.map((c) => c.id)).run();
         if (Math.random() < 0.05) await db.prepare("DELETE FROM cmds WHERE created < ?").bind(Date.now() - 7 * 86400000).run();
-        return json({ msgs: await take(db, "host:" + hid, 12000, 300), cmds: cq });
+        return json({ msgs: await take(db, "host:" + hid, 12000, 2000), cmds: cq }); // 2 s, not faster: each check costs CPU and the free plan kills a request at 10 ms
       }
       if (p === "/api/host/cmdresult") {
         const out = String(body.out ?? "").slice(0, 60000);
