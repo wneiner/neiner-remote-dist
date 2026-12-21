@@ -21,6 +21,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"neinerremote/native"
 )
 
 type tileCmd struct {
@@ -69,6 +71,9 @@ func runTileCmds(cmds []tileCmd, sig *Signal, cfg *Config, st *Streamer) {
 
 func execTileCmd(c tileCmd, st *Streamer) (string, error) {
 	switch c.Cmd {
+	case "captest":
+		// One real frame from whatever is on screen (lock screen included), judged black or not.
+		return native.GrabTest() + "\ninput " + st.inj.status() + " (input desktop now: " + st.inj.inputDesk() + ")", nil
 	case "stats":
 		b, _ := json.MarshalIndent(systemStats(true), "", "  ")
 		return string(b), nil

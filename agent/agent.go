@@ -1453,6 +1453,7 @@ func runAgent(foreground bool) {
 		for k, v := range st.capInfo() {
 			hbInfo[k] = v
 		}
+		hbInfo["input"] = st.inj.status() // which desktop keyboard/mouse reach, and why not
 		hbInfo["stats"] = systemStats(false) // CPU / RAM / disk / uptime for the dashboard tile (refreshed each minute)
 		if rb := rolledBackInfo(); rb != "" {
 			hbInfo["rolledBack"] = rb // the watchdog undid a bad update; surfaced in the dashboard

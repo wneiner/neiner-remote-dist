@@ -94,6 +94,14 @@ func Frame(timeoutMs int) ([]byte, bool, error) {
 }
 
 func Close()              { C.nr_close() }
+
+// GrabTest grabs one frame of whatever is on screen right now (lock screen
+// included, via the secure-desktop grabber thread) and describes it.
+func GrabTest() string {
+	buf := make([]byte, 512)
+	C.nr_grab_test((*C.char)(unsafe.Pointer(&buf[0])), C.int(len(buf)))
+	return C.GoString((*C.char)(unsafe.Pointer(&buf[0])))
+}
 func ForceKeyframe()      { C.nr_force_key() }
 func SetBitrate(kbps int) { C.nr_set_bitrate(C.int(kbps)) }
 

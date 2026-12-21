@@ -524,7 +524,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 
 <script>
 "use strict";
-const VERSION = "0.3.12";
+const VERSION = "0.3.13";
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1038,6 +1038,7 @@ function hostStats(h) {
 // ---------------------------------------------------------------- Manage (tile actions)
 // Runs on the PC's next check-in (seconds), no remote session needed.
 const MANAGE_ACTS = [
+  { cmd: "captest", label: "Screen test" },
   { cmd: "stats", label: "Refresh stats" },
   { cmd: "processes", label: "Top processes" },
   { cmd: "services", label: "Services" },
@@ -1064,6 +1065,7 @@ function manageHost(h) {
   d.replaceChildren(
     el("div", { class: "mghead" }, el("h2", { text: name }), el("button", { type: "button", class: "btn ghost", text: "Close", on: { click: () => d.close() } })),
     el("div", { class: "sub", text: [hostSub(h), hostStats(h)].filter(Boolean).join(" · ") }),
+    h.info?.input ? el("div", { class: "sub", text: "Keyboard/mouse " + h.info.input }) : null,
     grid, el("h3", { class: "mgh", text: "Results" }), out);
   d.addEventListener("close", () => { clearInterval(manageTimer); manageTimer = null; }, { once: true });
   d.showModal();

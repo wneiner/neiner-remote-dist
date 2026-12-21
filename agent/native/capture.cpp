@@ -117,6 +117,126 @@ static std::atomic<int> g_newKbps{0};
 
 // ---------------------------------------------------------------- desktop
 
+// ---------------------------------------------------------------- secure-desktop grabber
+// The lock / sign-in / UAC screen lives on the Winlogon desktop. Reaching it needs
+// SetThreadDesktop, which Windows refuses for any thread that owns a window, and
+// the encoder thread usually does (drivers and Media Foundation create hidden
+// windows). So the secure desktop is grabbed on a dedicated thread that only ever
+// does GDI: it can always switch desktops. The encoder thread stays on Default,
+// where DXGI Desktop Duplication needs it.
+static struct Grab {
+    CRITICAL_SECTION cs;
+    bool init = false;
+    HANDLE th = nullptr, req = nullptr, done = nullptr;
+    HBITMAP bmp = nullptr;
+    int left = 0, top = 0, w = 0, h = 0;
+    BOOL ok = FALSE;
+    DWORD err = 0;
+    char desk[64] = {0};
+} G;
+
+static void input_desk_name(char* out, int n) {
+    out[0] = 0;
+    HDESK d = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+    if (!d) return;
+    DWORD l = 0;
+    GetUserObjectInformationA(d, UOI_NAME, out, n - 1, &l);
+    CloseDesktop(d);
+}
+
+static DWORD WINAPI grab_thread(LPVOID) {
+    HDESK cur = nullptr;
+    char curName[64] = {0};
+    for (;;) {
+        WaitForSingleObject(G.req, INFINITE);
+        G.ok = FALSE; G.err = 0;
+        HDESK d = OpenInputDesktop(0, FALSE, GENERIC_ALL);
+        if (!d) {
+            G.err = GetLastError();
+        } else {
+            char name[64] = {0}; DWORD l = 0;
+            GetUserObjectInformationA(d, UOI_NAME, name, sizeof name - 1, &l);
+            if (cur && strcmp(name, curName) == 0) {
+                CloseDesktop(d);
+            } else if (SetThreadDesktop(d)) {
+                if (cur) CloseDesktop(cur);
+                cur = d; strncpy(curName, name, sizeof curName - 1);
+            } else {
+                G.err = GetLastError(); CloseDesktop(d);
+            }
+        }
+        strncpy(G.desk, curName, sizeof G.desk - 1);
+        if (!G.err && G.bmp) {
+            HDC scr = GetDC(nullptr);
+            if (scr) {
+                HDC mem = CreateCompatibleDC(scr);
+                HGDIOBJ o = SelectObject(mem, G.bmp);
+                G.ok = BitBlt(mem, 0, 0, G.w, G.h, scr, G.left, G.top, SRCCOPY | CAPTUREBLT);
+                if (!G.ok) G.err = GetLastError();
+                SelectObject(mem, o);
+                DeleteDC(mem);
+                ReleaseDC(nullptr, scr);
+            } else {
+                G.err = GetLastError();
+            }
+        }
+        SetEvent(G.done);
+    }
+    return 0;
+}
+
+// grab_secure copies the current input desktop (any desktop) into bmp.
+// Returns TRUE on success; err/desk report what happened.
+static BOOL grab_secure(HBITMAP bmp, int left, int top, int w, int h, DWORD* err, char* desk, int deskn) {
+    if (!G.init) {
+        InitializeCriticalSection(&G.cs);
+        G.req = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        G.done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        G.th = CreateThread(nullptr, 0, grab_thread, nullptr, 0, nullptr);
+        G.init = true;
+    }
+    EnterCriticalSection(&G.cs);
+    G.bmp = bmp; G.left = left; G.top = top; G.w = w; G.h = h;
+    ResetEvent(G.done);
+    SetEvent(G.req);
+    DWORD wr = WaitForSingleObject(G.done, 2000);
+    BOOL ok = wr == WAIT_OBJECT_0 && G.ok;
+    if (err) *err = wr == WAIT_OBJECT_0 ? G.err : WAIT_TIMEOUT;
+    if (desk) strncpy(desk, G.desk, deskn - 1);
+    LeaveCriticalSection(&G.cs);
+    return ok;
+}
+
+// nr_grab_test grabs one frame of whatever is on screen right now (lock screen
+// included) and reports whether it is real or black. Used by the "captest" tile command.
+extern "C" int nr_grab_test(char* out, int outlen) {
+    char in[64]; input_desk_name(in, sizeof in);
+    int w = GetSystemMetrics(SM_CXVIRTUALSCREEN), h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    int x = GetSystemMetrics(SM_XVIRTUALSCREEN), y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    if (w <= 0 || h <= 0) { w = 1920; h = 1080; x = y = 0; }
+    BITMAPINFO bi = {};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bmp) { snprintf(out, outlen, "input=%s dib failed", in); return -1; }
+    DWORD err = 0; char gd[64] = {0};
+    BOOL ok = grab_secure(bmp, x, y, w, h, &err, gd, sizeof gd);
+    long long sum = 0, nonblack = 0, n = (long long)w * h, step = n / 20000 + 1, samples = 0;
+    const uint32_t* px = (const uint32_t*)bits;
+    for (long long i = 0; ok && i < n; i += step) {
+        uint32_t c = px[i];
+        int lum = ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255);
+        sum += lum; if (lum > 24) nonblack++; samples++;
+    }
+    DeleteObject(bmp);
+    snprintf(out, outlen, "input_desktop=%s grabber_desktop=%s ok=%d err=%lu size=%dx%d nonblack=%.1f%% avg=%.0f",
+             in, gd, ok ? 1 : 0, (unsigned long)err, w, h,
+             samples ? 100.0 * nonblack / samples : 0.0, samples ? (double)sum / samples / 3 : 0.0);
+    return ok ? 0 : -1;
+}
+
 static bool attach_input_desktop() {
     HDESK d = OpenInputDesktop(0, FALSE, GENERIC_ALL);
     if (!d) return false;
@@ -670,17 +790,14 @@ static bool gdi_setup(int w, int h) {
 // transient miss, or -2 to request a reopen (e.g. the user signed in and the
 // desktop switched back to Default, where the faster DXGI path works again).
 static int gdi_tick() {
-    attach_input_desktop(); // follow the input desktop (Winlogon <-> Default)
-    if (strncmp(S.deskname, S.openDesk, sizeof S.openDesk) != 0) { seterr("desktop switched", 0); return -2; }
-    HDC scr = GetDC(nullptr);
-    if (!scr) return 0;
-    HDC mem = CreateCompatibleDC(scr);
-    HGDIOBJ old = SelectObject(mem, S.gdiBmp);
-    BOOL ok = BitBlt(mem, 0, 0, S.texW, S.texH, scr, S.left, S.top, SRCCOPY | CAPTUREBLT);
-    SelectObject(mem, old);
-    DeleteDC(mem);
-    ReleaseDC(nullptr, scr);
-    if (!ok || !S.gdiBits) return 0;
+    char in[64]; input_desk_name(in, sizeof in);
+    if (in[0] && strncmp(in, S.openDesk, sizeof S.openDesk) != 0) { seterr("desktop switched", 0); return -2; }
+    DWORD err = 0; char gd[64] = {0};
+    if (!grab_secure(S.gdiBmp, S.left, S.top, S.texW, S.texH, &err, gd, sizeof gd) || !S.gdiBits) {
+        char m[96]; snprintf(m, sizeof m, "secure grab on %s failed", in[0] ? in : "?");
+        seterr(m, HRESULT_FROM_WIN32(err ? err : ERROR_GEN_FAILURE));
+        return 0;
+    }
     S.ctx->UpdateSubresource(S.bgra, 0, nullptr, S.gdiBits, S.texW * 4, 0);
     if (FAILED(encode_dirty())) return -2;
     S.lastEncHns = now_hns();
@@ -697,7 +814,12 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
     if (!S.mmTask) { DWORD ti = 0; S.mmTask = AvSetMmThreadCharacteristicsW(L"Capture", &ti); }
     if (!S.mf) { if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET))) { seterr("MFStartup", E_FAIL); return -1; } S.mf = true; }
 
-    attach_input_desktop();
+    // The encoder thread must stay on the Default desktop (Desktop Duplication
+    // requires it). Anything else (Winlogon: lock, sign-in, UAC) is grabbed by the
+    // dedicated grabber thread instead.
+    char inDesk[64]; input_desk_name(inDesk, sizeof inDesk);
+    bool secure = inDesk[0] && _stricmp(inDesk, "Default") != 0;
+    if (!secure) attach_input_desktop();
 
     S.fps = fps < 5 ? 5 : (fps > 240 ? 240 : fps);
     S.kbps = kbps < 300 ? 300 : kbps;
@@ -728,7 +850,11 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
 
     IDXGIOutput1* o1 = nullptr;
     hr = m.output->QueryInterface(IID_PPV_ARGS(&o1));
-    if (SUCCEEDED(hr)) { hr = o1->DuplicateOutput(S.dev, &S.dup); o1->Release(); }
+    if (SUCCEEDED(hr)) {
+        if (secure) hr = E_ACCESSDENIED; // don't even try DXGI on the secure desktop
+        else hr = o1->DuplicateOutput(S.dev, &S.dup);
+        o1->Release();
+    }
     free_monitors(mons);
     D3D11_VIDEO_PROCESSOR_ROTATION rot = D3D11_VIDEO_PROCESSOR_ROTATION_IDENTITY;
     if (FAILED(hr)) {
@@ -763,7 +889,8 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
         S.rotated = rot == D3D11_VIDEO_PROCESSOR_ROTATION_90 || rot == D3D11_VIDEO_PROCESSOR_ROTATION_270;
         if (S.rotated && !g_flipTex) std::swap(S.texW, S.texH);
     }
-    strncpy(S.openDesk, S.deskname, sizeof S.openDesk - 1);
+    strncpy(S.openDesk, inDesk[0] ? inDesk : S.deskname, sizeof S.openDesk - 1);
+    strncpy(S.deskname, S.openDesk, sizeof S.deskname - 1);
 
     // output size: fit inside max, keep aspect, even dimensions
     double sc = 1.0;
@@ -896,6 +1023,17 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
         if (r < 0) return r;
         if (S.async) pump(false, 0);
         return pop_packet(data, len, key) ? 1 : 0;
+    }
+
+    // Lock / sign-in / UAC: switch to the grabber path within half a second.
+    {
+        static LONGLONG lastDeskCheck = 0;
+        LONGLONG t = now_hns();
+        if (t - lastDeskCheck > 5000000LL) {
+            lastDeskCheck = t;
+            char in[64]; input_desk_name(in, sizeof in);
+            if (in[0] && _stricmp(in, S.openDesk) != 0) { seterr("desktop switched", 0); return -2; }
+        }
     }
 
     // Frame pacing: encode at most once per 1/fps (minus 1 ms of slack).

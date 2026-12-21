@@ -42,6 +42,9 @@ async function ensureSchema(db) {
   // alias: a console-set display name that survives the host re-registering its
   // own name on every poll. Added by migration so existing databases get it.
   try { await db.prepare("ALTER TABLE hosts ADD COLUMN alias TEXT").run(); } catch { /* column already exists */ }
+  // ip: last public IP a PC checked in from, so update offers can be gated to
+  // networks whose PCs all run the self-healing updater (0.3.11+).
+  try { await db.prepare("ALTER TABLE hosts ADD COLUMN ip TEXT").run(); } catch { /* exists */ }
   schemaReady = true;
 }
 
@@ -209,7 +212,7 @@ export default {
       }
       // Tile actions: queue a command for a PC, and read recent results.
       if (p === "/api/hosts/cmd" && req.method === "POST") {
-        const allowed = ["stats", "lock", "message", "reboot", "shutdown", "logoff", "restart-agent", "check-update", "getlog", "run", "processes", "kill", "services"];
+        const allowed = ["captest", "stats", "lock", "message", "reboot", "shutdown", "logoff", "restart-agent", "check-update", "getlog", "run", "processes", "kill", "services"];
         const cmd = String(body.cmd || "");
         if (!body.id || !allowed.includes(cmd)) return json({ error: "bad command" }, 400);
         const arg = body.arg == null ? null : String(body.arg).slice(0, 4000);
@@ -322,6 +325,8 @@ export default {
           )
           .bind(hid, String(body.name || hid).slice(0, 80), hinfo, Date.now())
           .run();
+        const cip = req.headers.get("cf-connecting-ip") || "";
+        if (cip) await db.prepare("UPDATE hosts SET ip = ?1 WHERE id = ?2 AND (ip IS NULL OR ip <> ?1)").bind(cip, hid).run();
         if (Math.random() < 0.1) {
           await db.prepare("DELETE FROM msgs WHERE created < ?").bind(Date.now() - 2 * 60000).run();
           await db.prepare("DELETE FROM authfail WHERE until < ?").bind(Date.now() - 3600000).run();
@@ -350,6 +355,19 @@ export default {
       // a tampered binary or a swapped URL is caught by the hash check. Falls
       // back to the AGENT R2 bucket if no D1 release is published.
       if (p === "/api/agent/manifest") {
+        // Only self-healing agents (0.3.11+) may update: older updaters can strand a
+        // PC offline. 0.3.13+ say their version; for older ones, judge by network:
+        // offer only if every PC recently seen from this IP is already 0.3.11+.
+        const SAFE = [0, 3, 11];
+        const vge = (v) => { const a = String(v || "0").split(".").map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== SAFE[i]) return (a[i] || 0) > SAFE[i]; } return true; };
+        const av = req.headers.get("x-agent-version");
+        let allowed = av ? vge(av) : false;
+        if (!av) {
+          const cip = req.headers.get("cf-connecting-ip") || "";
+          const { results: same } = await db.prepare("SELECT info FROM hosts WHERE ip = ? AND last_seen > ?").bind(cip, Date.now() - 10 * 60000).all();
+          allowed = same.length > 0 && same.every((h) => { try { return vge(JSON.parse(h.info || "{}").version); } catch { return false; } });
+        }
+        if (!allowed) return json({ error: "no release for this agent" }, 404);
         const r = await db.prepare("SELECT version, sha256, sig, manifest_url FROM release WHERE id = 1").first();
         if (r && r.manifest_url) {
           const up = await fetch(r.manifest_url, { redirect: "follow", cf: { cacheTtl: 0 } });

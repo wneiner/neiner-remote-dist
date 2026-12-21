@@ -100,6 +100,9 @@ type Injector struct {
 	blocked   bool   // local keyboard/mouse blocked (guarded by mu)
 	blockedBy string // peer sid that asked for the block
 	lastBlockLog time.Time // throttles the "injection blocked" log
+	curDesk      string    // desktop input is attached to (mu)
+	attachErr    string    // last desktop-attach failure (mu)
+	lastRespawn  time.Time // rate-limits fresh-thread restarts (mu)
 }
 
 func NewInjector() *Injector {
@@ -115,16 +118,58 @@ func (in *Injector) monitor() monRect     { in.mu.Lock(); defer in.mu.Unlock(); 
 // (Default <-> Winlogon for UAC / lock screen).
 func (in *Injector) loop() {
 	runtime.LockOSThread()
+	// No UnlockOSThread: if this goroutine returns (to respawn), Go retires the OS
+	// thread, and the replacement loop starts on a clean thread.
 	in.attach()
 	tick := time.NewTicker(500 * time.Millisecond)
+	defer tick.Stop()
 	for {
 		select {
 		case f := <-in.ch:
 			f()
 		case <-tick.C:
-			in.attach()
+			if !in.attach() && in.respawnOK() {
+				log.Printf("input: can't switch to the %s desktop (%s); restarting input on a fresh thread", in.inputDesk(), in.status())
+				if in.desk != 0 {
+					procCloseDesktop.Call(in.desk)
+					in.desk = 0 // the new thread must attach for itself
+				}
+				go in.loop()
+				return
+			}
 		}
 	}
+}
+
+// respawnOK rate-limits fresh-thread restarts to one per 10 s.
+func (in *Injector) respawnOK() bool {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if time.Since(in.lastRespawn) < 10*time.Second {
+		return false
+	}
+	in.lastRespawn = time.Now()
+	return true
+}
+
+func (in *Injector) inputDesk() string {
+	h, _, _ := procOpenInputDesktop.Call(0, 0, 0x0001 /*DESKTOP_READOBJECTS*/)
+	if h == 0 {
+		return "?"
+	}
+	defer procCloseDesktop.Call(h)
+	return deskName(h)
+}
+
+// status reports which desktop input is attached to and the last attach error,
+// for the heartbeat and the inputtest tile command.
+func (in *Injector) status() string {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.attachErr != "" {
+		return "on " + in.curDesk + ", last error: " + in.attachErr
+	}
+	return "on " + in.curDesk
 }
 
 func deskName(h uintptr) string {
@@ -134,23 +179,38 @@ func deskName(h uintptr) string {
 	return windows.UTF16ToString(buf)
 }
 
-func (in *Injector) attach() {
-	h, _, _ := procOpenInputDesktop.Call(0, 0, 0x10000000 /*GENERIC_ALL*/)
+func (in *Injector) attach() bool {
+	h, _, e := procOpenInputDesktop.Call(0, 0, 0x10000000 /*GENERIC_ALL*/)
 	if h == 0 {
-		return
+		in.setAttach("", "OpenInputDesktop: "+e.Error())
+		return false
 	}
-	if in.desk != 0 && deskName(h) == deskName(in.desk) {
+	name := deskName(h)
+	if in.desk != 0 && name == deskName(in.desk) {
 		procCloseDesktop.Call(h)
-		return
+		in.setAttach(name, "")
+		return true
 	}
-	if r, _, _ := procSetThreadDesktop.Call(h); r == 0 {
+	if r, _, e := procSetThreadDesktop.Call(h); r == 0 {
 		procCloseDesktop.Call(h)
-		return
+		in.setAttach("", "SetThreadDesktop("+name+"): "+e.Error())
+		return false
 	}
 	if in.desk != 0 {
 		procCloseDesktop.Call(in.desk)
 	}
 	in.desk = h
+	in.setAttach(name, "")
+	return true
+}
+
+func (in *Injector) setAttach(desk, errStr string) {
+	in.mu.Lock()
+	if desk != "" {
+		in.curDesk = desk
+	}
+	in.attachErr = errStr
+	in.mu.Unlock()
 }
 
 func (in *Injector) send(inputs ...rawInput) {

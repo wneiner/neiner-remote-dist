@@ -33,6 +33,7 @@ int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_info* info)
 // Captures and encodes. Returns 1 with a packet (valid until next call),
 // 0 if nothing new, -2 if capture must be reopened (desktop switch, mode change).
 int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key);
+int nr_grab_test(char* out, int outlen);
 
 void nr_force_key(void);           // thread safe
 void nr_set_bitrate(int kbps);     // thread safe

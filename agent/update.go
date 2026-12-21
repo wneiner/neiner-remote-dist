@@ -76,6 +76,7 @@ func httpGetAuth(url, key string, timeout time.Duration) (*http.Response, error)
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("X-Agent-Version", version) // lets the worker offer updates only to self-healing agents
 	return (&http.Client{Timeout: timeout}).Do(req)
 }
 
