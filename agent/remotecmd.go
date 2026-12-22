@@ -169,8 +169,6 @@ func runCapture(timeout time.Duration, name string, args ...string) (string, err
 	return s, err
 }
 
-// sendUserMessage pops a message box on the signed-in user's screen without
-// waiting for them to click it.
 // peekScreen returns a small picture of the screen for the dashboard tile. The person at
 // the PC gets a note, so nobody is looked at without knowing.
 func peekScreen() (string, error) {
@@ -196,6 +194,8 @@ func peekScreen() (string, error) {
 	return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(b.Bytes()), nil
 }
 
+// sendUserMessage pops a message box on the signed-in user's screen without
+// waiting for them to click it.
 func sendUserMessage(title, text string) (string, error) {
 	sid := windows.WTSGetActiveConsoleSessionId()
 	t, _ := windows.UTF16FromString(title)

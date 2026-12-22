@@ -46,7 +46,7 @@ $r = Cmd 'chat' 'Hi, is the printer still jamming?' 40; Check ($r.ok -and $r.out
 # Types an answer into the window as the person would, from the PC's own desktop.
 $answer = @'
 Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id); [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);'
-$h = [W.U]::FindWindow('NeinerRemoteChat', $null); "visible=$([W.U]::IsWindowVisible($h))"
+$h = [W.U]::FindWindow('NeinerRemoteChat', 'Chat with Support'); "visible=$([W.U]::IsWindowVisible($h))"
 $null = [W.U]::SendMessage([W.U]::GetDlgItem($h, 102), 12, [IntPtr]::Zero, 'Yes, every time')
 $null = [W.U]::PostMessage([W.U]::GetDlgItem($h, 102), 256, [IntPtr]13, [IntPtr]::Zero)
 '@
