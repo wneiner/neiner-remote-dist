@@ -18,7 +18,7 @@ Start-Process python -ArgumentList 'tests/e2e/server.py' -WindowStyle Hidden; St
 "--- a user without admin rights got there first and planted a folder"
 $evil = 'E2e-' + [guid]::NewGuid().ToString('N').Substring(0, 12); net user planter $evil /add | Out-Null
 New-Item -ItemType Directory $pd | Out-Null; Set-Content "$pd\nr-watchdog.ps1" 'planted'; Set-Content "$pd\extra.dll" 'planted'
-icacls $pd /setowner planter /T /C | Out-Null; icacls $pd /grant 'planter:(OI)(CI)F' /T /C | Out-Null
+icacls $pd /grant 'planter:(OI)(CI)F' /T /C | Select-Object -Last 1; icacls $pd /setowner planter /T /C | Select-Object -Last 1; "planted by $((Get-Acl $pd).Owner)"
 
 "--- install from a self-configuring download"
 $cfg = [Text.Encoding]::UTF8.GetBytes((@{server = 'http://127.0.0.1:8099'; key = 'testkey-e2e'; name = 'E2E PC'; update_pubkey = (Get-Content b/pub.txt -Raw).Trim()} | ConvertTo-Json -Compress))
@@ -37,6 +37,7 @@ function Locked($p) { # SYSTEM and Administrators only, owned by one of them
   $r = ($ok -contains $own) -and -not ($who | Where-Object { $ok -notcontains $_ }); if (-not $r) { "  $p owner=$own access=$who" | Out-Host }; $r
 }
 Check ((Locked $pd) -and (Locked "$pd\config.json") -and (Locked "$pd\agent.log")) 'data folder taken back: only SYSTEM and Administrators'
+Get-ChildItem $pd | ForEach-Object { "  $($_.Name) owner=$((Get-Acl $_.FullName).Owner)" }
 Check (-not (Test-Path "$pd\extra.dll") -and -not (Test-Path "$pd\nr-watchdog.ps1")) 'planted files are gone'
 $wd = (Get-ScheduledTask 'NeinerRemote Watchdog').Actions[0]; Check ($wd.Execute -like '*\System32\*' -and $wd.Arguments -like "*$pf*") 'the SYSTEM task runs only from protected folders'
 $v = (Get-Item "$pf\neiner-remote.exe").VersionInfo; Check ($v.FileDescription -eq 'neiner//remote' -and $v.FileVersion -eq '0.3.90') 'UAC and file properties show the app name and version'
@@ -79,7 +80,7 @@ Check ($r.out -match 'screen is on Winlogon') 'PC is really locked'
 Check ($r.out -match 'picture ok') 'sees the lock screen'
 Check ($r.out -match 'keyboard/mouse on Winlogon') 'keyboard and mouse reach the lock screen'
 Peek 'locked'
-$pol = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; "UAC: EnableLUA=$((Get-ItemProperty $pol).EnableLUA)"
+$pol = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; "UAC: EnableLUA=$((Get-ItemProperty $pol).EnableLUA) user=$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"
 Set-ItemProperty $pol ConsentPromptBehaviorAdmin 2; Set-ItemProperty $pol PromptOnSecureDesktop 1; Set-ItemProperty $pol FilterAdministratorToken 1
 $act = New-ScheduledTaskAction powershell.exe "-NoProfile -WindowStyle Hidden -Command `"Start-Process cmd.exe '/c whoami /groups > C:\uac.txt' -Verb RunAs`""
 Register-ScheduledTask 'e2e uac' -Action $act -Principal (New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Limited) -Force | Out-Null

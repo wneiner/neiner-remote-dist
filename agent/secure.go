@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -42,6 +43,26 @@ func isAdminSID(o *windows.SID) bool {
 	return err == nil && windows.GetCurrentProcessToken().IsElevated() && tu.User.Sid.Equals(o)
 }
 
+var aceRe = regexp.MustCompile(`\([^)]*;([^;)]+)\)`)
+
+// lockedDown reports whether p belongs to SYSTEM or Administrators and lets nobody else in.
+func lockedDown(p string) bool {
+	if !trustedOwner(p) {
+		return false
+	}
+	sd, err := windows.GetNamedSecurityInfo(p, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		return false
+	}
+	aces := aceRe.FindAllStringSubmatch(sd.String(), -1)
+	for _, m := range aces {
+		if m[1] != "SY" && m[1] != "BA" {
+			return false
+		}
+	}
+	return len(aces) > 0
+}
+
 // secureDataDir makes sure only SYSTEM and Administrators can touch the data folder, and
 // that nothing in it was planted by someone else.
 func secureDataDir() error {
@@ -49,13 +70,12 @@ func secureDataDir() error {
 	if err != nil {
 		return err
 	}
-	if st, err := os.Lstat(dataDir); err == nil && (!st.IsDir() || st.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 || !trustedOwner(dataDir)) {
-		// Somebody else made this folder. Keep the settings only if that somebody didn't write them.
+	if st, err := os.Lstat(dataDir); err == nil && (!st.IsDir() || st.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 || !lockedDown(dataDir)) {
+		// Somebody else made this folder or could write in it, so nothing in it can be trusted.
+		// The settings stay only if they were written by an administrator or by this service.
 		var keep []byte
-		if o := ownerOf(configPath); st.IsDir() && o != nil {
-			if d := ownerOf(dataDir); d != nil && !d.Equals(o) {
-				keep, _ = os.ReadFile(configPath)
-			}
+		if st.IsDir() && trustedOwner(configPath) {
+			keep, _ = os.ReadFile(configPath)
 		}
 		if err := os.RemoveAll(dataDir); err != nil {
 			return fmt.Errorf("untrusted data folder: %w", err)
