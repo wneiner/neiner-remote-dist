@@ -45,6 +45,8 @@ Check ($r.out -match 'picture ok') 'sees the lock screen'
 Check ($r.out -match 'keyboard/mouse on Winlogon') 'keyboard and mouse reach the lock screen'
 & .\b\e2eviewer.exe http://127.0.0.1:8099 $pw session.h264
 Check ($LASTEXITCODE -eq 0) 'remote session through the lock screen'
+Get-Content "$pd\agent.log", "$pd\service.log" -Tail 25
+if ($env:DUMP_VIDEO) { '===VIDEO'; [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\session.h264")) -replace '(.{3000})', "`$1`n"; '===END' }
 Start-Sleep 5
 
 "--- good update"

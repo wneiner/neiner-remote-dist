@@ -169,11 +169,15 @@ func main() {
 	time.Sleep(5 * time.Second)
 	say("MARK locked")
 	key(0x39) // space lifts the clock screen
+	time.Sleep(2 * time.Second)
+	mu.Lock()
+	k, c := keys, ctl
+	mu.Unlock()
+	if c != nil {
+		c.SendText(`{"cmd":"cad"}`) // Windows Server wants Ctrl+Alt+Del first
+	}
 	time.Sleep(4 * time.Second)
 	say("MARK password box")
-	mu.Lock()
-	k := keys
-	mu.Unlock()
 	if k != nil {
 		k.Send(append([]byte{6}, password...))
 	}

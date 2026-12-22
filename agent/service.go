@@ -463,6 +463,7 @@ func sessionLoop(stop chan struct{}) {
 	}
 	defer kill()
 	backoff := time.Second
+	var started time.Time
 	for {
 		select {
 		case <-stop:
@@ -479,13 +480,26 @@ func sessionLoop(stop chan struct{}) {
 			alive = ev == uint32(windows.WAIT_TIMEOUT)
 		}
 		if alive && sid == procSession {
-			backoff = time.Second
+			if time.Since(started) > 10*time.Second {
+				backoff = time.Second
+			}
 			continue
 		}
 		if proc != 0 {
 			log.Printf("agent restart (alive=%v session %d -> %d)", alive, procSession, sid)
 		}
+		crashed := proc != 0 && !alive && time.Since(started) < 10*time.Second
 		kill()
+		if crashed { // don't hammer a build that dies at startup; the watchdog deals with it
+			select {
+			case <-stop:
+				return
+			case <-time.After(backoff):
+			}
+			if backoff < 30*time.Second {
+				backoff *= 2
+			}
+		}
 		h, err := launchInSession(sid)
 		if err != nil {
 			log.Printf("launch agent in session %d: %v", sid, err)
@@ -495,7 +509,7 @@ func sessionLoop(stop chan struct{}) {
 			}
 			continue
 		}
-		proc, procSession = h, sid
+		proc, procSession, started = h, sid, time.Now()
 	}
 }
 
