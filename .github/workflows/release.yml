@@ -38,11 +38,19 @@ jobs:
       - name: Deploy worker to Cloudflare
         if: env.CF_TOKEN != ''
         run: |
-          cat > meta.json <<'EOF'
-          {"main_module":"worker.js","compatibility_date":"2026-11-25",
-           "keep_bindings":["secret_text","plain_text","d1","r2_bucket","kv_namespace"],
-           "observability":{"enabled":true,"logs":{"enabled":true,"invocation_logs":true}}}
-          EOF
+          # The Hub class (one open line per PC) has to be announced once, on the first deploy that has it.
+          TAG=$(curl -sS "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts" -H "Authorization: Bearer $CF_TOKEN" \
+            | python3 -c 'import json,os,sys; r=json.load(sys.stdin); assert r["success"], r["errors"]; print(next((s.get("migration_tag") or "" for s in r["result"] if s["id"]==os.environ["CF_SCRIPT"]), ""))')
+          TAG="$TAG" python3 - <<'PY'
+          import json, os
+          m = {"main_module": "worker.js", "compatibility_date": "2026-11-25",
+               "bindings": [{"type": "durable_object_namespace", "name": "HUB", "class_name": "Hub"}],
+               "keep_bindings": ["secret_text", "plain_text", "d1", "r2_bucket", "kv_namespace"],
+               "observability": {"enabled": True, "logs": {"enabled": True, "invocation_logs": True}}}
+          if not os.environ["TAG"]:
+              m["migrations"] = {"new_tag": "v1", "new_sqlite_classes": ["Hub"]}
+          json.dump(m, open("meta.json", "w"))
+          PY
           curl -sS -X PUT \
             "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT/workers/scripts/$CF_SCRIPT" \
             -H "Authorization: Bearer $CF_TOKEN" \
@@ -87,6 +95,7 @@ jobs:
         if: steps.gate.outputs.build == 'yes'
         working-directory: agent
         run: |
+          ./res.sh
           GOOS=windows GOARCH=amd64 CGO_ENABLED=1 \
             CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
             go build -trimpath -ldflags '-s -w -extldflags "-static"' -o ../neiner-remote.exe .

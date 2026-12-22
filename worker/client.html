@@ -407,7 +407,8 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     <summary>Sign-in and security</summary>
     <div class="prefbody">
       <p class="hint" id="tfaState">Checking…</p>
-      <div class="row"><button class="btn" id="tfaBtn" type="button" hidden></button><button class="btn ghost" id="logout" type="button">Sign out</button></div>
+      <p class="hint" id="skState" hidden></p>
+      <div class="row"><button class="btn" id="tfaBtn" type="button" hidden></button><button class="btn" id="skBtn" type="button" hidden></button><button class="btn ghost" id="logout" type="button">Sign out</button></div>
     </div>
   </details>
   <footer class="foot" id="foot"></footer>
@@ -545,7 +546,8 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 <dialog id="addpcDlg" class="sheet" aria-labelledby="addpcTitle">
   <form id="addpcForm">
     <h2 id="addpcTitle" class="dtitle">Add a PC</h2>
-    <p class="dmsg">Name this computer so you can tell it apart in your list, then download its installer. Run that one file on the PC and it sets itself up. Nothing to type over there.</p>
+    <p class="dmsg">Name the computer, then run the file you get on that PC. It works on one PC, for seven days.</p>
+    <p class="hint">Windows may say it protected the PC, because the file isn't from a big company. Choose <b>More info</b>, then <b>Run anyway</b>, then <b>Yes</b>.</p>
     <label class="fld"><span>PC name</span>
       <input id="addpcName" type="text" maxlength="60" placeholder="Mom PC" autocomplete="off" required>
     </label>
@@ -1009,16 +1011,25 @@ $("addpcForm").addEventListener("submit", async (e) => {
     if (r.status === 401) { sessionExpired(); return; }
     if (!r.ok) { err.textContent = (await r.text()) || ("Server error (" + r.status + ")"); err.hidden = false; return; }
     const blob = await r.blob();
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "pc";
-    const a = el("a", { href: URL.createObjectURL(blob), download: "neiner-remote-" + slug + ".exe" });
+    const code = r.headers.get("x-setup-code");
+    const a = el("a", { href: URL.createObjectURL(blob), download: `neiner-remote-setup-${code}.exe` });
     document.body.append(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
     $("addpcDlg").close();
-    notify("Installer for " + name + " downloaded. Run it on that PC; it appears here a few seconds after setup.", { ms: 6000 });
+    addedPc(name, code);
   } catch (x) {
     err.textContent = NET_MSG; err.hidden = false;
   } finally { go.disabled = false; go.textContent = "Download installer"; }
 });
+
+function addedPc(name, code) {
+  const d = $("gen");
+  d.replaceChildren(el("h2", { class: "dtitle", text: `Now run it on ${name}` }),
+    el("p", { class: "dmsg", text: "Keep the file name as it is: it holds this PC's setup code. If setup ever asks for the code, it's:" }), el("div", { class: "secret", text: code }),
+    el("p", { class: "hint", style: "margin-top:12px", text: `${name} shows up in your list a few seconds after setup finishes.` }),
+    el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn pri", text: "Done", on: { click: () => d.close() } })));
+  d.showModal();
+}
 
 // ---------------------------------------------------------------- host list
 function ago(ms) {
@@ -1281,7 +1292,15 @@ async function loadTfa() {
     const b = $("tfaBtn"); b.hidden = false; b.className = "btn" + (t.on ? "" : " pri"); b.textContent = t.on ? "Turn off codes" : "Set up codes"; b.onclick = t.on ? tfaOff : tfaSetup;
   } catch (e) { if (e.code !== "auth") $("tfaState").textContent = e.message; }
 }
-$("security").addEventListener("toggle", () => { if ($("security").open) loadTfa(); });
+$("security").addEventListener("toggle", () => { if ($("security").open) { loadTfa(); loadShared(); } });
+// The first version gave every PC the same key. This retires it once no PC needs it.
+async function loadShared(act) {
+  let k; try { k = await api("/api/sharedkey", act ? { act } : {}); } catch { return; }
+  const st = $("skState"), b = $("skBtn"); st.hidden = false;
+  st.textContent = k.off ? "Every PC signs in with its own key. The old shared key is retired." : k.left.length ? `Still on the old shared key: ${k.left.join(", ")}. They get their own as they update.` : "Every PC has its own key now, so the old shared key can be retired.";
+  b.hidden = k.off || k.left.length > 0; b.textContent = "Retire the shared key";
+  b.onclick = async () => { if (await ask({ msg: "Retire the old shared key? A PC still using an old installer will need a new one.", yes: "Retire it" })) loadShared("off"); };
+}
 async function tfaSetup() {
   const d = $("gen"); let r;
   try { r = await api("/api/2fa", { act: "start" }); } catch (e) { if (e.code !== "auth") notify(e.message, { level: "error" }); return; }
@@ -1413,6 +1432,7 @@ function releaseWake() { try { wakeLock?.release(); } catch { /* already gone */
 // keyboard, and if the path went idle while backgrounded, nudge it back now
 // instead of waiting out the reconnect timers so the session feels held.
 function onReturnToSession() {
+  retryNow();
   acquireWake();
   refocus();
   const pc = S.pc; if (!pc || !S.connected) return;
@@ -1436,7 +1456,7 @@ const S = {
   eatUntilUp: false, btnDown: new Set(), wheel: { x: 0, y: 0 }, rel: { x: 0, y: 0 },
   shape: null, cursorScale: 0, sizedShape: null, lastLocalMove: 0, lastPadMove: 0, lastSent: null,
   lastPointer: touchOnly ? "touch" : "mouse", popSelf: false,
-  vstream: null, forceTrack: false, sidTok: null,
+  vstream: null, forceTrack: false, sidTok: null, wasUp: false, retryT: 0,
 };
 const remotePos = { x: 0.5, y: 0.5, v: 1, known: false };
 const zoom = { s: 1, x: 0, y: 0 };
@@ -1444,7 +1464,7 @@ const zoom = { s: 1, x: 0, y: 0 };
 function startSession(h) {
   S.host = { id: h.id, name: h.name || h.id };
   Store.set("last", { id: S.host.id, name: S.host.name });
-  resumeId = null; closeAllDialogs(); S.retries = 0; S.forceTrack = false; // a fresh session may try the fast decoder again
+  resumeId = null; closeAllDialogs(); S.retries = 0; S.wasUp = false; S.forceTrack = false; // a fresh session may try the fast decoder again
   if (!PANE && !history.state?.nr) history.pushState({ nr: 1 }, "", "#host=" + encodeURIComponent(h.id));
   $("fTitle").textContent = `Files on ${S.host.name}`;
   show("session");
@@ -1472,15 +1492,16 @@ function signal(sid, data) { return api("/api/client/send", { host: S.host.id, s
 async function connect() {
   teardown(true);
   const gen = ++S.gen, name = S.host.name, alive = () => gen === S.gen;
-  overlay(S.retries ? `Reconnecting (attempt ${S.retries + 1} of 3)…` : `Asking ${name} to start…`);
+  const fail = (msg, again) => S.wasUp ? autoRetry(again || msg) : overlayFail(msg); // a session that worked before is worth waiting for
+  overlay(S.retries || S.wasUp ? `Reconnecting to ${name}…` : `Asking ${name} to start…`);
   let iceServers, sid, sidTok;
   try {
     const [ice, c] = await Promise.all([api("/api/ice"), api("/api/client/connect", { host: S.host.id, opts: streamSettings() })]);
     iceServers = ice.iceServers || []; sid = c.sid; sidTok = c.sidTok;
   } catch (e) {
     if (!alive() || e.code === "auth") return;
-    if (e.status === 409) return overlayFail(`${name} is offline (asleep or turned off). Ask them to move the mouse, then tap Retry.`);
-    return overlayFail(e.code === "net" ? NET_MSG : `Couldn't start the session. ${e.message}`);
+    if (e.status === 409) return fail(`${name} is offline (asleep or turned off). Ask them to move the mouse, then tap Retry.`, `Waiting for ${name} to come back online.`);
+    return fail(e.code === "net" ? NET_MSG : `Couldn't start the session. ${e.message}`);
   }
   if (!alive()) return;
   S.sid = sid; S.sidTok = sidTok;
@@ -1509,10 +1530,10 @@ async function connect() {
     }
   } catch (e) {
     if (!alive() || e.code === "auth") return;
-    if (e.name !== "AbortError") return overlayFail(e.host ? e.message : e.code === "net" ? NET_MSG : e.message);
+    if (e.name !== "AbortError") return fail(e.host ? e.message : e.code === "net" ? NET_MSG : e.message);
   }
   if (!alive()) return;
-  if (!offer) return overlayFail(`${name} didn't respond. It may be asleep, turned off, or offline.`);
+  if (!offer) return fail(`${name} didn't respond. It may be asleep, turned off, or offline.`);
 
   overlay(`${name} answered, setting up video…`);
   try {
@@ -1537,7 +1558,7 @@ async function connect() {
 function onPcState(st) {
   if (st === "connected") {
     clearTimeout(S.discT); clearTimeout(S.connT); S.pollAbort?.abort(); stopReofferListen();
-    S.connected = true; S.retries = 0; hideOverlay(); refocus(); startTick(); scheduleTuck(); acquireWake();
+    S.connected = true; S.wasUp = true; S.retries = 0; hideOverlay(); refocus(); startTick(); scheduleTuck(); acquireWake();
     if (touchOnly && !Store.get("coach", false)) openCoach();
   } else if (st === "disconnected") {
     if (!S.connected) return;
@@ -1551,12 +1572,13 @@ function onPcState(st) {
 // a blip recovers in place instead of dropping the whole session.
 function startReofferListen() {
   if (S.reofferAbort) return;
-  const ac = new AbortController(); S.reofferAbort = ac;
+  const ac = new AbortController(), gen = S.gen, alive = () => gen === S.gen && !ac.signal.aborted; S.reofferAbort = ac;
   (async () => {
     try {
       while (alive() && S.pc && S.pc.connectionState !== "connected" && S.pc.connectionState !== "closed") {
         let res;
-        try { res = await api("/api/client/poll", { sid: S.sid, sidTok: S.sidTok }, ac.signal); } catch { break; }
+        try { res = await api("/api/client/poll", { sid: S.sid, sidTok: S.sidTok }, ac.signal); }
+        catch (e) { if (!alive() || e.code === "auth") break; await sleep(1000); continue; } // this device is offline for a moment: keep listening
         if (!alive() || !S.pc) break;
         for (const m of res.msgs || []) {
           if (m.data?.type === "offer") {
@@ -1572,17 +1594,28 @@ function startReofferListen() {
   })();
 }
 function stopReofferListen() { S.reofferAbort?.abort(); S.reofferAbort = null; }
+// Keeps trying for about five minutes, long enough for a PC to restart, for Wi-Fi to come
+// back, or to walk out of a dead spot. Coming back online or to the tab tries again at once.
+const RETRY_MAX = 24;
 function autoRetry(msg) {
-  if (S.retries < 2) { S.retries++; connect(); }
-  else overlayFail(`${msg} Tap Retry to try again.`);
+  if (S.retries >= RETRY_MAX || (!S.wasUp && S.retries >= 2)) return overlayFail(`${msg} Tap Retry to try again.`);
+  const n = ++S.retries, wait = n === 1 ? 0 : Math.min(1000 * 2 ** (n - 2), 15000);
+  if (!wait) { connect(); return; }
+  teardown(true);
+  overlay(navigator.onLine ? `${msg} Trying again…` : "This device is offline. Reconnecting when it's back…");
+  const gen = S.gen;
+  S.retryT = setTimeout(() => { S.retryT = 0; if (gen === S.gen && inSession) connect(); }, wait);
 }
+function retryNow() { if (S.retryT && inSession && S.host) { clearTimeout(S.retryT); S.retryT = 0; connect(); } }
+addEventListener("online", () => { if (S.retryT) setTimeout(retryNow, 500); if (!$("hosts").hidden) loadHosts(); });
+addEventListener("offline", () => { if (inSession && S.connected) overlay("This device is offline. Reconnecting when it's back…", { soft: true }); });
 function onBye(reason) {
   if (/person at the pc/i.test(reason)) return overlayFail(`The person at ${S.host.name} ended the session.`);
   autoRetry(`${S.host.name} closed the session${reason ? ` (${reason})` : ""}.`);
 }
 
 function teardown(bye) {
-  S.gen++;
+  S.gen++; clearTimeout(S.retryT); S.retryT = 0;
   clearTimeout(S.discT); clearTimeout(S.connT); clearInterval(S.tick); S.pollAbort?.abort(); S.pollAbort = null; stopReofferListen();
   // release everything that is held down BEFORE dropping the channels
   if (T.dragging) sendButton(0, false);

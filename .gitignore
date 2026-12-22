@@ -1,3 +1,4 @@
 *.exe
 /manifest.json
 worker/neiner-remote-worker.js
+agent/app.rc

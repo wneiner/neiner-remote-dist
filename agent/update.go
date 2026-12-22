@@ -67,7 +67,7 @@ func versionGreater(a, b string) bool {
 var updStagedVersion string
 
 func autoUpdateEnabled(cfg *Config) bool {
-	return cfg != nil && cfg.UpdatePubKey != "" && cfg.Server != "" && cfg.Key != ""
+	return cfg != nil && cfg.UpdatePubKey != "" && cfg.Server != "" && cfg.key() != ""
 }
 
 func httpGetAuth(url, key string, timeout time.Duration) (*http.Response, error) {
@@ -89,7 +89,7 @@ func checkAndStage(cfg *Config) (string, error) {
 		return "", fmt.Errorf("bad update_pubkey")
 	}
 	base := strings.TrimRight(cfg.Server, "/")
-	resp, err := httpGetAuth(base+"/api/agent/manifest", cfg.Key, 20*time.Second)
+	resp, err := httpGetAuth(base+"/api/agent/manifest", cfg.key(), 20*time.Second)
 	if err != nil {
 		return "", err
 	}
@@ -117,7 +117,7 @@ func checkAndStage(cfg *Config) (string, error) {
 	if !ed25519.Verify(ed25519.PublicKey(pub), updateMsg(m.Version, m.SHA256), sig) {
 		return "", fmt.Errorf("update signature INVALID for %s - refusing", m.Version)
 	}
-	binResp, err := httpGetAuth(base+"/api/agent/bin", cfg.Key, 5*time.Minute)
+	binResp, err := httpGetAuth(base+"/api/agent/bin", cfg.key(), 5*time.Minute)
 	if err != nil {
 		return "", err
 	}

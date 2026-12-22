@@ -1,0 +1,214 @@
+//go:build windows
+
+package main
+
+// The line to the server: one WebSocket held open, so a request to connect gets here in
+// milliseconds. When it can't get through (a proxy, a server update) the PC falls back to
+// checking in over plain HTTPS and keeps trying the line in between.
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"neinerremote/native"
+)
+
+type hostMsgs struct {
+	Msgs []signalMsg `json:"msgs"`
+	Cmds []tileCmd   `json:"cmds"`
+}
+
+const (
+	linePing  = 20 * time.Second
+	lineQuiet = 45 * time.Second // no answer for this long: the line is dead
+)
+
+var errLineRefused = errors.New("key not accepted")
+
+// heartbeat is what the dashboard shows about this PC.
+func heartbeat(cfg *Config, st *Streamer) map[string]any {
+	h := map[string]any{"version": version, "monitors": len(native.Monitors()), "viewers": st.viewers.Load(), "user": consoleUser(),
+		"own": strings.HasPrefix(cfg.key(), "pc1.")}
+	for k, v := range st.capInfo() {
+		h[k] = v
+	}
+	h["input"] = st.inj.status() // which desktop keyboard/mouse reach, and why not
+	if mac := primaryMAC(); mac != "" {
+		h["mac"] = mac // so another PC on the same network can wake this one
+	}
+	h["stats"] = systemStats(false) // CPU / RAM / disk / uptime for the dashboard tile (refreshed each minute)
+	if rb := rolledBackInfo(); rb != "" {
+		h["rolledBack"] = rb // the watchdog undid a bad update; surfaced in the dashboard
+	}
+	return h
+}
+
+// holdLine opens the line and serves it until it breaks. up runs once it is open.
+func holdLine(cfg *Config, st *Streamer, up func(), handle func(hostMsgs)) error {
+	u, err := url.Parse(cfg.Server)
+	if err != nil {
+		return err
+	}
+	u.Scheme = strings.Replace(u.Scheme, "http", "ws", 1)
+	u.Path, u.RawQuery = "/api/host/ws", "id="+url.QueryEscape(cfg.ID)
+	d := websocket.Dialer{Proxy: http.ProxyFromEnvironment, HandshakeTimeout: 15 * time.Second,
+		NetDialContext: (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 15 * time.Second}).DialContext}
+	c, resp, err := d.Dial(u.String(), http.Header{"Authorization": {"Bearer " + cfg.key()}, "X-Agent-Version": {version}})
+	if err != nil {
+		if resp != nil && resp.StatusCode == http.StatusUnauthorized {
+			return errLineRefused
+		}
+		return err
+	}
+	defer c.Close()
+	c.SetReadLimit(1 << 20)
+
+	send := func(b []byte) error {
+		c.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		return c.WriteMessage(websocket.TextMessage, b)
+	}
+	beat := func(first bool) ([]byte, error) {
+		info, _ := json.Marshal(heartbeat(cfg, st))
+		b, _ := json.Marshal(map[string]any{"t": "hb", "name": cfg.Name, "info": json.RawMessage(info), "first": first})
+		return info, send(b)
+	}
+	last, err := beat(true)
+	if err != nil {
+		return err
+	}
+	up()
+
+	var heard atomic.Int64
+	heard.Store(time.Now().UnixNano())
+	gone := make(chan error, 1)
+	go func() {
+		for {
+			_, b, err := c.ReadMessage()
+			if err != nil {
+				gone <- err
+				return
+			}
+			heard.Store(time.Now().UnixNano())
+			if string(b) == "pong" {
+				continue
+			}
+			var m hostMsgs
+			if json.Unmarshal(b, &m) == nil {
+				handle(m)
+			}
+		}
+	}()
+
+	const step = 5 * time.Second
+	t := time.NewTicker(step)
+	defer t.Stop()
+	pinged, sent, prev := time.Now(), time.Now(), time.Now()
+	for {
+		select {
+		case err := <-gone:
+			return err
+		case <-t.C:
+		}
+		now := time.Now().Round(0) // wall clock: it keeps counting while the PC sleeps
+		if now.Sub(prev.Round(0)) > 6*step {
+			return errors.New("the PC was asleep")
+		}
+		prev = now
+		if now.Sub(time.Unix(0, heard.Load())) > lineQuiet {
+			return errors.New("no answer from the server")
+		}
+		if now.Sub(pinged) >= linePing {
+			pinged = now
+			if err := send([]byte("ping")); err != nil {
+				return err
+			}
+		}
+		info, _ := json.Marshal(heartbeat(cfg, st))
+		if since := now.Sub(sent); (!bytes.Equal(info, last) && since >= 10*time.Second) || since >= 5*time.Minute {
+			sent = now
+			if last, err = beat(false); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// talkToServer keeps this PC reachable, forever.
+func talkToServer(sig *Signal, cfg *Config, st *Streamer, handle func(hostMsgs)) {
+	confirmed := false
+	online := func() {
+		theTray.SetOnline(true)
+		if !confirmed {
+			confirmed = true
+			confirmUpdate() // this build reached the server: commit any pending update
+			go tradeKey(sig, cfg)
+		}
+	}
+	fails, lineFails := 0, 0
+	var nextLine time.Time
+	for {
+		if !time.Now().Before(nextLine) {
+			opened := time.Time{}
+			err := holdLine(cfg, st, func() { opened = time.Now(); fails = 0; log.Printf("line open"); online() }, handle)
+			log.Printf("line: %v", err)
+			if !opened.IsZero() && time.Since(opened) > time.Minute {
+				lineFails = 0
+			}
+			if lineFails++; lineFails > 1 || opened.IsZero() {
+				nextLine = time.Now().Add(min(time.Duration(lineFails)*10*time.Second, 5*time.Minute))
+			} else {
+				time.Sleep(500 * time.Millisecond)
+				continue
+			}
+		}
+		var resp hostMsgs
+		if err := sig.post("/api/host/poll", map[string]any{"id": cfg.ID, "name": cfg.Name, "info": heartbeat(cfg, st)}, &resp); err != nil {
+			log.Printf("check-in: %v", err)
+			if fails++; fails >= 3 {
+				theTray.SetOnline(false)
+			}
+			wait := min(time.Second<<min(fails-1, 6), 15*time.Second)
+			if strings.Contains(err.Error(), "HTTP 401") && fails > 5 {
+				wait = 2 * time.Minute // removed from the dashboard, or the key was retired
+			}
+			time.Sleep(wait)
+			continue
+		}
+		fails = 0
+		online()
+		handle(resp)
+	}
+}
+
+// tradeKey swaps the key every PC used to share for one that is only this PC's.
+func tradeKey(sig *Signal, cfg *Config) {
+	if strings.HasPrefix(cfg.key(), "pc1.") {
+		return
+	}
+	var r struct{ Key string }
+	if err := sig.post("/api/host/rekey", map[string]any{"id": cfg.ID}, &r); err != nil || !strings.HasPrefix(r.Key, "pc1.") {
+		log.Printf("own key: not available yet (%v)", err)
+		return
+	}
+	disk, err := loadConfig()
+	if err != nil {
+		return // running without an installed config: nothing to save it in
+	}
+	disk.Key = r.Key
+	if err := saveConfig(disk); err != nil {
+		log.Printf("own key: couldn't save it: %v", err)
+		return
+	}
+	cfg.setKey(r.Key)
+	log.Printf("own key: this PC now has its own")
+}

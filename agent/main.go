@@ -18,7 +18,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/windows/registry"
 )
@@ -28,7 +30,22 @@ const (
 	displayName = "neiner//remote Host"
 	pipeName    = `\\.\pipe\neinerremote`
 	version     = "0.3.15"
+
+	defaultServer = "https://remote.neiner.cyou"
+	// Public half of the update signing key: this PC installs only what the private half signed.
+	defaultUpdateKey = "YlZaMzbL2k7C7Gu9o4ZFKESxXKeaHJejZQG10E8SKQU="
 )
+
+// setupCode finds the one-time code in the installer's file name. Browsers may add " (1)".
+var setupCodeRe = regexp.MustCompile(`(?i)(?:^|[^A-Z2-7])([A-Z2-7]{4}-[A-Z2-7]{4}-[A-Z2-7]{4})(?:[^A-Z2-7]|$)`)
+
+func setupCode() string {
+	exe, _ := os.Executable()
+	if m := setupCodeRe.FindStringSubmatch(filepath.Base(exe)); m != nil {
+		return strings.ToUpper(m[1])
+	}
+	return ""
+}
 
 var (
 	dataDir    = filepath.Join(os.Getenv("ProgramData"), "NeinerRemote")
@@ -43,8 +60,13 @@ type Config struct {
 	ID           string `json:"id"`                      // stable host id (MachineGuid)
 	Helper       string `json:"helper,omitempty"`        // who helps; shown in the on-screen banner
 	UpdatePubKey string `json:"update_pubkey,omitempty"` // base64 Ed25519 key; enables signed self-update
-	UseOverlay   bool   `json:"use_overlay,omitempty"`   // advertise Tailscale/overlay ICE candidates (default off)
+	keyMu        sync.RWMutex
+	UseOverlay   bool `json:"use_overlay,omitempty"` // advertise Tailscale/overlay ICE candidates (default off)
 }
+
+// key is safe to call while tradeKey replaces it.
+func (c *Config) key() string     { c.keyMu.RLock(); defer c.keyMu.RUnlock(); return c.Key }
+func (c *Config) setKey(k string) { c.keyMu.Lock(); c.Key = k; c.keyMu.Unlock() }
 
 func readConfigFile(p string) (*Config, error) {
 	b, err := os.ReadFile(p)
@@ -84,7 +106,7 @@ func setupLog(name string) { setupLogTo(name, true) }
 
 // setupLogTo logs to ProgramData\NeinerRemote\<name>.log, and to the console if asked.
 func setupLogTo(name string, console bool) {
-	os.MkdirAll(dataDir, 0o755)
+	os.MkdirAll(dataDir, 0o700)
 	p := filepath.Join(dataDir, name+".log")
 	if st, err := os.Stat(p); err == nil && st.Size() > 5<<20 {
 		os.Rename(p, p+".old")
@@ -117,14 +139,9 @@ func main() {
 			runService()
 			return
 		}
-		// A self-configuring download double-clicked by a parent: install
-		// itself from the trailer, so there is nothing to type or extract.
-		if hasEmbeddedConfig() {
-			os.Args = append(os.Args[:1], "install")
-		} else {
-			usage()
-			return
-		}
+		// Double-clicked by a parent: install. The setup code is in the file name, so there
+		// is nothing to type or extract.
+		os.Args = append(os.Args[:1], "install")
 	}
 	switch os.Args[1] {
 	case "install":
@@ -133,8 +150,9 @@ func main() {
 		key := fs.String("key", "", "host key")
 		name := fs.String("name", "", "display name")
 		helper := fs.String("helper", "", "name of the person who helps (shown on screen)")
+		code := fs.String("code", setupCode(), "one-time setup code")
 		fs.Parse(os.Args[2:])
-		helperName, err := install(*server, *key, *name, *helper)
+		helperName, err := install(*server, *key, *name, *helper, *code)
 		if err == errElevated {
 			return
 		} else if err != nil {
@@ -145,7 +163,8 @@ func main() {
 			os.Exit(1)
 		}
 		fmt.Println()
-		fmt.Printf("All set! %s can now help you with this computer. You can close this window.\n", helperName)
+		fmt.Printf("All set! %s can now help you with this computer.\n", helperName)
+		fmt.Println("Look for the small pill icon by the clock. You can close this window.")
 		fmt.Println()
 		pause()
 	case "uninstall":

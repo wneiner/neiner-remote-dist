@@ -15,6 +15,11 @@ $pf = "$env:ProgramFiles\NeinerRemote"; $pd = "$env:ProgramData\NeinerRemote"
 "--- machine"; (Get-CimInstance Win32_OperatingSystem).Caption; query session; (Get-CimInstance Win32_VideoController).Name
 Start-Process python -ArgumentList 'tests/e2e/server.py' -WindowStyle Hidden; Start-Sleep 3
 
+"--- a user without admin rights got there first and planted a folder"
+$evil = 'E2e-' + [guid]::NewGuid().ToString('N').Substring(0, 12); net user planter $evil /add | Out-Null
+New-Item -ItemType Directory $pd | Out-Null; Set-Content "$pd\nr-watchdog.ps1" 'planted'; Set-Content "$pd\extra.dll" 'planted'
+icacls $pd /setowner planter /T /C | Out-Null; icacls $pd /grant 'planter:(OI)(CI)F' /T /C | Out-Null
+
 "--- install from a self-configuring download"
 $cfg = [Text.Encoding]::UTF8.GetBytes((@{server = 'http://127.0.0.1:8099'; key = 'testkey-e2e'; name = 'E2E PC'; update_pubkey = (Get-Content b/pub.txt -Raw).Trim()} | ConvertTo-Json -Compress))
 $len = [BitConverter]::GetBytes([uint32]$cfg.Length); [Array]::Reverse($len)
@@ -25,6 +30,16 @@ Check ((Get-FileHash "$pf\neiner-remote.exe").Hash -eq (Get-FileHash b/a/neiner-
 Check (WaitFor 60 { (Ver) -eq '0.3.90' }) 'checks in'
 "heartbeat: " + ((State).polls[0].info | ConvertTo-Json -Compress -Depth 5)
 Start-Sleep 5
+function Locked($p) { # SYSTEM and Administrators only, owned by one of them
+  $a = Get-Acl $p; $ok = @('S-1-5-18', 'S-1-5-32-544')
+  $who = @($a.Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } | Sort-Object -Unique)
+  $own = $a.GetOwner([Security.Principal.SecurityIdentifier]).Value
+  $r = ($ok -contains $own) -and -not ($who | Where-Object { $ok -notcontains $_ }); if (-not $r) { "  $p owner=$own access=$who" | Out-Host }; $r
+}
+Check ((Locked $pd) -and (Locked "$pd\config.json") -and (Locked "$pd\agent.log")) 'data folder taken back: only SYSTEM and Administrators'
+Check (-not (Test-Path "$pd\extra.dll") -and -not (Test-Path "$pd\nr-watchdog.ps1")) 'planted files are gone'
+$wd = (Get-ScheduledTask 'NeinerRemote Watchdog').Actions[0]; Check ($wd.Execute -like '*\System32\*' -and $wd.Arguments -like "*$pf*") 'the SYSTEM task runs only from protected folders'
+$v = (Get-Item "$pf\neiner-remote.exe").VersionInfo; Check ($v.FileDescription -eq 'neiner//remote' -and $v.FileVersion -eq '0.3.90') 'UAC and file properties show the app name and version'
 $t = Get-ScheduledTask 'NeinerRemote Watchdog'
 Check ($t -and -not $t.Settings.DisallowStartIfOnBatteries -and -not $t.Settings.StopIfGoingOnBatteries) 'watchdog exists and runs on battery'
 
@@ -64,6 +79,10 @@ Check ($r.out -match 'screen is on Winlogon') 'PC is really locked'
 Check ($r.out -match 'picture ok') 'sees the lock screen'
 Check ($r.out -match 'keyboard/mouse on Winlogon') 'keyboard and mouse reach the lock screen'
 Peek 'locked'
+$pol = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; "UAC: EnableLUA=$((Get-ItemProperty $pol).EnableLUA)"
+Set-ItemProperty $pol ConsentPromptBehaviorAdmin 2; Set-ItemProperty $pol PromptOnSecureDesktop 1; Set-ItemProperty $pol FilterAdministratorToken 1
+$act = New-ScheduledTaskAction powershell.exe "-NoProfile -WindowStyle Hidden -Command `"Start-Process cmd.exe '/c whoami /groups > C:\uac.txt' -Verb RunAs`""
+Register-ScheduledTask 'e2e uac' -Action $act -Principal (New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Limited) -Force | Out-Null
 & .\b\e2eviewer.exe http://127.0.0.1:8099 $pw session.h264
 Check ($LASTEXITCODE -eq 0) 'remote session through the lock screen'
 Get-Content "$pd\agent.log", "$pd\service.log" -Tail 25
@@ -96,6 +115,12 @@ Check (WaitFor 840 { (Ver) -eq '0.3.91' }) 'came back online on 0.3.91 by itself
 Check ((State).polls[0].info.rolledBack -match '0\.3\.92') 'reports the rollback'
 Start-Sleep 35; (Cmd 'check-update').out; Start-Sleep 40
 Check ((Ver) -eq '0.3.91') 'does not install the same broken version again'
+
+"--- the real server: setup code, own key, open line"
+if ($env:REAL) {
+  npm install --no-save --no-audit --no-fund miniflare@4 2>&1 | Select-Object -Last 1
+  node tests/e2e/real.mjs b/good/neiner-remote.exe; $script:fail += $LASTEXITCODE
+}
 
 "--- logs"
 foreach ($f in 'service', 'agent', 'watchdog') { "== $f"; Get-Content "$pd\$f.log" -Tail 60 -ErrorAction SilentlyContinue }

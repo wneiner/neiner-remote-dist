@@ -52,7 +52,7 @@ func (s *Signal) post(path string, body any, out any) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+s.cfg.Key)
+	req.Header.Set("Authorization", "Bearer "+s.cfg.key())
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := s.client.Do(req)
 	if err != nil {
@@ -94,7 +94,7 @@ func (s *Signal) ICE() []webrtc.ICEServer {
 	if err != nil {
 		return fallback
 	}
-	req.Header.Set("Authorization", "Bearer "+s.cfg.Key)
+	req.Header.Set("Authorization", "Bearer "+s.cfg.key())
 	resp, err := s.client.Do(req)
 	if err != nil {
 		log.Printf("ice: %v", err)
@@ -1555,45 +1555,7 @@ func runAgent(foreground bool) {
 	peers := map[string]*Peer{}
 	pending := map[string]*connecting{}
 	tomb := map[string]time.Time{} // sids that said bye (possibly before their peer existed)
-	backoff, fails := time.Second, 0
-	confirmed := false
-
-	for {
-		var resp struct {
-			Msgs []signalMsg `json:"msgs"`
-			Cmds []tileCmd   `json:"cmds"`
-		}
-		hbInfo := map[string]any{"version": version, "monitors": len(native.Monitors()), "viewers": st.viewers.Load(),
-			"user": consoleUser()}
-		for k, v := range st.capInfo() {
-			hbInfo[k] = v
-		}
-		hbInfo["input"] = st.inj.status() // which desktop keyboard/mouse reach, and why not
-		if mac := primaryMAC(); mac != "" {
-			hbInfo["mac"] = mac // so another PC on the same network can wake this one
-		}
-		hbInfo["stats"] = systemStats(false) // CPU / RAM / disk / uptime for the dashboard tile (refreshed each minute)
-		if rb := rolledBackInfo(); rb != "" {
-			hbInfo["rolledBack"] = rb // the watchdog undid a bad update; surfaced in the dashboard
-		}
-		err := sig.post("/api/host/poll", map[string]any{"id": cfg.ID, "name": cfg.Name, "info": hbInfo}, &resp)
-		if err == nil && !confirmed {
-			confirmed = true
-			confirmUpdate() // this build reached the worker: commit any pending update
-		}
-		if err != nil {
-			log.Printf("poll: %v", err)
-			if fails++; fails >= 3 {
-				theTray.SetOnline(false)
-			}
-			time.Sleep(backoff)
-			if backoff *= 2; backoff > 15*time.Second {
-				backoff = 15 * time.Second
-			}
-			continue
-		}
-		backoff, fails = time.Second, 0
-		theTray.SetOnline(true)
+	handle := func(resp hostMsgs) {
 		if len(resp.Cmds) > 0 {
 			runTileCmds(resp.Cmds, sig, cfg, st)
 		}
@@ -1689,4 +1651,5 @@ func runAgent(foreground bool) {
 		}
 		mu.Unlock()
 	}
+	talkToServer(sig, cfg, st, handle)
 }

@@ -115,13 +115,22 @@ func checkServer(cfg *Config) error {
 }
 
 // install returns the helper name for the success message.
-func install(server, key, name, helper string) (string, error) {
+func install(server, key, name, helper, code string) (string, error) {
 	// Allow a neiner-remote.json next to the exe so parents can just double-click.
 	exe, _ := os.Executable()
 	side := sideConfigPath()
 	cfg := &Config{Server: server, Key: key, Name: name, Helper: helper}
 	usedSide := false
-	if server == "" || key == "" {
+	side0, _ := readConfigFile(side)
+	if key == "" && embeddedConfig() == nil && (code != "" || side0 == nil) {
+		// The usual way: a one-time setup code, traded for this PC's own key below.
+		if cfg.Server == "" {
+			cfg.Server = defaultServer
+		}
+		if code == "" {
+			code = askCode()
+		}
+	} else if server == "" || key == "" {
 		// A self-configuring download carries its own settings, which beat a settings file
 		// that happens to be in the same folder (an older zip in Downloads, say).
 		c, err := embeddedConfig(), error(nil)
@@ -152,9 +161,15 @@ func install(server, key, name, helper string) (string, error) {
 			cfg.UpdatePubKey = c.UpdatePubKey
 		}
 	}
+	if cfg.UpdatePubKey == "" {
+		cfg.UpdatePubKey = defaultUpdateKey
+	}
 	cfg.ID = ""
 	cfg.normalize()
-	if cfg.placeholderProblem() {
+	if cfg.Key == "" && code == "" {
+		return "", errors.New("Setup needs a setup code. Please download the installer again from the link you were sent.")
+	}
+	if cfg.Key != "" && cfg.placeholderProblem() {
 		return "", fmt.Errorf("The settings file was never filled in (it still has placeholder values). Please call %s.", cfg.Helper)
 	}
 	if !isAdmin() {
@@ -167,8 +182,16 @@ func install(server, key, name, helper string) (string, error) {
 		}
 		return "", errElevated
 	}
+	if err := secureDataDir(); err != nil {
+		return "", fmt.Errorf("Setup couldn't prepare its folder (%v). Restart the PC and try again, or call %s.", err, cfg.Helper)
+	}
 	setupLogTo("install", false) // details go to the log file, people only see friendly text
 	fmt.Println("Checking the connection...")
+	if cfg.Key == "" {
+		if err := enroll(cfg, code, name != ""); err != nil {
+			return "", err
+		}
+	}
 	if err := checkServer(cfg); err != nil {
 		return "", err
 	}
@@ -186,13 +209,10 @@ func install(server, key, name, helper string) (string, error) {
 	}
 
 	// 2. config, readable only by SYSTEM and Administrators
-	os.MkdirAll(dataDir, 0o755)
-	b, _ := json.MarshalIndent(cfg, "", "  ")
-	if err := os.WriteFile(configPath, b, 0o600); err != nil {
+	if err := saveConfig(cfg); err != nil {
 		log.Printf("install: write config: %v", err)
 		return "", fmt.Errorf("Setup couldn't save its settings. Please call %s.", cfg.Helper)
 	}
-	exec.Command("icacls", dataDir, "/inheritance:r", "/grant:r", "SYSTEM:(OI)(CI)F", "Administrators:(OI)(CI)F").Run()
 
 	// 3. allow software Ctrl+Alt+Del from services
 	if k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, registry.SET_VALUE|registry.WOW64_64KEY); err == nil {
@@ -201,15 +221,15 @@ func install(server, key, name, helper string) (string, error) {
 	}
 
 	// 4. firewall: allow direct (LAN / Tailscale) UDP paths
-	exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name=NEINER REMOTE").Run()
-	exec.Command("netsh", "advfirewall", "firewall", "add", "rule", "name=NEINER REMOTE", "dir=in", "action=allow",
+	exec.Command(sys32("netsh.exe"), "advfirewall", "firewall", "delete", "rule", "name=NEINER REMOTE").Run()
+	exec.Command(sys32("netsh.exe"), "advfirewall", "firewall", "add", "rule", "name=NEINER REMOTE", "dir=in", "action=allow", "protocol=udp",
 		"program="+target, "enable=yes", "profile=any").Run()
 
 	// 5. Apps & Features entry so it can be removed like any other program
 	if k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, uninstallKey, registry.SET_VALUE|registry.WOW64_64KEY); err == nil {
 		k.SetStringValue("DisplayName", displayName)
 		k.SetStringValue("DisplayVersion", version)
-		k.SetStringValue("Publisher", "NEINER")
+		k.SetStringValue("Publisher", "neiner")
 		k.SetStringValue("DisplayIcon", target)
 		k.SetStringValue("InstallLocation", installDir)
 		k.SetStringValue("UninstallString", `"`+target+`" uninstall`)
@@ -237,6 +257,49 @@ func install(server, key, name, helper string) (string, error) {
 	}
 	log.Printf("install: done (%s, helper %q)", cfg.Name, cfg.Helper)
 	return cfg.Helper, nil
+}
+
+// askCode asks for the setup code when the file was renamed and lost it.
+func askCode() string {
+	fmt.Println("What is the setup code? It looks like ABCD-EFGH-JKLM.")
+	fmt.Print("Setup code: ")
+	s, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	return strings.TrimSpace(s)
+}
+
+// enroll trades the one-time setup code for this PC's own key.
+func enroll(cfg *Config, code string, named bool) error {
+	b, _ := json.Marshal(map[string]string{"code": code, "id": cfg.ID})
+	var resp *http.Response
+	var err error
+	for i := 0; i < 3; i++ {
+		if resp, err = (&http.Client{Timeout: 20 * time.Second}).Post(cfg.Server+"/api/enroll", "application/json", strings.NewReader(string(b))); err == nil {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	if err != nil {
+		log.Printf("install: enroll: %v", err)
+		return errors.New("Setup couldn't reach the server. Check that this PC is on the internet, then run this file again.")
+	}
+	defer resp.Body.Close()
+	var r struct{ Key, Name, Helper, Error string }
+	json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&r)
+	if resp.StatusCode != 200 || r.Key == "" {
+		log.Printf("install: enroll: HTTP %d %s", resp.StatusCode, r.Error)
+		if r.Error == "" {
+			r.Error = "The server is having a problem. Please try again in a few minutes."
+		}
+		return errors.New(r.Error)
+	}
+	cfg.Key = r.Key
+	if r.Name != "" && !named {
+		cfg.Name = r.Name
+	}
+	if r.Helper != "" {
+		cfg.Helper = r.Helper
+	}
+	return nil
 }
 
 func installService(target string) error {
@@ -323,7 +386,7 @@ func uninstall() error {
 		s.Delete()
 		s.Close()
 	}
-	exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name=NEINER REMOTE").Run()
+	exec.Command(sys32("netsh.exe"), "advfirewall", "firewall", "delete", "rule", "name=NEINER REMOTE").Run()
 	registry.DeleteKey(registry.LOCAL_MACHINE, uninstallKey)
 	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, registry.SET_VALUE|registry.WOW64_64KEY); err == nil {
 		k.DeleteValue("SoftwareSASGeneration")
@@ -331,7 +394,7 @@ func uninstall() error {
 	}
 	os.RemoveAll(dataDir)
 	// The running exe may be the installed one; schedule its folder for deletion.
-	exec.Command("cmd", "/c", "timeout /t 2 >nul & rmdir /s /q \""+installDir+"\"").Start()
+	exec.Command(sys32("cmd.exe"), "/c", "timeout /t 2 >nul & rmdir /s /q \""+installDir+"\"").Start()
 	return nil
 }
 
@@ -387,8 +450,12 @@ func copyFile(src, dst string) error {
 type service struct{}
 
 func runService() {
+	permErr := secureDataDir()
 	setupLog("service")
 	log.Printf("service %s starting", version)
+	if permErr != nil {
+		log.Printf("data folder permissions: %v", permErr)
+	}
 	if err := svc.Run(serviceName, &service{}); err != nil {
 		log.Printf("svc.Run: %v", err)
 	}

@@ -206,6 +206,25 @@ func main() {
 	say("MARK desktop")
 	check(frames.Load() > n, "video keeps going after unlocking, same session")
 	x.run(c, check, say)
+
+	// a UAC prompt: see it, answer Yes from here
+	os.Remove(`C:\uac.txt`)
+	exec.Command("schtasks", "/run", "/tn", "e2e uac").Run()
+	if wait(20*time.Second, func() bool { return desk() == "Winlogon" }) {
+		n = frames.Load()
+		time.Sleep(3 * time.Second)
+		say("MARK uac prompt")
+		check(frames.Load() > n, "sees the UAC prompt")
+		k.Send([]byte{5, 1, 0x38, 0})
+		key(0x15) // Alt+Y
+		k.Send([]byte{5, 0, 0x38, 0})
+		check(wait(20*time.Second, func() bool { b, _ := os.ReadFile(`C:\uac.txt`); return len(b) > 0 }), "clicks Yes on the UAC prompt")
+		check(wait(15*time.Second, func() bool { return desk() == "Default" }), "and is back on the desktop")
+	} else if b, _ := os.ReadFile(`C:\uac.txt`); len(b) > 0 {
+		say("SKIP: this machine never shows UAC prompts")
+	} else {
+		check(false, "UAC prompt appears")
+	}
 	post("/t/host", map[string]any{"t": "bye", "sid": sid})
 	pc.Close()
 	out.Close()

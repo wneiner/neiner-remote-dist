@@ -85,7 +85,7 @@ func ensureSelfHeal() {
 	}
 }
 
-func watchdogScriptPath() string { return filepath.Join(dataDir, "nr-watchdog.ps1") }
+func watchdogScriptPath() string { return filepath.Join(installDir, "watchdog.ps1") }
 
 func watchdogScript(server string) string {
 	exe := filepath.Join(installDir, "neiner-remote.exe")
@@ -142,7 +142,7 @@ func watchdogXML() string {
     <Hidden>true</Hidden>
     <ExecutionTimeLimit>PT5M</ExecutionTimeLimit>
   </Settings>
-  <Actions Context="Author"><Exec><Command>powershell.exe</Command><Arguments>-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "` + watchdogScriptPath() + `"</Arguments></Exec></Actions>
+  <Actions Context="Author"><Exec><Command>` + sys32("powershell.exe") + `</Command><Arguments>-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "` + watchdogScriptPath() + `"</Arguments></Exec></Actions>
 </Task>`
 }
 
@@ -167,7 +167,8 @@ func installWatchdog() error {
 		return err
 	}
 	defer os.Remove(xml)
-	out, err := exec.Command("schtasks", "/create", "/f", "/tn", watchdogTask, "/xml", xml).CombinedOutput()
+	os.Remove(filepath.Join(dataDir, "nr-watchdog.ps1")) // where it was before 0.3.15
+	out, err := exec.Command(sys32("schtasks.exe"), "/create", "/f", "/tn", watchdogTask, "/xml", xml).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("schtasks: %v: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -175,6 +176,6 @@ func installWatchdog() error {
 }
 
 func removeWatchdog() {
-	exec.Command("schtasks", "/delete", "/f", "/tn", watchdogTask).Run()
+	exec.Command(sys32("schtasks.exe"), "/delete", "/f", "/tn", watchdogTask).Run()
 	os.Remove(watchdogScriptPath())
 }
