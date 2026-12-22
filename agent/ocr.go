@@ -12,6 +12,7 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -19,7 +20,7 @@ import (
 	"neinerremote/native"
 )
 
-const ocrScript = `$ErrorActionPreference='Stop'
+const ocrScript = `$ErrorActionPreference='Stop';$ProgressPreference='SilentlyContinue'
 [Console]::OutputEncoding=[Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null=[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
@@ -77,12 +78,21 @@ func readText(m monRect, r [4]int) (string, error) {
 	if err != nil {
 		return "", errors.New("Windows couldn't read that area. " + firstLine(out))
 	}
-	out = strings.TrimSpace(strings.ReplaceAll(out, "\r\n", "\n"))
+	var lines []string
+	for _, l := range strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n") {
+		if !strings.HasPrefix(l, "#< CLIXML") && !strings.HasPrefix(l, "<Objs ") { // PowerShell's own chatter
+			lines = append(lines, l)
+		}
+	}
+	// The recognizer likes to turn the hyphen in names and dates into a long dash.
+	out = longDash.ReplaceAllString(strings.TrimSpace(strings.Join(lines, "\n")), "$1-")
 	if out == "NO-OCR" {
 		return "", errors.New("Text reading isn't installed in Windows on that PC.")
 	}
 	return out, nil
 }
+
+var longDash = regexp.MustCompile(`([0-9A-Za-z])\x{2014}`)
 
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")

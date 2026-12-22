@@ -388,7 +388,7 @@ func (x *extras) run(c *webrtc.DataChannel, check func(bool, string), say func(s
 	select {
 	case t := <-x.text:
 		say("read text in %.1f s: %q", time.Since(t0).Seconds(), t)
-		check(strings.Contains(strings.ToLower(t), "printer still jamming"), "copies text out of the picture")
+		check(strings.Contains(strings.ToLower(t), "printer still jamming") && !strings.Contains(t, "CLIXML"), "copies text out of the picture")
 	case <-time.After(40 * time.Second):
 		check(false, "copies text out of the picture")
 	}
