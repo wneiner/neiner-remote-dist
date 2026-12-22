@@ -24,8 +24,6 @@ import (
 	"time"
 
 	"github.com/pion/interceptor"
-	"github.com/pion/interceptor/pkg/cc"
-	"github.com/pion/interceptor/pkg/gcc"
 	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
@@ -182,7 +180,6 @@ func (s Settings) norm() Settings {
 }
 
 const (
-	gccMaxBitrate  = 100_000_000 // bps; the user's ceiling is enforced in encodeLoop
 	pingTimeout    = 5 * time.Second
 	keyframeMinGap = 300 * time.Millisecond
 	cursorRefresh  = 250 * time.Millisecond
@@ -650,6 +647,7 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 			s.lastVideoWrite = now
 			s.video.WriteSample(media.Sample{Data: pkt})
 			s.sendWC(pkt, now)
+			s.countRTP(len(pkt))
 			s.frames.Add(1)
 			s.bytes.Add(int64(len(pkt)))
 		}
@@ -690,15 +688,8 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 			ceiling := s.settings.Kbps
 			target := ceiling
 			for _, p := range s.peers {
-				if p.wc {
-					if e := int(p.wcRate(now, float64(ceiling))); e < target {
-						target = e
-					}
-				} else if p.est != nil {
-					// leave headroom for audio/RTP overhead
-					if e := p.est.GetTargetBitrate() / 1000 * 9 / 10; e > 0 && e < target {
-						target = e
-					}
+				if e := int(p.sendRate(now, float64(ceiling))); e < target {
+					target = e
 				}
 			}
 			s.mu.Unlock()
@@ -946,6 +937,17 @@ func (s *Streamer) sendWC(au []byte, ts time.Time) {
 	}
 }
 
+// countRTP notes how much went to the viewers on the "Compatible" path. Video thread only.
+func (s *Streamer) countRTP(n int) {
+	s.mu.Lock()
+	for _, p := range s.peers {
+		if !p.wc {
+			p.wcSent += n
+		}
+	}
+	s.mu.Unlock()
+}
+
 // wcBacklog is the longest queue, in ms, among viewers on the "Fast" path. Video thread only.
 func (s *Streamer) wcBacklog() float64 {
 	worst := 0.0
@@ -957,19 +959,19 @@ func (s *Streamer) wcBacklog() float64 {
 	return worst
 }
 
-// wcRate updates and returns this viewer's rate in kbps. Video thread only.
-func (p *Peer) wcRate(now time.Time, ceiling float64) float64 {
-	if p.vs == nil || p.vs.ReadyState() != webrtc.DataChannelStateOpen {
+// sendRate updates and returns this viewer's rate in kbps. Video thread only.
+func (p *Peer) sendRate(now time.Time, ceiling float64) float64 {
+	if p.wc && (p.vs == nil || p.vs.ReadyState() != webrtc.DataChannelStateOpen) {
 		return min(rateStartKbps, ceiling)
 	}
 	if now.Sub(p.rttAt) > time.Second {
 		p.rttAt = now
 		if st, ok := p.pc.SCTP().Transport().ICETransport().GetSelectedCandidatePairStats(); ok && st.CurrentRoundTripTime > 0 {
-			ms := st.CurrentRoundTripTime * 1000
-			if ms < p.rttMs {
-				p.rttMs = ms // the shortest one is the road itself, without queues
+			p.rttNow = st.CurrentRoundTripTime * 1000
+			if p.rttNow < p.rttMs {
+				p.rttMs = p.rttNow // the shortest one is the road itself, without queues
 			} else {
-				p.rttMs += (ms - p.rttMs) * 0.02
+				p.rttMs += (p.rttNow - p.rttMs) * 0.02
 			}
 		}
 	}
@@ -978,7 +980,12 @@ func (p *Peer) wcRate(now time.Time, ceiling float64) float64 {
 	if dt > time.Second {
 		dt = 250 * time.Millisecond
 	}
-	r := p.rate.update(now, dt, p.wcSent, int(p.vs.BufferedAmount()), p.rttMs, ceiling)
+	var r float64
+	if p.wc {
+		r = p.rate.update(now, dt, p.wcSent, int(p.vs.BufferedAmount()), p.rttMs, ceiling)
+	} else {
+		r = p.rate.updateRTP(now, dt, p.wcSent, float64(p.loss.Load())/256, p.rttNow, p.rttMs, ceiling)
+	}
 	p.wcSent = 0
 	return r
 }
@@ -988,7 +995,9 @@ func (p *Peer) wcRate(now time.Time, ceiling float64) float64 {
 type Peer struct {
 	rate       rateControl // speed of the "Fast" path; video thread only
 	rateAt     time.Time
-	rttMs      float64
+	rttMs      float64 // of the road itself
+	rttNow     float64
+	loss       atomic.Uint32 // share of packets lost lately, in 1/256 ("Compatible" path)
 	rttAt      time.Time
 	wcSent     int                 // bytes since the last rate update
 	sharpCh    *webrtc.DataChannel // exact pixels, see sharp.go
@@ -999,7 +1008,6 @@ type Peer struct {
 	ctl, inp   *webrtc.DataChannel
 	vs         *webrtc.DataChannel // WebCodecs video stream (nil unless opts.vmode == "wc")
 	wc         bool
-	est        cc.BandwidthEstimator
 	s          *Streamer
 	ready      atomic.Bool // ctl channel open
 	wantAudio  atomic.Bool
@@ -1015,9 +1023,9 @@ type Peer struct {
 	pendingCands []webrtc.ICECandidateInit
 }
 
-func newAPI(ceilingKbps int, perf string, estCh chan cc.BandwidthEstimator) (*webrtc.API, error) {
+func newAPI() (*webrtc.API, error) {
 	m := &webrtc.MediaEngine{}
-	fb := []webrtc.RTCPFeedback{{Type: "goog-remb"}, {Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}, {Type: "transport-cc"}}
+	fb := []webrtc.RTCPFeedback{{Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}}
 	for i, prof := range []string{"42e01f", "42001f", "640c1f", "4d001f"} {
 		if err := m.RegisterCodec(webrtc.RTPCodecParameters{
 			RTPCodecCapability: webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264, ClockRate: 90000,
@@ -1035,48 +1043,6 @@ func newAPI(ceilingKbps int, perf string, estCh chan cc.BandwidthEstimator) (*we
 		return nil, err
 	}
 	reg := &interceptor.Registry{}
-	// Balanced: start at half the ceiling (cap 8 Mbps) and let GCC probe upward,
-	// with a low floor so a bad link degrades gracefully. Ultra (LAN/Tailscale):
-	// start near the ceiling for full quality from the first frame and hold a
-	// high floor so a brief blip never collapses quality. Ultra assumes a fast,
-	// near-lossless link; on a constrained path it would cause early loss, which
-	// is why it is opt-in.
-	initial := ceilingKbps * 1000 / 2
-	if initial > 8_000_000 {
-		initial = 8_000_000
-	}
-	minBitrate := 300_000
-	if perf == "ultra" {
-		initial = ceilingKbps * 1000 * 9 / 10
-		minBitrate = ceilingKbps * 1000 / 2
-		if minBitrate < 300_000 {
-			minBitrate = 300_000
-		}
-		if initial < minBitrate {
-			initial = minBitrate
-		}
-	}
-	ccf, err := cc.NewInterceptor(func() (cc.BandwidthEstimator, error) {
-		return gcc.NewSendSideBWE(
-			gcc.SendSideBWEInitialBitrate(initial),
-			gcc.SendSideBWEMinBitrate(minBitrate),
-			gcc.SendSideBWEMaxBitrate(gccMaxBitrate),
-			gcc.SendSideBWEPacer(gcc.NewNoOpPacer()), // no pacing delay: lowest latency
-		)
-	})
-	if err != nil {
-		return nil, err
-	}
-	ccf.OnNewPeerConnection(func(_ string, e cc.BandwidthEstimator) {
-		select {
-		case estCh <- e:
-		default:
-		}
-	})
-	reg.Add(ccf)
-	if err := webrtc.ConfigureTWCCHeaderExtensionSender(m, reg); err != nil {
-		return nil, err
-	}
 	if err := webrtc.RegisterDefaultInterceptors(m, reg); err != nil {
 		return nil, err
 	}
@@ -1149,9 +1115,8 @@ func logSelectedPair(sid string, pc *webrtc.PeerConnection) {
 
 func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, sig *Signal) (*Peer, error) {
 	s.apply(opts)
-	estCh := make(chan cc.BandwidthEstimator, 1)
 	n := opts.norm()
-	api, err := newAPI(n.Kbps, n.Perf, estCh)
+	api, err := newAPI()
 	if err != nil {
 		return nil, err
 	}
@@ -1168,9 +1133,8 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 			p.Close("The connection could not be set up in time")
 		}
 	})
-	select {
-	case p.est = <-estCh:
-	case <-time.After(time.Second):
+	if n.Perf == "ultra" { // a wired LAN: start near the limit instead of feeling the way up
+		p.rate.kbps = float64(n.Kbps) * 0.9
 	}
 
 	p.wc = n.Vmode == "wc"
@@ -1181,10 +1145,10 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 			p.Close("setup failed")
 			return nil, err
 		}
-		go readRTCP(vt, true)
+		go readRTCP(vt, &p.loss)
 	}
 	if as, err := pc.AddTrack(s.audio); err == nil {
-		go readRTCP(as, false)
+		go readRTCP(as, nil)
 	}
 
 	ordered := true
@@ -1364,17 +1328,21 @@ func (p *Peer) handleSignal(raw json.RawMessage) {
 	}
 }
 
-func readRTCP(sender *webrtc.RTPSender, video bool) {
+func readRTCP(sender *webrtc.RTPSender, loss *atomic.Uint32) {
 	for {
 		pkts, _, err := sender.ReadRTCP()
 		if err != nil {
 			return
 		}
-		if !video {
+		if loss == nil {
 			continue
 		}
 		for _, p := range pkts {
-			switch p.(type) {
+			switch p := p.(type) {
+			case *rtcp.ReceiverReport:
+				for _, r := range p.Reports {
+					loss.Store(uint32(r.FractionLost))
+				}
 			case *rtcp.PictureLossIndication, *rtcp.FullIntraRequest:
 				requestKeyframe()
 			}

@@ -37,21 +37,37 @@ func (r *rateControl) update(now time.Time, dt time.Duration, sent, buffered int
 	if out > 0 {
 		r.drained += (out - r.drained) * 0.4
 	}
-	q := r.queueMs(buffered, rttMs)
+	r.step(now, r.queueMs(buffered, rttMs) > rateSlackMs, max(r.drained*0.95, r.kbps*0.5), rttMs, float64(sent)*8/ms)
+	r.kbps = min(max(r.kbps, rateFloorKbps), ceiling)
+	return r.kbps
+}
+
+// updateRTP is the same for the "Compatible" path, where all we get back is loss and round trip.
+// The usual estimator (GCC) isn't used: it ties the rate to what was sent lately, so on a mostly
+// still desktop one hiccup drops it to its minimum and it needs a minute to climb back.
+func (r *rateControl) updateRTP(now time.Time, dt time.Duration, sent int, loss, rttMs, baseMs, ceiling float64) float64 {
+	if r.kbps == 0 {
+		r.kbps = min(rateStartKbps, ceiling)
+	}
+	r.step(now, loss > 0.04 || rttMs > baseMs*1.5+60, r.kbps*0.75, rttMs+800, float64(sent)*8/max(float64(dt.Milliseconds()), 1))
+	r.kbps = min(max(r.kbps, rateFloorKbps), ceiling)
+	return r.kbps
+}
+
+// step cuts the rate when the line is congested (to no less than floor), else raises it.
+func (r *rateControl) step(now time.Time, congested bool, floor, settleMs, usedKbps float64) {
 	switch {
-	case q > rateSlackMs:
-		if now.Sub(r.lastCut) > time.Duration(200+rttMs)*time.Millisecond { // give the last cut time to show
+	case congested:
+		if now.Sub(r.lastCut) > time.Duration(200+settleMs)*time.Millisecond { // give the last cut time to show
 			r.lastCut = now
 			r.wall = r.kbps
-			r.kbps = min(r.kbps*0.9, max(r.drained*0.95, r.kbps*0.5))
+			r.kbps = min(r.kbps*0.9, floor)
 		}
 	case r.wall > 0 && r.kbps > r.wall*0.85 && now.Sub(r.lastCut) < 12*time.Second:
 		r.kbps *= 1.005 // close to where it went wrong last time
-	case float64(sent)*8/ms > r.kbps*0.3: // room, and we're using it
+	case usedKbps > r.kbps*0.3: // room, and we're using it
 		r.kbps *= 1.08
 	default: // little is happening; a big change should find room, so creep up
 		r.kbps *= 1.03
 	}
-	r.kbps = min(max(r.kbps, rateFloorKbps), ceiling)
-	return r.kbps
 }
