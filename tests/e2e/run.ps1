@@ -35,6 +35,26 @@ Check ($r.out -match 'gdi:.*nonblack=(\d+)' -and [int]$Matches[1] -gt 0 -or $r.o
 Check ($r.out -match 'stream: [1-9]\d* frames') 'encodes the picture'
 $r = Cmd 'getlog' 'agent'; Check ($r.ok -and $r.out.Length -gt 200) 'agent log comes back'
 
+"--- quick look and chat"
+function Peek($name) {
+  $r = Cmd 'peek' '' 40; $b = $null
+  if ($r.ok) { $b = [Convert]::FromBase64String(($r.out -replace '^data:image/jpeg;base64,', '')); [IO.File]::WriteAllBytes("$PWD\$name.jpg", $b) } else { $r.out }
+  Check ($b -and $b.Length -gt 3000 -and $r.out.Length -lt 60000 -and $b[0] -eq 0xFF) "quick look: $name ($($b.Length) bytes)"
+  if ($env:DUMP_VIDEO -and $b) { "===JPG $name"; [Convert]::ToBase64String($b) -replace '(.{3000})', "`$1`n"; '===END' }
+}
+$r = Cmd 'chat' 'Hi, is the printer still jamming?' 40; Check ($r.ok -and $r.out -eq 'shown') 'chat window opens'
+# Types an answer into the window as the person would, from the PC's own desktop.
+$answer = @'
+Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id); [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string l); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);'
+$h = [W.U]::FindWindow('NeinerRemoteChat', $null); "visible=$([W.U]::IsWindowVisible($h))"
+$null = [W.U]::SendMessage([W.U]::GetDlgItem($h, 102), 12, [IntPtr]::Zero, 'Yes, every time')
+$null = [W.U]::PostMessage([W.U]::GetDlgItem($h, 102), 256, [IntPtr]13, [IntPtr]::Zero)
+'@
+$r = Cmd 'run' $answer 60; $r.out
+Check ($r.out -match 'visible=True') 'chat window is on screen'
+Check (WaitFor 20 { @((State).chat) -contains 'Yes, every time' }) 'the answer comes back'
+Peek 'desktop'
+
 "--- lock screen: see it, type the password, get in"
 $pw = 'E2e-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
 net user $env:USERNAME $pw | Out-Null
@@ -43,6 +63,7 @@ $r = Cmd 'captest' '' 60; $r.out
 Check ($r.out -match 'screen is on Winlogon') 'PC is really locked'
 Check ($r.out -match 'picture ok') 'sees the lock screen'
 Check ($r.out -match 'keyboard/mouse on Winlogon') 'keyboard and mouse reach the lock screen'
+Peek 'locked'
 & .\b\e2eviewer.exe http://127.0.0.1:8099 $pw session.h264
 Check ($LASTEXITCODE -eq 0) 'remote session through the lock screen'
 Get-Content "$pd\agent.log", "$pd\service.log" -Tail 25

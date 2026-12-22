@@ -1488,6 +1488,13 @@ func runAgent(foreground bool) {
 	sig := &Signal{cfg: cfg, client: &http.Client{Timeout: 30 * time.Second}}
 	st := NewStreamer(cfg)
 	go updateManager(cfg, st) // signed self-update, applied only while idle
+	NewChat(cfg.Helper, func(text string) error {
+		if err := sig.post("/api/host/chat", map[string]any{"id": cfg.ID, "text": text}, nil); err != nil {
+			return err
+		}
+		st.broadcast(map[string]any{"t": "chat"}) // viewers fetch it right away instead of on their next check
+		return nil
+	})
 
 	var shutOnce sync.Once
 	shutdown := func(reason string) {

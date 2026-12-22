@@ -28,7 +28,7 @@ async function ensureSchema(db) {
   // Fresh isolate: one cheap probe of the newest columns instead of re-running all
   // the DDL, which alone could blow the free plan's 10 ms CPU limit.
   try {
-    await db.prepare("SELECT (SELECT ip FROM hosts LIMIT 1), (SELECT alias FROM hosts LIMIT 1), (SELECT manifest_url FROM release LIMIT 1), (SELECT id FROM cmds LIMIT 1), (SELECT id FROM chat LIMIT 1), (SELECT id FROM msgs LIMIT 1), (SELECT n FROM authfail LIMIT 1)").first();
+    await db.prepare("SELECT (SELECT ip FROM hosts LIMIT 1), (SELECT alias FROM hosts LIMIT 1), (SELECT manifest_url FROM release LIMIT 1), (SELECT id FROM cmds LIMIT 1), (SELECT id FROM chat LIMIT 1), (SELECT id FROM msgs LIMIT 1), (SELECT n FROM authfail LIMIT 1), (SELECT v FROM settings LIMIT 1)").first();
     schemaReady = true;
     return;
   } catch { /* missing table or column: build it below */ }
@@ -44,6 +44,8 @@ async function ensureSchema(db) {
     // next check-in (no session needed) and posts the result back.
     db.prepare("CREATE TABLE IF NOT EXISTS cmds (id INTEGER PRIMARY KEY AUTOINCREMENT, host TEXT NOT NULL, cmd TEXT NOT NULL, arg TEXT, status TEXT NOT NULL, result TEXT, created INTEGER NOT NULL, done INTEGER)"),
     db.prepare("CREATE INDEX IF NOT EXISTS cmds_host ON cmds (host, id)"),
+    // totp / totp_pending: the authenticator-app sign-in step, off until set up.
+    db.prepare("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL)"),
   ]);
   // manifest_url: when set, the signed manifest is fetched from there (e.g. a
   // GitHub release's latest/download/manifest.json) instead of the D1 columns,
@@ -89,6 +91,53 @@ async function clientOK(req, env) {
 const sidToken = (env, sid) => hmac(sessionSecret(env), "sid|" + sid);
 const hostOK = (req, env) => safeEqual((req.headers.get("authorization") || "").replace(/^Bearer /, ""), env.HOST_KEY || "\0");
 
+// ---------------------------------------------------------------- authenticator codes (TOTP)
+// Locked out with no phone and no recovery codes? In the Cloudflare dashboard, open the D1
+// database's console and run: DELETE FROM settings WHERE k = 'totp'
+const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+const randB32 = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => B32[b & 31]).join("");
+function b32bytes(t) {
+  const out = []; let v = 0, bits = 0;
+  for (const c of t) { v = (v << 5) | B32.indexOf(c); bits += 5; if (bits >= 8) { bits -= 8; out.push((v >> bits) & 255); v &= (1 << bits) - 1; } }
+  return new Uint8Array(out);
+}
+// Returns the matching 30 s step (one step of clock drift allowed each way), or 0.
+async function totpStep(secret, code) {
+  const key = await crypto.subtle.importKey("raw", b32bytes(secret), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  const step = Math.floor(Date.now() / 30000);
+  for (const st of [step, step - 1, step + 1]) {
+    const m = new DataView(new ArrayBuffer(8)); m.setUint32(4, st);
+    const h = new DataView(await crypto.subtle.sign("HMAC", key, m.buffer)), o = h.getUint8(19) & 15;
+    if (safeEqual(String((h.getUint32(o) & 0x7fffffff) % 1e6).padStart(6, "0"), code)) return st;
+  }
+  return 0;
+}
+async function setting(db, k) { const r = await db.prepare("SELECT v FROM settings WHERE k = ?").bind(k).first(); return r ? { ...JSON.parse(r.v), raw: r.v } : null; }
+const putSetting = (db, k, v) => db.prepare("INSERT INTO settings (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2").bind(k, JSON.stringify(v)).run();
+// Checks an app code or a recovery code and uses it up, so neither works twice.
+async function useCode(db, env, t, input) {
+  const code = String(input || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const next = { secret: t.secret, codes: t.codes, last: t.last || 0 };
+  if (/^\d{6}$/.test(code)) {
+    const st = await totpStep(t.secret, code);
+    if (!st || st <= next.last) return false;
+    next.last = st;
+  } else if (code.length === 10) {
+    const h = await hmac(sessionSecret(env), "rec|" + code);
+    if (!next.codes.includes(h)) return false;
+    next.codes = next.codes.filter((c) => c !== h);
+  } else return false;
+  const r = await db.prepare("UPDATE settings SET v = ?1 WHERE k = 'totp' AND v = ?2").bind(JSON.stringify(next), t.raw).run();
+  return r.meta.changes === 1; // someone else used a code in the same instant: refuse this one
+}
+// A device that passed the code step once skips it for 90 days. Tied to the secret, so
+// turning the step off or setting it up again forgets every device.
+const deviceSig = (env, t, exp) => hmac(sessionSecret(env), "dev|" + t.secret + "|" + exp);
+async function deviceOK(env, t, tok) {
+  const [exp, sig, more] = String(tok || "").split(".");
+  return /^\d{1,15}$/.test(exp) && !more && +exp > Date.now() && safeEqual(sig, await deviceSig(env, t, exp));
+}
+
 // ---------------------------------------------------------------- mailbox
 async function put(db, box, body) {
   // Flood guard: a healthy session uses a handful of messages. Drop once a box is saturated
@@ -119,6 +168,14 @@ async function take(db, box, wait, every) {
     await sleep(every);
   }
   return [];
+}
+
+// Queues a tile command and nudges the PC's open check-in, so it runs in about 2 s instead of
+// waiting for the next one. Agents ignore a message without a session id, old ones included.
+async function queueCmd(db, host, cmd, arg) {
+  const r = await db.prepare("INSERT INTO cmds (host, cmd, arg, status, created) VALUES (?1, ?2, ?3, 'queued', ?4) RETURNING id").bind(host, cmd, arg, Date.now()).first();
+  await put(db, "host:" + host, { t: "wake" });
+  return r.id;
 }
 
 // ---------------------------------------------------------------- ICE
@@ -161,15 +218,15 @@ export default {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
-          "x-frame-options": "DENY",
+          "x-frame-options": "SAMEORIGIN",
           "x-content-type-options": "nosniff",
           "referrer-policy": "no-referrer",
           // The page is one inline script and inline styles; it talks only to this origin
-          // (signaling) plus https/wss (WebRTC/TURN). No external scripts, no framing.
+          // (signaling) plus https/wss (WebRTC/TURN). No external scripts; only this page may frame itself (two PCs side by side).
           "content-security-policy":
             "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
             "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https: wss:; " +
-            "font-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+            "font-src 'self'; form-action 'none'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'",
         },
       });
     if (!p.startsWith("/api/")) return new Response("not found", { status: 404 });
@@ -189,19 +246,39 @@ export default {
       const ip = req.headers.get("cf-connecting-ip") || "?";
       const now = Date.now();
       const row = await db.prepare("SELECT n, until FROM authfail WHERE ip = ?").bind(ip).first();
+      const failed = async (key, n, free) => {
+        // Not locked yet still stores `now`, so the hourly cleanup can't reset the count between guesses.
+        const until = now + (n >= free ? Math.min((n - free + 2) * (n - free + 2) * 1000, 300000) : 0); // >=4s, escalating, cap 5min
+        await db.prepare("INSERT INTO authfail (ip, n, until) VALUES (?1,?2,?3) ON CONFLICT(ip) DO UPDATE SET n=?2, until=?3").bind(key, n, until).run();
+      };
       if (row && row.until > now) {
         await sleep(1200);
         return json({ error: "too many attempts, wait a moment" }, 429);
       }
       if (!safeEqual(String(body.password || ""), env.ADMIN_PASSWORD)) {
-        const n = (row?.n || 0) + 1;
-        const until = n >= 5 ? now + Math.min((n - 3) * (n - 3) * 1000, 300000) : 0; // >=4s, escalating, cap 5min
-        await db.prepare("INSERT INTO authfail (ip, n, until) VALUES (?1,?2,?3) ON CONFLICT(ip) DO UPDATE SET n=?2, until=?3").bind(ip, n, until).run();
+        await failed(ip, (row?.n || 0) + 1, 5);
         await sleep(1200);
         return json({ error: "wrong password" }, 401);
       }
+      const totp = await setting(db, "totp");
+      let device;
+      if (totp && !(await deviceOK(env, totp, body.device))) {
+        if (!body.code) return json({ need: "code" });
+        // Wrong codes also count across all addresses: only six digits stand between
+        // someone who already has the password and these PCs.
+        const all = await db.prepare("SELECT n, until FROM authfail WHERE ip = 'code'").first();
+        if (all && all.until > now) return json({ error: "too many wrong codes, wait a few minutes" }, 429);
+        if (!(await useCode(db, env, totp, body.code))) {
+          await failed(ip, (row?.n || 0) + 1, 5);
+          await failed("code", (all?.n || 0) + 1, 10);
+          await sleep(1200);
+          return json({ error: "wrong code", need: "code" }, 401);
+        }
+        if (all) await db.prepare("DELETE FROM authfail WHERE ip = 'code'").run();
+        if (body.trust) { const exp = now + 90 * 864e5; device = exp + "." + (await deviceSig(env, totp, exp)); }
+      }
       if (row) await db.prepare("DELETE FROM authfail WHERE ip = ?").bind(ip).run();
-      return json({ token: await makeToken(env) });
+      return json({ token: await makeToken(env), device });
     }
     const isHost = hostOK(req, env);
     const isClient = !isHost && (await clientOK(req, env));
@@ -211,28 +288,79 @@ export default {
 
     if (isClient) {
       if (p === "/api/hosts") {
-        const { results } = await db.prepare("SELECT id, name, alias, info, last_seen FROM hosts ORDER BY COALESCE(NULLIF(alias,''), name) COLLATE NOCASE").all();
+        const { results } = await db.prepare("SELECT id, name, alias, info, last_seen, (SELECT MAX(c.id) FROM chat c WHERE c.host = hosts.id AND c.who = 'them') AS chat FROM hosts ORDER BY COALESCE(NULLIF(alias,''), name) COLLATE NOCASE").all();
         const now = Date.now();
         return json({
           hosts: results.map((h) => {
             const age = Math.max(0, now - h.last_seen);
-            return { id: h.id, name: (h.alias && h.alias.trim()) || h.name, realName: h.name, info: JSON.parse(h.info || "{}"), online: age < ONLINE_MS, age };
+            return { id: h.id, name: (h.alias && h.alias.trim()) || h.name, realName: h.name, info: JSON.parse(h.info || "{}"), online: age < ONLINE_MS, age, chat: h.chat || 0 };
           }),
         });
       }
       // Tile actions: queue a command for a PC, and read recent results.
       if (p === "/api/hosts/cmd" && req.method === "POST") {
-        const allowed = ["captest", "stats", "lock", "message", "reboot", "shutdown", "logoff", "restart-agent", "check-update", "getlog", "run", "processes", "kill", "services"];
+        const allowed = ["peek", "captest", "stats", "lock", "message", "reboot", "shutdown", "logoff", "restart-agent", "check-update", "getlog", "run", "processes", "kill", "services"];
         const cmd = String(body.cmd || "");
         if (!body.id || !allowed.includes(cmd)) return json({ error: "bad command" }, 400);
         const arg = body.arg == null ? null : String(body.arg).slice(0, 4000);
-        const r = await db.prepare("INSERT INTO cmds (host, cmd, arg, status, created) VALUES (?1, ?2, ?3, 'queued', ?4) RETURNING id")
-          .bind(String(body.id), cmd, arg, Date.now()).first();
-        return json({ ok: true, cmdId: r.id });
+        return json({ ok: true, cmdId: await queueCmd(db, String(body.id), cmd, arg) });
+      }
+      // One command's result. A screen picture is deleted as it is handed over: nothing keeps it.
+      if (p === "/api/hosts/cmdget") {
+        const c = await db.prepare("SELECT cmd, status, result FROM cmds WHERE id = ?").bind(Number(body.cmdId)).first();
+        if (!c) return json({ error: "gone" }, 404);
+        if (c.cmd === "peek" && c.result) await db.prepare("DELETE FROM cmds WHERE id = ?").bind(Number(body.cmdId)).run();
+        return json(c);
+      }
+      if (p === "/api/hosts/chat") {
+        const hid = String(body.id || ""), text = String(body.text || "").trim().slice(0, 1000);
+        if (text) {
+          const h = await db.prepare("SELECT info, last_seen FROM hosts WHERE id = ?").bind(hid).first();
+          if (!h || Date.now() - h.last_seen >= ONLINE_MS) return json({ error: "That PC is offline, so the message can't get there." }, 409);
+          // PCs from before 0.3.15 have no chat window; they show it as a pop-up.
+          const v = String(JSON.parse(h.info || "{}").version || "0").split(".").map(Number);
+          const canChat = v[0] > 0 || v[1] > 3 || (v[1] === 3 && v[2] >= 15);
+          await db.prepare("INSERT INTO chat (host, who, body, created) VALUES (?, 'me', ?, ?)").bind(hid, text, Date.now()).run();
+          await queueCmd(db, hid, canChat ? "chat" : "message", text);
+        }
+        const { results } = await db.prepare("SELECT id, who, body, created FROM chat WHERE host = ?1 AND id > ?2 ORDER BY id DESC LIMIT 100").bind(hid, Number(body.after) || 0).all();
+        return json({ msgs: results.reverse() });
+      }
+      if (p === "/api/2fa") {
+        const t = await setting(db, "totp");
+        if (body.act === "start" && !t) {
+          const secret = randB32(32);
+          await putSetting(db, "totp_pending", { secret, at: Date.now() });
+          return json({ secret });
+        }
+        if (body.act === "confirm" && !t) {
+          const pend = await setting(db, "totp_pending");
+          if (!pend || Date.now() - pend.at > 30 * 60000) return json({ error: "That setup expired. Start again." }, 400);
+          const last = await totpStep(pend.secret, String(body.code || "").replace(/\D/g, ""));
+          if (!last) return json({ error: "That code didn't match. Check the app and try the newest code." }, 400);
+          const codes = Array.from({ length: 8 }, () => randB32(10));
+          const next = { secret: pend.secret, codes: await Promise.all(codes.map((c) => hmac(sessionSecret(env), "rec|" + c))), last };
+          await putSetting(db, "totp", next);
+          await db.prepare("DELETE FROM settings WHERE k = 'totp_pending'").run();
+          const exp = Date.now() + 90 * 864e5;
+          return json({ on: true, codes, device: exp + "." + (await deviceSig(env, next, exp)) });
+        }
+        if (body.act === "off" && t) {
+          const all = await db.prepare("SELECT n, until FROM authfail WHERE ip = 'code'").first();
+          if (all && all.until > Date.now()) return json({ error: "Too many wrong codes. Wait a few minutes." }, 429);
+          if (!(await useCode(db, env, t, body.code))) {
+            const n = (all?.n || 0) + 1;
+            await db.prepare("INSERT INTO authfail (ip, n, until) VALUES ('code',?1,?2) ON CONFLICT(ip) DO UPDATE SET n=?1, until=?2").bind(n, Date.now() + (n >= 10 ? 300000 : 0)).run();
+            return json({ error: "That code didn't match." }, 400);
+          }
+          await db.prepare("DELETE FROM settings WHERE k = 'totp'").run();
+          return json({ on: false });
+        }
+        return json({ on: !!t, left: t ? t.codes.length : 0 });
       }
       if (p === "/api/hosts/cmds") {
         const hid = String(url.searchParams.get("id") || body.id || "");
-        const { results } = await db.prepare("SELECT id, cmd, arg, status, result, created, done FROM cmds WHERE host = ? ORDER BY id DESC LIMIT 20").bind(hid).all();
+        const { results } = await db.prepare("SELECT id, cmd, arg, status, result, created, done FROM cmds WHERE host = ? AND cmd NOT IN ('peek', 'chat') ORDER BY id DESC LIMIT 20").bind(hid).all();
         return json({ cmds: results });
       }
       if (p === "/api/hosts/rename") {
@@ -349,13 +477,19 @@ export default {
         if (Math.random() < 0.1) await db.prepare("UPDATE cmds SET status = 'expired', done = ?2 WHERE status = 'queued' AND created < ?1").bind(Date.now() - 600000, Date.now()).run();
         const { results: cq } = await db.prepare("SELECT id, cmd, arg FROM cmds WHERE host = ? AND status = 'queued' AND created > ? ORDER BY id LIMIT 5").bind(hid, Date.now() - 600000).all();
         if (cq.length) await db.prepare(`UPDATE cmds SET status = 'sent' WHERE id IN (${cq.map(() => "?").join(",")})`).bind(...cq.map((c) => c.id)).run();
-        if (Math.random() < 0.05) await db.prepare("DELETE FROM cmds WHERE created < ?").bind(Date.now() - 7 * 86400000).run();
+        if (Math.random() < 0.05) await db.prepare("DELETE FROM cmds WHERE created < ?1 OR (cmd = 'peek' AND created < ?2)").bind(Date.now() - 7 * 86400000, Date.now() - 300000).run();
         return json({ msgs: await take(db, "host:" + hid, 12000, 2000), cmds: cq }); // 2 s, not faster: each check costs CPU and the free plan kills a request at 10 ms
       }
       if (p === "/api/host/cmdresult") {
         const out = String(body.out ?? "").slice(0, 60000);
         await db.prepare("UPDATE cmds SET status = ?1, result = ?2, done = ?3 WHERE id = ?4 AND host = ?5")
           .bind(body.ok ? "done" : "failed", out, Date.now(), Number(body.cmdId), String(body.id)).run();
+        return json({ ok: true });
+      }
+      if (p === "/api/host/chat") { // the person at the PC answered
+        const text = String(body.text || "").trim().slice(0, 1000);
+        if (!body.id || !text) return json({ error: "id and text required" }, 400);
+        await db.prepare("INSERT INTO chat (host, who, body, created) VALUES (?, 'them', ?, ?)").bind(String(body.id).slice(0, 128), text, Date.now()).run();
         return json({ ok: true });
       }
       if (p === "/api/host/send") {

@@ -288,6 +288,42 @@ extern "C" int nr_grab_test(char* out, int outlen) {
     return ok ? 0 : -1;
 }
 
+// nr_peek copies the primary screen (sign-in screen included), averaged down to fit
+// maxw x maxh, into rgba. The dashboard's small preview; nothing is encoded or kept here.
+extern "C" int nr_peek(unsigned char* rgba, int maxw, int maxh, int* ow, int* oh) {
+    int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
+    if (w <= 0 || h <= 0) return -1;
+    double k = (std::max)((std::max)((double)w / maxw, (double)h / maxh), 1.0);
+    int tw = (std::min)((int)(w / k), maxw), th = (std::min)((int)(h / k), maxh);
+    if (tw < 1 || th < 1) return -1;
+    BITMAPINFO bi = {};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bmp) return -2;
+    DWORD err = 0;
+    if (!grab_secure(bmp, 0, 0, w, h, &err, nullptr, 0)) { DeleteObject(bmp); return err ? (int)err : -3; }
+    const uint32_t* px = (const uint32_t*)bits;
+    for (int y = 0; y < th; y++) {
+        int y0 = (int)((long long)y * h / th), y1 = (std::max)((int)((long long)(y + 1) * h / th), y0 + 1);
+        for (int x = 0; x < tw; x++) {
+            int x0 = (int)((long long)x * w / tw), x1 = (std::max)((int)((long long)(x + 1) * w / tw), x0 + 1);
+            unsigned r = 0, g = 0, b = 0, n = 0;
+            for (int j = y0; j < y1; j++) for (int i = x0; i < x1; i++) {
+                uint32_t c = px[(size_t)j * w + i];
+                r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255; n++;
+            }
+            unsigned char* o = rgba + ((size_t)y * tw + x) * 4;
+            o[0] = (unsigned char)(r / n); o[1] = (unsigned char)(g / n); o[2] = (unsigned char)(b / n); o[3] = 255;
+        }
+    }
+    DeleteObject(bmp);
+    *ow = tw; *oh = th;
+    return 0;
+}
+
 struct Mon;
 extern "C" int nr_dxgi_test(char* out, int outlen);
 

@@ -7,9 +7,13 @@ package main
 // Results go back to the worker and show on the tile.
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"log"
 	"os"
 	"os/exec"
@@ -19,6 +23,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"neinerremote/native"
 
 	"golang.org/x/sys/windows"
 )
@@ -69,6 +75,17 @@ func runTileCmds(cmds []tileCmd, sig *Signal, cfg *Config, st *Streamer) {
 
 func execTileCmd(c tileCmd, st *Streamer) (string, error) {
 	switch c.Cmd {
+	case "peek":
+		return peekScreen()
+	case "chat":
+		text := strings.TrimSpace(c.Arg)
+		if text == "" {
+			return "", fmt.Errorf("empty message")
+		}
+		if !theChat.Show(text) { // no chat window on this PC: a plain pop-up still gets through
+			return sendUserMessage("neiner//remote", text)
+		}
+		return "shown", nil
 	case "captest":
 		return st.screenTest(), nil
 	case "stats":
@@ -154,6 +171,31 @@ func runCapture(timeout time.Duration, name string, args ...string) (string, err
 
 // sendUserMessage pops a message box on the signed-in user's screen without
 // waiting for them to click it.
+// peekScreen returns a small picture of the screen for the dashboard tile. The person at
+// the PC gets a note, so nobody is looked at without knowing.
+func peekScreen() (string, error) {
+	pix, w, h, err := native.Peek(720, 480)
+	if err != nil {
+		return "", err
+	}
+	img := &image.RGBA{Pix: pix, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
+	var b bytes.Buffer
+	for q := 62; ; q -= 14 {
+		b.Reset()
+		if err := jpeg.Encode(&b, img, &jpeg.Options{Quality: q}); err != nil {
+			return "", err
+		}
+		if b.Len() <= 42000 || q <= 20 { // the worker keeps at most 60,000 characters
+			break
+		}
+	}
+	if b.Len() > 44000 {
+		return "", fmt.Errorf("the picture was too big to send")
+	}
+	theTray.Balloon("neiner//remote", theTray.helperName()+" took a quick look at this screen.")
+	return "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(b.Bytes()), nil
+}
+
 func sendUserMessage(title, text string) (string, error) {
 	sid := windows.WTSGetActiveConsoleSessionId()
 	t, _ := windows.UTF16FromString(title)

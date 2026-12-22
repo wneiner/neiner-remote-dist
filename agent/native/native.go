@@ -169,3 +169,14 @@ func AudioRead(buf []byte, timeoutMs int) ([]byte, error) {
 }
 
 func AudioClose() { C.nr_audio_close() }
+
+// Peek returns the primary screen averaged down to fit maxW x maxH, as RGBA pixels.
+func Peek(maxW, maxH int) (pix []byte, w, h int, err error) {
+	buf := make([]byte, maxW*maxH*4)
+	var cw, ch C.int
+	if r := C.nr_peek((*C.uchar)(unsafe.Pointer(&buf[0])), C.int(maxW), C.int(maxH), &cw, &ch); r != 0 {
+		return nil, 0, 0, fmt.Errorf("couldn't read the screen (error %d)", int(r))
+	}
+	w, h = int(cw), int(ch)
+	return buf[:w*h*4], w, h, nil
+}

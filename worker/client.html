@@ -81,7 +81,7 @@ textarea{resize:vertical;min-height:64px}
 .row{display:flex;gap:var(--s2);align-items:center;flex-wrap:wrap;margin-top:var(--s2)}
 
 /* ---------- screens */
-.screen{max-width:760px;margin:0 auto;min-height:100dvh;padding:calc(var(--s8) + var(--sat)) calc(var(--s5) + var(--sar)) calc(var(--s8) + var(--sab)) calc(var(--s5) + var(--sal))}
+.screen{max-width:1080px;margin:0 auto;min-height:100dvh;padding:calc(var(--s8) + var(--sat)) calc(var(--s5) + var(--sar)) calc(var(--s8) + var(--sab)) calc(var(--s5) + var(--sal))}
 #login{max-width:420px;padding-top:max(16svh,calc(var(--s8) + var(--sat)))}
 #login .brand{margin-bottom:var(--s5)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);padding:var(--s5)}
@@ -90,19 +90,62 @@ textarea{resize:vertical;min-height:64px}
 .wide-btn{width:100%}
 header.top{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);margin-bottom:var(--s5)}
 .hdr-acts{display:flex;gap:var(--s2)}
-.h1{font-size:var(--fs-12);color:var(--dim);font-weight:600;text-transform:uppercase;letter-spacing:.08em;margin:var(--s5) 0 var(--s3)}
+.h1{font-size:var(--fs-18);font-weight:600;margin:var(--s5) 0 var(--s3)}.h1 span{color:var(--dim);font-weight:400;font-size:var(--fs-14);margin-left:var(--s2)}
 .hostlist{display:grid;gap:var(--s3)}
-.host,.resume{display:flex;align-items:center;gap:var(--s4);background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);padding:var(--s4)}
-.resume{border-color:var(--acc);background:linear-gradient(var(--acc-soft),var(--acc-soft)),var(--panel)}
-.host .meta,.resume .meta{flex:1;min-width:0}
-.nameline{display:flex;align-items:center;gap:var(--s3);min-width:0}
-.name{font-weight:600;font-size:var(--fs-15);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sub{color:var(--dim);font:var(--fs-12)/1.5 var(--mono);overflow-wrap:anywhere}
-.status{display:inline-flex;align-items:center;gap:6px;flex:none;font-size:var(--fs-11);font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--line-strong)}
-.host.on .status{color:var(--acc)}.host.on .dot{background:var(--acc);box-shadow:0 0 10px var(--acc)}
+.resume{display:flex;align-items:center;gap:var(--s4);background:linear-gradient(var(--acc-soft),var(--acc-soft)),var(--panel);border:1px solid var(--acc);border-radius:var(--r3);padding:var(--s4)}
+.resume .meta{flex:1;min-width:0}
 .acts{display:flex;gap:var(--s2);flex:none}
-@media (max-width:520px){.host,.resume{flex-wrap:wrap}.acts{width:100%}.acts .btn{flex:1}}
+@media (max-width:520px){.resume{flex-wrap:wrap}.resume .acts{width:100%}.resume .acts .btn{flex:1}}
+.hostlist{grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));align-items:start}
+.host{position:relative;display:flex;flex-direction:column;gap:var(--s3);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:var(--s4);transition:border-color var(--t-med)}
+.host.on{background:linear-gradient(180deg,rgba(77,224,160,.05),transparent 96px),var(--panel)}
+.host:not(.on){background:transparent}
+.nameline{display:flex;align-items:center;gap:var(--s2);min-width:0}
+.name{font-weight:600;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.host:not(.on) .name{color:var(--dim)}
+.sub{color:var(--dim);font-size:var(--fs-13);line-height:1.5;overflow-wrap:anywhere}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--line-strong)}
+.host.on .dot{background:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+.nameline .up{margin-left:auto;flex:none;color:var(--dim);font-size:var(--fs-12)}
+.meters{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s3)}
+.meter{min-width:0;font-size:var(--fs-12);color:var(--dim)}
+.meter b{display:block;color:var(--text);font-size:var(--fs-14);font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.meter i{display:block;height:4px;margin-top:6px;border-radius:2px;background:var(--line);overflow:hidden}
+.meter i::after{content:"";display:block;height:100%;width:var(--v);border-radius:2px;background:var(--acc)}
+.meter.warn i::after{background:var(--warn)}.meter.bad i::after{background:var(--bad)}
+.meter.warn b{color:var(--warn)}.meter.bad b{color:var(--bad)}
+.note{display:flex;gap:var(--s2);align-items:flex-start;padding:var(--s2) var(--s3);border-radius:var(--r2);background:var(--warn-soft);color:var(--warn);font-size:var(--fs-13)}
+.note.info{background:var(--panel2);color:var(--dim)}
+.note .linkbtn{margin:-4px 0 -4px auto;flex:none;color:inherit;text-decoration:underline;font-size:var(--fs-13)}
+.host .acts{width:100%}.host .acts .pri{flex:1}
+.host .btn{position:relative}
+.badge{position:absolute;top:-4px;right:-4px;width:12px;height:12px;border-radius:50%;background:var(--warn);border:2px solid var(--panel)}
+.peek{position:relative;display:block;width:100%;padding:0;border:1px solid var(--line);border-radius:var(--r2);overflow:hidden;background:var(--black);aspect-ratio:16/9;color:var(--dim)}
+.peek img{display:block;width:100%;height:100%;object-fit:contain}.peek.new img{animation:fadein .3s var(--ease)}
+.peek .cap{position:absolute;left:var(--s2);bottom:var(--s2);padding:2px var(--s2);border-radius:var(--r1);background:var(--glass);color:var(--text);font-size:var(--fs-12)}
+.peek.wait{display:grid;place-items:center;font-size:var(--fs-13)}
+.peek.wait::before{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.05) 50%,transparent 70%) 0 0/250% 100%;animation:sweep 1.4s linear infinite}
+@keyframes sweep{from{background-position:120% 0}to{background-position:-60% 0}}
+@keyframes fadein{from{opacity:0}}
+.mgrp{margin-top:var(--s4)}.mgrp h3{margin-bottom:var(--s2);font-size:var(--fs-12);font-weight:600;color:var(--dim)}
+.chat{display:flex;flex-direction:column;gap:var(--s2)}
+#chatDlg .chatlog{height:min(46dvh,380px);max-height:none}
+.chatlog{display:flex;flex-direction:column;gap:6px;user-select:text;-webkit-user-select:text}
+.chatlog .cm{white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--fs-14);border-radius:var(--r3);padding:var(--s2) var(--s3)}
+.chatlog .ct{align-self:center;color:var(--dim);font-size:var(--fs-12);margin-top:var(--s1)}
+.chatlog .none{margin:auto;color:var(--dim);text-align:center}
+.pick{display:flex;align-items:center;gap:var(--s3);width:100%;min-height:var(--tap);padding:0 var(--s2);border-radius:var(--r2);cursor:pointer}
+.pick input{width:20px;height:20px;accent-color:var(--acc)}
+.pick:has(:checked){background:var(--acc-soft)}
+.pick:has(:disabled){opacity:.45}
+#split{position:fixed;inset:0;display:grid;gap:3px;background:var(--line-strong);padding:var(--sat) 0 var(--sab)}
+#split iframe{width:100%;height:100%;border:0;background:var(--black);min-width:0;min-height:0}
+@media (orientation:landscape){#split[data-n="2"]{grid-template-columns:1fr 1fr}#split[data-n="3"]{grid-template-columns:1fr 1fr 1fr}}
+@media (min-width:600px) and (min-aspect-ratio:4/5){#split[data-n="2"]{grid-template-columns:1fr 1fr}}
+#split[data-n="4"]{grid-template-columns:1fr 1fr}
+.qr{display:block;width:180px;height:180px;margin:var(--s3) auto;border-radius:var(--r2);background:#fff;image-rendering:pixelated}
+.secret{font:600 var(--fs-14)/1.6 var(--mono);word-break:break-all;user-select:all;-webkit-user-select:all;background:var(--bg);border:1px solid var(--line);border-radius:var(--r2);padding:var(--s2) var(--s3)}
+.codes{display:grid;grid-template-columns:1fr 1fr;gap:var(--s1) var(--s4)}
 .empty{color:var(--dim);text-align:center;padding:var(--s8) var(--s4);background:var(--panel);border:1px dashed var(--line);border-radius:var(--r3)}
 details.prefs{margin-top:var(--s6);background:var(--panel);border:1px solid var(--line);border-radius:var(--r3)}
 details.prefs>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:var(--tap);padding:var(--s2) var(--s4);cursor:pointer;color:var(--text);font-weight:600;font-size:var(--fs-13);border-radius:var(--r3)}
@@ -135,7 +178,7 @@ body.in-session{overflow:hidden;overscroll-behavior:none}
 .sep{flex:none;width:1px;height:20px;margin:0 var(--s1);background:var(--line)}
 .chip{display:inline-flex;align-items:center;flex:none;min-height:24px;padding:0 var(--s2);border:1px solid var(--line);border-radius:var(--r-pill);font:var(--fs-11)/1 var(--mono);color:var(--dim);white-space:nowrap;cursor:default}
 .chip.good{color:var(--acc)}.chip.fair{color:var(--warn)}.chip.slow{color:var(--bad)}
-@media (max-width:599px){.wide{display:none!important}}
+@media (max-width:599px){span.wide{display:none!important}}
 @media (min-width:600px){.narrow{display:none!important}}
 
 .panel{position:absolute;top:calc(var(--bar-h) + var(--s2));right:calc(var(--s3) + var(--sar));z-index:var(--z-panel);
@@ -156,7 +199,7 @@ dl.kv dt{color:var(--dim)}
 dl.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .clipbox{max-height:120px;overflow:auto;padding:var(--s2) var(--s3);background:var(--bg);border:1px solid var(--line);border-radius:var(--r2);font:var(--fs-12)/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .mghead{display:flex;align-items:center;justify-content:space-between;gap:var(--s3)}.mghead h2{margin:0}
-.mgacts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s2);margin:var(--s4) 0}
+.mgacts{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:var(--s2)}
 .mgacts .danger{color:var(--bad,#e5484d)}
 .mgh{margin:var(--s3) 0 var(--s2);font-size:var(--fs-14)}
 .mglog{display:flex;flex-direction:column;gap:var(--s2)}
@@ -307,6 +350,9 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6l-1 7 3 3v2H7v-2l3-3-1-7zM12 15v6"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-split" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-tools" viewBox="0 0 24 24"><path d="M14 6a3.5 3.5 0 0 0 4.6 4.6L21 13l-4 4-2.4-2.4A3.5 3.5 0 0 0 10 10L6 6l2-2 4 4"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 13a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V20a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 7 18.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.7 7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H10a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V7a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></symbol>
 </svg>
@@ -317,6 +363,11 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   <form class="card" id="loginForm" autocomplete="on">
     <input class="vh" type="text" name="username" autocomplete="username" value="remote" tabindex="-1" aria-hidden="true">
     <label class="field">Console password<input class="text" id="pw" name="password" type="password" autocomplete="current-password" required></label>
+    <div id="codeBox" hidden>
+      <label class="field">Code from your authenticator app<input class="text" id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12"></label>
+      <p class="hint">No phone? Use one of your recovery codes.</p>
+      <label class="set"><span class="lbl">Don't ask on this device for 90 days</span><input type="checkbox" class="switch" id="trust" checked></label>
+    </div>
     <p class="err" id="loginErr" role="alert"></p>
     <button class="btn pri wide-btn" id="loginBtn" type="submit">Sign in</button>
   </form>
@@ -327,13 +378,12 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   <header class="top">
     <div class="brand">neiner<b>//</b>remote</div>
     <div class="hdr-acts">
-      <button class="btn ghost" id="addpc" type="button" data-tip="Download an installer for a new PC"><svg class="icon"><use href="#i-download"/></svg><span class="wide">Add a PC</span></button>
-      <button class="btn ghost" id="refresh" type="button" aria-label="Refresh" data-tip="Check which PCs are online now"><svg class="icon"><use href="#i-refresh"/></svg><span class="wide">Refresh</span></button>
-      <button class="btn ghost" id="logout" type="button" data-tip="Sign out of neiner//remote on this device">Sign out</button>
+      <button class="btn ghost" id="splitBtn" type="button" aria-label="Side by side" data-tip="Open two or more PCs on one screen" hidden><svg class="icon"><use href="#i-split"/></svg><span class="wide">Side by side</span></button>
+      <button class="btn ghost" id="addpc" type="button" aria-label="Add a PC" data-tip="Download an installer for a new PC"><svg class="icon"><use href="#i-plus"/></svg><span class="wide">Add a PC</span></button>
     </div>
   </header>
   <div id="resume" class="resume" hidden></div>
-  <h1 class="h1">Your PCs</h1>
+  <h1 class="h1">Your PCs<span id="hostSum"></span></h1>
   <div class="hostlist" id="hostlist" aria-live="polite"><p class="empty">Loading…</p></div>
   <details class="prefs">
     <summary>Stream defaults</summary>
@@ -342,23 +392,18 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
       <div class="prefgrid" id="defaultsBody"></div>
     </div>
   </details>
-  <details class="prefs" id="updates">
-    <summary>Software updates</summary>
+  <details class="prefs" id="security">
+    <summary>Sign-in and security</summary>
     <div class="prefbody">
-      <p class="hint" id="updNow">Checking…</p>
-      <label class="fld"><span>Signed manifest (paste the JSON I give you)</span>
-        <textarea id="updManifest" rows="3" placeholder='{"version":"0.3.5","sha256":"…","sig":"…"}'></textarea>
-      </label>
-      <label class="fld"><span>Binary URL (Google Drive direct-download link)</span>
-        <input id="updUrl" type="url" placeholder="https://drive.google.com/uc?export=download&amp;id=…">
-      </label>
-      <p id="updErr" class="dmsg err" hidden></p>
-      <div class="row"><button class="btn pri" id="updPublish" type="button">Publish update</button></div>
-      <p class="hint">PCs pick it up on their next check and install when no one is connected. The install is verified against the signature, so the store can't push bad code.</p>
+      <p class="hint" id="tfaState">Checking…</p>
+      <div class="row"><button class="btn" id="tfaBtn" type="button" hidden></button><button class="btn ghost" id="logout" type="button">Sign out</button></div>
     </div>
   </details>
   <footer class="foot" id="foot"></footer>
 </section>
+
+<!-- SIDE BY SIDE -->
+<section id="split" hidden></section>
 
 <!-- SESSION -->
 <section id="session" hidden>
@@ -418,8 +463,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   <div class="panel ui" id="p-share" role="region" aria-label="Share" tabindex="-1" hidden>
     <h2 class="ptitle">Share</h2>
     <section class="psec"><h3>Chat</h3>
-      <div class="chatlog empty-clip" id="chatLog">Two-way chat with the person at the PC is coming soon.</div>
-      <div class="row"><input id="chatIn" class="chatin" type="text" placeholder="Message them" autocomplete="off" disabled><button class="btn pri" type="button" data-act="chatsend" aria-disabled="true">Send</button></div>
+      <div class="chat" id="shareChat"></div>
     </section>
     <section class="psec"><h3>Clipboard</h3>
       <span class="sublbl">Their clipboard</span>
@@ -507,6 +551,11 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     </div>
   </form>
 </dialog>
+<dialog id="chatDlg" class="sheet" aria-labelledby="chatTitle">
+  <div class="dhead"><h2 class="dtitle" id="chatTitle"></h2><button class="btn ibtn ghost" type="button" id="chatClose" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
+  <div class="chat" id="chatBody"></div>
+</dialog>
+<dialog id="gen" class="sheet"></dialog>
 <dialog id="help" class="sheet wide" aria-labelledby="helpTitle">
   <form method="dialog">
     <div class="dhead"><h2 class="dtitle" id="helpTitle">Shortcuts &amp; gestures</h2><button class="btn ibtn ghost" value="close" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
@@ -524,7 +573,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 
 <script>
 "use strict";
-const VERSION = "0.3.14";
+const VERSION = "0.3.15";
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -842,6 +891,7 @@ function ask({ msg, yes = "OK", no = "Cancel", danger = false }) {
 
 // ================================================================ API
 let token = Store.get("auth", "");
+const PANE = self !== top ? new URLSearchParams(location.search).get("pane") : null; // one of several PCs side by side
 async function api(path, body, signal) {
   let r;
   try {
@@ -871,12 +921,12 @@ function closeAllDialogs() { for (const d of $$("dialog")) if (d.open) d.close()
 // ================================================================ screens
 let inSession = false;
 function show(which, loginMsg) {
-  for (const s of ["login", "hosts", "session"]) $(s).hidden = s !== which;
+  for (const s of ["login", "hosts", "session", "split"]) $(s).hidden = s !== which;
   inSession = which === "session";
   document.body.classList.toggle("in-session", inSession);
   notifyClear(); Tip.hide();
   clearTimeout(loadHosts.t);
-  if (which === "login") { $("loginErr").textContent = loginMsg || ""; requestAnimationFrame(() => $("pw").focus()); }
+  if (which === "login") { $("loginErr").textContent = loginMsg || ""; $("codeBox").hidden = true; $("code").value = ""; requestAnimationFrame(() => $("pw").focus()); }
   if (which === "hosts") { loadHosts(); loadRelease(); }
   if (inSession) enterSessionUI();
 }
@@ -887,15 +937,17 @@ $("loginForm").addEventListener("submit", async (e) => {
   const btn = $("loginBtn"), err = $("loginErr");
   err.textContent = ""; btn.disabled = true; btn.textContent = "Signing in…";
   try {
-    const j = await api("/api/login", { password: $("pw").value });
-    token = j.token; Store.set("auth", token); $("pw").value = ""; show("hosts");
+    const j = await api("/api/login", { password: $("pw").value, code: $("code").value.trim(), trust: $("trust").checked, device: Store.get("device", "") });
+    if (j.need) { $("codeBox").hidden = false; $("code").focus(); return; }
+    if (j.device) Store.set("device", j.device);
+    token = j.token; Store.set("auth", token); $("pw").value = $("code").value = ""; show("hosts");
   } catch (x) {
+    if (x.body?.need) { err.textContent = "That code didn't work. Wait for the next one and try again."; $("code").select(); return; }
     err.textContent = x.status === 401 ? "That password didn't work. Try again." : x.code === "net" ? NET_MSG : x.message;
     $("pw").select();
   } finally { btn.disabled = false; btn.textContent = "Sign in"; }
 });
 $("logout").addEventListener("click", () => { token = ""; Store.del("auth"); show("login"); });
-$("refresh").addEventListener("click", () => loadHosts());
 
 // ---------------------------------------------------------------- software updates
 let publishedVer = null;
@@ -908,34 +960,19 @@ async function loadRelease() {
   try {
     const { release } = await api("/api/release");
     publishedVer = release?.version || null;
-    $("updNow").textContent = publishedVer ? `Published: v${publishedVer}` : "No update published yet.";
-  } catch (e) { if (e.code !== "auth") $("updNow").textContent = "Couldn't read the published version."; }
+    $("foot").textContent = `neiner//remote v${VERSION}` + (publishedVer ? ` · PCs update themselves to v${publishedVer}` : "");
+  } catch { /* the footer keeps the page version */ }
 }
-$("updates").addEventListener("toggle", () => { if ($("updates").open) loadRelease(); });
-$("updPublish").addEventListener("click", async () => {
-  const err = $("updErr"), btn = $("updPublish"); err.hidden = true;
-  let m; try { m = JSON.parse($("updManifest").value); } catch { err.textContent = "The manifest isn't valid JSON."; err.hidden = false; return; }
-  const bin_url = $("updUrl").value.trim();
-  if (!m || !m.version || !m.sha256 || !m.sig) { err.textContent = "The manifest needs version, sha256 and sig."; err.hidden = false; return; }
-  if (!/^https:\/\//.test(bin_url)) { err.textContent = "Enter the https binary URL."; err.hidden = false; return; }
-  btn.disabled = true; btn.textContent = "Publishing…";
-  try {
-    await api("/api/release", { version: m.version, sha256: m.sha256, sig: m.sig, bin_url });
-    notify(`Published v${m.version}. PCs will update on their next check.`, { ms: 6000 });
-    $("updManifest").value = ""; loadRelease(); loadHosts();
-  } catch (e) { if (e.code !== "auth") { err.textContent = e.message; err.hidden = false; } }
-  finally { btn.disabled = false; btn.textContent = "Publish update"; }
-});
-
 // ---------------------------------------------------------------- add a PC (installer download)
-$("addpc").addEventListener("click", () => {
+$("addpc").addEventListener("click", () => openAddPc(""));
+function openAddPc(name) {
   const d = $("addpcDlg");
   if (d.open) return;
-  $("addpcErr").hidden = true; $("addpcName").value = "";
+  $("addpcErr").hidden = true; $("addpcName").value = name;
   $("addpcGo").disabled = false; $("addpcGo").textContent = "Download installer";
   d.showModal();
   requestAnimationFrame(() => $("addpcName").focus());
-});
+}
 $("addpcCancel").addEventListener("click", () => $("addpcDlg").close());
 $("addpcForm").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -988,20 +1025,35 @@ function renderHosts(hosts) {
   hosts.sort((a, b) => (b.online - a.online) || String(a.name).localeCompare(String(b.name)));
   list.replaceChildren(...(hosts.length ? hosts.map(hostRow)
     : [el("p", { class: "empty", text: "No PCs yet. Send the installer to a PC; it appears here a few seconds after setup." })]));
+  const on = hosts.filter((h) => h.online).length;
+  $("hostSum").textContent = hosts.length ? `${on} of ${hosts.length} online` : "";
+  $("splitBtn").hidden = on < 2; allHosts = hosts;
   renderResume(hosts);
   if (fid) $$("[data-fid]").find((x) => x.dataset.fid === fid)?.focus();
 }
+let allHosts = [];
+const uptime = (h) => h < 48 ? Math.round(h) + " h" : Math.round(h / 24) + " days";
+// One short line: who is there and what they're running.
 function hostSub(h) {
   const i = h.info || {};
-  if (!h.online) { const a = hostAge(h); return "Offline (asleep or turned off)" + (a != null ? " · last seen " + ago(a) : ""); }
+  if (!h.online) { const a = hostAge(h); return "Asleep or turned off" + (a != null ? ", last seen " + ago(a) : ""); }
   const n = Array.isArray(i.monitors) ? i.monitors.length : +i.monitors || 1;
-  const behind = publishedVer && i.version && verLt(i.version, publishedVer);
-  let cap = null;
-  if (i.cap === "failed") cap = "capture error: " + (i.capErr || "failed");
-  else if (i.cap === "ok" && i.gdi) cap = "sign-in capture (GDI)" + (i.desktop ? " · " + i.desktop : "");
-  if (i.capHow && /black/.test(i.capHow)) cap = "screen: " + i.capHow;
-  if (i.rolledBack) cap = (cap ? cap + " · " : "") + "update " + i.rolledBack;
-  return [i.user || "nobody signed in", `${n} display${n === 1 ? "" : "s"}`, i.version && "v" + i.version, behind && "update pending", i.viewers > 0 && `${i.viewers} watching`, cap].filter(Boolean).join(" · ");
+  const who = /Winlogon/.test(i.input || "") ? (i.user ? i.user + ", locked" : "At the sign-in screen") : i.user ? i.user + " signed in" : "Nobody signed in";
+  return [who, n > 1 && `${n} displays`, i.version && "v" + i.version].filter(Boolean).join(" · ");
+}
+// Things worth acting on. Empty when the PC is fine.
+function hostNotes(h) {
+  const i = h.info || {}, t = i.stats || {}, out = [];
+  if (!h.online) return out;
+  const note = (text, kind, btn) => out.push(el("div", { class: "note" + (kind ? " " + kind : "") }, el("span", { text }), btn || null));
+  if (i.version && verLt(i.version, "0.3.11")) note("Too old to update itself. Run the installer on it once.", "", el("button", { type: "button", class: "linkbtn", text: "Get it", on: { click: () => openAddPc(h.name) } }));
+  else if (publishedVer && i.version && verLt(i.version, publishedVer)) note(i.viewers > 0 ? "Update waiting until nobody is connected." : `Updating to v${publishedVer} on its own soon.`, "info");
+  if (i.viewers > 0) note(i.viewers === 1 ? "Someone is connected right now." : `${i.viewers} people are connected right now.`, "info");
+  if (i.cap === "failed") note("Screen capture isn't working: " + (i.capErr || "no details") + ". Run the screen test under Manage.");
+  else if (/black/.test(i.capHow || "")) note("The screen looks black: " + i.capHow);
+  if (i.rolledBack) note("Undid an update that didn't work: " + i.rolledBack);
+  if (t.diskTotalGB && t.diskFreeGB / t.diskTotalGB < .1) note(`Drive C: is almost full, ${t.diskFreeGB} GB left.`);
+  return out;
 }
 function connectBtn(h, label, fid) {
   const name = h.name || h.id;
@@ -1011,49 +1063,241 @@ function connectBtn(h, label, fid) {
     on: { click: () => h.online ? startSession(h) : notify(offlineReason(name), { level: "warn", ms: 5000 }) },
   });
 }
+const canPeek = (h) => h.online && h.info?.version && !verLt(h.info.version, "0.3.15");
+function iconBtn(ic, label, tip, fid, fn, badge) {
+  return el("button", { type: "button", class: "btn ibtn", "aria-label": label, "data-tip": tip, "data-fid": fid, on: { click: fn } }, icon(ic), badge ? el("span", { class: "badge" }) : null);
+}
 function hostRow(h) {
-  const name = h.name || h.id, acts = el("div", { class: "acts" }, connectBtn(h, "Connect", "c:" + h.id));
-  acts.append(el("button", { type: "button", class: "btn ghost", text: "Rename", "data-fid": "rn:" + h.id,
-    "data-tip": "Change the name shown for this PC", on: { click: () => renameHost(h) } }));
-  if (h.online) acts.append(el("button", { type: "button", class: "btn ghost", text: "Manage", "data-fid": "m:" + h.id,
-    "data-tip": "Stats, restart, lock, message, run commands, without connecting", on: { click: () => manageHost(h) } }));
-  if (!h.online) acts.append(el("button", { type: "button", class: "btn ghost", text: "Remove…", "data-fid": "r:" + h.id,
-    "data-tip": "Remove this PC from the list", on: { click: () => removeHost(h) } }));
+  const name = h.name || h.id, t = h.info?.stats, acts = el("div", { class: "acts" });
+  if (h.online) {
+    acts.append(connectBtn(h, "Connect", "c:" + h.id));
+    if (canPeek(h)) acts.append(iconBtn("eye", `Look at ${name}'s screen`, "See the screen now without connecting", "p:" + h.id, () => peek(h)));
+    const unread = h.chat > (Store.get("read:" + h.id, 0) || 0);
+    acts.append(iconBtn("chat", `Chat with ${name}` + (unread ? ", new message" : ""), "Chat with the person at this PC", "t:" + h.id, () => openChat(h), unread));
+    acts.append(iconBtn("more", `Manage ${name}`, "Lock, restart, run commands, rename, without connecting", "m:" + h.id, () => manageHost(h)));
+  } else {
+    acts.append(el("button", { type: "button", class: "btn ghost", text: "Rename", "data-fid": "rn:" + h.id, on: { click: () => renameHost(h) } }),
+      el("button", { type: "button", class: "btn ghost", text: "Remove…", "data-fid": "r:" + h.id, on: { click: () => removeHost(h) } }));
+  }
   return el("div", { class: "host" + (h.online ? " on" : "") },
-    el("div", { class: "meta" },
-      el("div", { class: "nameline" }, el("span", { class: "name", text: name }),
-        el("span", { class: "status" }, el("span", { class: "dot", "aria-hidden": "true" }), h.online ? "Online" : "Offline")),
-      el("div", { class: "sub", text: hostSub(h) }),
-      h.online && hostStats(h) ? el("div", { class: "sub stats", text: hostStats(h) }) : null),
-    acts);
+    el("div", {},
+      el("div", { class: "nameline" }, el("span", { class: "dot", "aria-hidden": "true" }), el("span", { class: "name", text: name }), el("span", { class: "vh", text: h.online ? "online" : "offline" }),
+        h.online && t?.uptimeH != null ? el("span", { class: "up", text: "up " + uptime(t.uptimeH) }) : null),
+      el("div", { class: "sub", text: hostSub(h) })),
+    h.online ? peekBox(h) : null,
+    h.online && t ? hostMeters(t) : null,
+    ...hostNotes(h), acts);
+}
+function hostMeters(t) {
+  const m = (label, val, pct, warn, bad) => el("div", { class: "meter" + (pct >= bad ? " bad" : pct >= warn ? " warn" : ""), style: `--v:${clamp(pct, 2, 100)}%` }, el("b", { text: val }), label, el("i"));
+  return el("div", { class: "meters" },
+    t.cpu != null ? m("CPU", Math.round(t.cpu) + "%", t.cpu, 85, 101) : null,
+    t.memTotalGB ? m("Memory", Math.round(t.memUsedGB / t.memTotalGB * 100) + "%", t.memUsedGB / t.memTotalGB * 100, 88, 96) : null,
+    t.diskTotalGB ? m("Free on C:", t.diskFreeGB + " GB", 100 - t.diskFreeGB / t.diskTotalGB * 100, 85, 92) : null);
 }
 function hostStats(h) {
   const t = h.info?.stats; if (!t) return "";
-  const parts = [];
-  if (t.cpu != null) parts.push(`CPU ${Math.round(t.cpu)}%`);
-  if (t.memTotalGB) parts.push(`RAM ${t.memUsedGB}/${t.memTotalGB} GB`);
-  if (t.diskTotalGB) parts.push(`C: ${t.diskFreeGB} GB free`);
-  if (t.uptimeH != null) parts.push(`up ${t.uptimeH < 48 ? t.uptimeH + " h" : Math.round(t.uptimeH / 24) + " d"}`);
-  return parts.join(" · ");
+  return [t.cpu != null && `CPU ${Math.round(t.cpu)}%`, t.memTotalGB && `memory ${t.memUsedGB} of ${t.memTotalGB} GB`, t.diskTotalGB && `C: ${t.diskFreeGB} GB free`, t.uptimeH != null && `up ${uptime(t.uptimeH)}`].filter(Boolean).join(" · ");
+}
+// ---------------------------------------------------------------- quick look
+// One small picture on request. Held in this tab only; the server deletes it as it hands it over.
+const Peeks = new Map();
+function peekBox(h) {
+  const p = Peeks.get(h.id); if (!p) return null;
+  if (!p.src) return el("div", { class: "peek wait", role: "status", text: "Getting the screen…" });
+  return el("button", { type: "button", class: "peek" + (Date.now() - p.at < 500 ? " new" : ""), "aria-label": "Connect to " + (h.name || h.id), on: { click: () => startSession(h) } },
+    el("img", { src: p.src, alt: "The screen of " + (h.name || h.id) }), el("span", { class: "cap", text: ago(Date.now() - p.at) + ". Tap to connect" }));
+}
+async function runAndWait(id, cmd, secs = 30) {
+  const { cmdId } = await api("/api/hosts/cmd", { id, cmd });
+  for (let i = 0; i < secs; i++) {
+    await sleep(1000);
+    const c = await api("/api/hosts/cmdget", { cmdId });
+    if (c.status === "done") return c.result;
+    if (c.status === "failed" || c.status === "expired") throw new Error(c.result || "The PC couldn't do that.");
+  }
+  throw new Error("The PC didn't answer in time.");
+}
+async function peek(h) {
+  const old = Peeks.get(h.id); if (old && !old.src) return;
+  Peeks.set(h.id, {}); renderHosts(allHosts);
+  try {
+    const src = await runAndWait(h.id, "peek");
+    if (!/^data:image\/jpeg;base64,/.test(src)) throw new Error("The PC sent something that isn't a picture.");
+    Peeks.set(h.id, { src, at: Date.now() });
+  } catch (e) {
+    if (old) Peeks.set(h.id, old); else Peeks.delete(h.id);
+    if (e.code !== "auth") notify(`${h.name}: ${e.message}`, { level: "error", ms: 5000 });
+  }
+  if (!$("hosts").hidden) renderHosts(allHosts);
+}
+// ---------------------------------------------------------------- chat
+// The same view is used from a tile and inside a session. Kept on the server, so it's there on every device.
+const Chat = { timer: null, id: null, last: 0, log: null };
+function mountChat(box, id, name) {
+  closeChat();
+  const log = el("div", { class: "chatlog", role: "log", "aria-live": "polite" }, el("div", { class: "none", text: "Loading…" }));
+  const inp = el("input", { class: "chatin", type: "text", maxlength: 1000, placeholder: "Message " + name, autocomplete: "off", "aria-label": "Message" });
+  const form = el("form", { class: "row", on: { submit: async (e) => {
+    e.preventDefault();
+    const text = inp.value.trim(); if (!text) return;
+    inp.value = "";
+    try { addChat((await api("/api/hosts/chat", { id, text, after: Chat.last })).msgs, log); }
+    catch (x) { inp.value = text; if (x.code !== "auth") notify(x.message, { level: "error" }); }
+  } } }, inp, el("button", { class: "btn pri", type: "submit", text: "Send" }));
+  box.replaceChildren(log, form);
+  Object.assign(Chat, { id, last: 0, log });
+  pollChat(true);
+}
+async function pollChat(first) {
+  clearTimeout(Chat.timer);
+  const { id, log } = Chat; if (!id) return;
+  if (!document.hidden) {
+    try {
+      const { msgs } = await api("/api/hosts/chat", { id, after: Chat.last });
+      if (Chat.log !== log) return;
+      if (first && !msgs.length) log.replaceChildren(el("div", { class: "none", text: "Say hello. A chat window opens on their PC and they can write back." }));
+      addChat(msgs, log);
+    } catch (e) { if (e.code === "auth") return; }
+  }
+  if (Chat.log === log) { clearTimeout(Chat.timer); Chat.timer = setTimeout(pollChat, 4000); }
+}
+function addChat(msgs, log) {
+  if (Chat.log !== log) return;
+  const fresh = msgs.filter((m) => m.id > Chat.last); if (!fresh.length) return;
+  if (!Chat.last) log.replaceChildren();
+  for (const m of fresh) {
+    if (!(m.created - (log.lastAt || 0) < 15 * 60000)) log.append(el("div", { class: "ct", text: new Date(m.created).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) }));
+    log.lastAt = m.created;
+    log.append(el("div", { class: "cm " + (m.who === "me" ? "me" : "them"), text: m.body }));
+    Chat.last = m.id;
+  }
+  Store.set("read:" + Chat.id, Chat.last);
+  log.scrollTop = log.scrollHeight;
+}
+function closeChat() { clearTimeout(Chat.timer); Object.assign(Chat, { id: null, last: 0, log: null }); }
+function openChat(h) {
+  $("chatTitle").textContent = h.name || h.id;
+  mountChat($("chatBody"), h.id, h.name || h.id);
+  $("chatDlg").showModal();
+  $("chatBody").querySelector("input").focus();
+}
+$("chatClose").addEventListener("click", () => $("chatDlg").close());
+$("chatDlg").addEventListener("close", () => { closeChat(); loadHosts(); });
+// ---------------------------------------------------------------- side by side
+$("splitBtn").addEventListener("click", () => {
+  const d = $("gen"), on = allHosts.filter((h) => h.online), saved = Store.get("split", []) || [];
+  let sel = saved.filter((id) => on.some((h) => h.id === id)); if (sel.length < 2) sel = on.slice(0, 2).map((h) => h.id);
+  const go = el("button", { type: "button", class: "btn pri", text: "Open", on: { click: () => { d.close(); openSplit(sel); } } });
+  const list = el("div", {}, ...on.map((h) => el("label", { class: "pick" }, el("input", { type: "checkbox", value: h.id, on: { change: (e) => { sel = e.target.checked ? [...sel, h.id] : sel.filter((x) => x !== h.id); sync(); } } }), h.name || h.id)));
+  const sync = () => { for (const i of list.querySelectorAll("input")) { i.checked = sel.includes(i.value); i.disabled = !i.checked && sel.length >= 4; } go.disabled = sel.length < 2; };
+  sync();
+  d.replaceChildren(el("h2", { class: "dtitle", text: "Side by side" }), el("p", { class: "dmsg", text: "Pick two to four PCs. Tap one to control it." }), list,
+    el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn", text: "Cancel", on: { click: () => d.close() } }), go));
+  d.showModal();
+});
+function openSplit(ids) {
+  Store.set("split", ids);
+  const box = $("split");
+  box.replaceChildren(...ids.map((id) => {
+    const h = allHosts.find((x) => x.id === id);
+    return el("iframe", { src: "/?pane=" + encodeURIComponent(h?.name || id) + "#host=" + encodeURIComponent(id), title: h?.name || id, allow: "fullscreen; clipboard-read; clipboard-write; autoplay; keyboard-map; screen-wake-lock" });
+  }));
+  box.dataset.n = ids.length;
+  if (!history.state?.nr) history.pushState({ nr: 2 }, "");
+  show("split");
+}
+function closeSplit() { $("split").replaceChildren(); show("hosts"); }
+addEventListener("message", (e) => { // a pane was disconnected
+  if (e.origin !== location.origin || e.data !== "nr-pane-close") return;
+  const f = [...$("split").children].find((x) => x.contentWindow === e.source); if (!f) return;
+  f.remove(); $("split").dataset.n = $("split").children.length;
+  if (!$("split").children.length) { closeSplit(); if (history.state?.nr) { S.popSelf = true; history.back(); } }
+});
+// ---------------------------------------------------------------- sign-in with an authenticator app
+// A QR code for one short link: version 5-L, byte mode, mask 0. That's always enough for the setup link.
+function qrCanvas(text) {
+  const N = 37, data = new TextEncoder().encode(text), bits = [];
+  const push = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push((v >> i) & 1); };
+  push(4, 4); push(data.length, 8); for (const b of data) push(b, 8);
+  push(0, Math.min(4, 864 - bits.length)); while (bits.length % 8) bits.push(0);
+  const cw = []; for (let i = 0; i < bits.length; i += 8) cw.push(parseInt(bits.slice(i, i + 8).join(""), 2));
+  for (let p = 0xec; cw.length < 108; p ^= 0xec ^ 0x11) cw.push(p);
+  const mul = (a, b) => { let r = 0; for (; b; b >>= 1) { if (b & 1) r ^= a; a = (a << 1) ^ (a & 128 ? 0x11d : 0); } return r; };
+  let gen = [1]; for (let i = 0, r = 1; i < 26; i++, r = mul(r, 2)) { const g = new Array(gen.length + 1).fill(0); gen.forEach((c, j) => { g[j] ^= c; g[j + 1] ^= mul(c, r); }); gen = g; }
+  const rem = new Array(26).fill(0); for (const c of cw) { const f = c ^ rem.shift(); rem.push(0); for (let i = 0; i < 26; i++) rem[i] ^= mul(gen[i + 1], f); }
+  const m = Array.from({ length: N }, () => new Array(N).fill(null)), set = (r, c, v) => { if (r >= 0 && c >= 0 && r < N && c < N) m[r][c] = v ? 1 : 0; };
+  for (const [r0, c0] of [[0, 0], [0, N - 7], [N - 7, 0]]) for (let r = -1; r < 8; r++) for (let c = -1; c < 8; c++) { const d = Math.max(Math.abs(r - 3), Math.abs(c - 3)); set(r0 + r, c0 + c, d !== 2 && d < 4); }
+  for (let r = -2; r < 3; r++) for (let c = -2; c < 3; c++) set(30 + r, 30 + c, Math.max(Math.abs(r), Math.abs(c)) !== 1);
+  for (let i = 8; i < N - 8; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+  const fmt = 0b111011111000100, fb = (i) => (fmt >> i) & 1;
+  for (let i = 0; i < 6; i++) set(i, 8, fb(i)); set(7, 8, fb(6)); set(8, 8, fb(7)); set(8, 7, fb(8)); for (let i = 9; i < 15; i++) set(8, 14 - i, fb(i));
+  for (let i = 0; i < 8; i++) set(8, N - 1 - i, fb(i)); for (let i = 8; i < 15; i++) set(N - 15 + i, 8, fb(i)); set(N - 8, 8, 1);
+  const all = [...cw, ...rem].flatMap((b) => [7, 6, 5, 4, 3, 2, 1, 0].map((i) => (b >> i) & 1)); let k = 0;
+  for (let c = N - 1, up = true; c > 0; c -= 2, up = !up) { if (c === 6) c--; for (let i = 0; i < N; i++) { const r = up ? N - 1 - i : i; for (const x of [c, c - 1]) if (m[r][x] === null) m[r][x] = (all[k++] || 0) ^ ((r + x) % 2 === 0 ? 1 : 0); } }
+  const cv = el("canvas", { class: "qr", width: (N + 8) * 4, height: (N + 8) * 4, role: "img", "aria-label": "QR code for your authenticator app" }), g = cv.getContext("2d");
+  g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.fillStyle = "#000";
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (m[r][c]) g.fillRect((c + 4) * 4, (r + 4) * 4, 4, 4);
+  return cv;
+}
+async function loadTfa() {
+  try {
+    const t = await api("/api/2fa", {});
+    $("tfaState").textContent = t.on ? `Signing in needs your password and a code from your phone. ${t.left} recovery code${t.left === 1 ? "" : "s"} left.` : "Right now your password alone opens every PC here. Add a code from an authenticator app so a leaked password isn't enough.";
+    const b = $("tfaBtn"); b.hidden = false; b.className = "btn" + (t.on ? "" : " pri"); b.textContent = t.on ? "Turn off codes" : "Set up codes"; b.onclick = t.on ? tfaOff : tfaSetup;
+  } catch (e) { if (e.code !== "auth") $("tfaState").textContent = e.message; }
+}
+$("security").addEventListener("toggle", () => { if ($("security").open) loadTfa(); });
+async function tfaSetup() {
+  const d = $("gen"); let r;
+  try { r = await api("/api/2fa", { act: "start" }); } catch (e) { if (e.code !== "auth") notify(e.message, { level: "error" }); return; }
+  if (!r.secret) return loadTfa();
+  const link = `otpauth://totp/neiner%2F%2Fremote?secret=${r.secret}&issuer=neiner%2F%2Fremote`;
+  const code = el("input", { class: "text", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6 }), err = el("p", { class: "err", role: "alert" });
+  d.replaceChildren(el("h2", { class: "dtitle", text: "Set up sign-in codes" }),
+    touchOnly ? el("div", {}, el("p", { class: "dmsg", text: "Open this in your authenticator app, or copy the key into it." }), el("a", { class: "btn pri wide-btn", href: link, style: "text-decoration:none", text: "Open authenticator app" }))
+      : el("div", {}, el("p", { class: "dmsg", text: "Scan this with your authenticator app, or type in the key." }), qrCanvas(link)),
+    el("div", { class: "row" }, el("div", { class: "secret", style: "flex:1", text: r.secret.match(/.{4}/g).join(" ") }), el("button", { type: "button", class: "btn", text: "Copy", on: { click: () => navigator.clipboard.writeText(r.secret).then(() => notify("Key copied"), () => notify("Couldn't copy. Select the key instead.", { level: "warn" })) } })),
+    el("form", { style: "margin-top:16px", on: { submit: async (e) => {
+      e.preventDefault(); err.textContent = "";
+      try { const x = await api("/api/2fa", { act: "confirm", code: code.value }); Store.set("device", x.device); tfaCodes(x.codes); } catch (x) { err.textContent = x.message; code.select(); }
+    } } }, el("label", { class: "field" }, "Six-digit code the app shows now", code), err,
+      el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn", text: "Cancel", on: { click: () => d.close() } }), el("button", { type: "submit", class: "btn pri", text: "Turn on" }))));
+  d.showModal();
+}
+function tfaCodes(codes) {
+  const d = $("gen");
+  d.replaceChildren(el("h2", { class: "dtitle", text: "Save your recovery codes" }),
+    el("p", { class: "dmsg", text: "Codes are on. If you lose your phone, each of these signs you in once. They're shown only now, so put them somewhere safe." }),
+    el("div", { class: "secret codes" }, ...codes.map((c) => el("span", { text: c }))),
+    el("p", { class: "hint", style: "margin-top:12px", text: "Devices that are already signed in stay signed in for up to 7 days." }),
+    el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn", text: "Copy all", on: { click: () => navigator.clipboard.writeText(codes.join("\n")).then(() => notify("Recovery codes copied"), () => notify("Couldn't copy. Select them instead.", { level: "warn" })) } }),
+      el("button", { type: "button", class: "btn pri", text: "I saved them", on: { click: () => { d.close(); loadTfa(); } } })));
+}
+async function tfaOff() {
+  const code = await askText({ title: "Turn off sign-in codes", label: "Code from your app, or a recovery code", ok: "Turn off" });
+  if (!code) return;
+  try { await api("/api/2fa", { act: "off", code }); Store.del("device"); notify("Sign-in codes are off"); } catch (e) { if (e.code !== "auth") notify(e.message, { level: "error" }); }
+  loadTfa();
 }
 // ---------------------------------------------------------------- Manage (tile actions)
 // Runs on the PC's next check-in (seconds), no remote session needed.
 const MANAGE_ACTS = [
-  { cmd: "captest", label: "Screen test" },
-  { cmd: "stats", label: "Refresh stats" },
-  { cmd: "processes", label: "Top processes" },
-  { cmd: "services", label: "Services" },
-  { cmd: "getlog", label: "Agent log", arg: "agent" },
-  { cmd: "getlog", label: "Service log", arg: "service" },
-  { cmd: "message", label: "Send message…", ask: { title: "Message on their screen", label: "Message", placeholder: "Hi Mom, I'm taking a look at the PC" } },
-  { cmd: "lock", label: "Lock" },
-  { cmd: "check-update", label: "Check for update" },
-  { cmd: "restart-agent", label: "Restart neiner//remote" },
-  { cmd: "kill", label: "End a process…", ask: { title: "End a process", label: "Process ID (from Top processes)", placeholder: "1234" } },
-  { cmd: "run", label: "Run PowerShell…", ask: { title: "Run PowerShell as SYSTEM", label: "Command", placeholder: "Get-ComputerInfo | Select OsName, CsModel" } },
-  { cmd: "logoff", label: "Sign out user", confirm: "Sign the current user out? Unsaved work is lost.", danger: true },
-  { cmd: "reboot", label: "Restart PC", confirm: "Restart this PC in 10 seconds?", danger: true },
-  { cmd: "shutdown", label: "Shut down", confirm: "Shut this PC down? It won't come back until someone turns it on.", danger: true },
+  { grp: "Help them", cmd: "message", label: "Pop-up message…", ask: { title: "Message on their screen", label: "Message", placeholder: "Restarting your PC in a minute" } },
+  { grp: "Help them", cmd: "lock", label: "Lock" },
+  { grp: "Help them", cmd: "kill", label: "End a process…", ask: { title: "End a process", label: "Process ID (from Top processes)", placeholder: "1234" } },
+  { grp: "Help them", cmd: "run", label: "Run PowerShell…", ask: { title: "Run PowerShell as SYSTEM", label: "Command", placeholder: "Get-ComputerInfo | Select OsName, CsModel" } },
+  { grp: "Check on it", cmd: "processes", label: "Top processes" },
+  { grp: "Check on it", cmd: "services", label: "Services" },
+  { grp: "Check on it", cmd: "stats", label: "Fresh stats" },
+  { grp: "Check on it", cmd: "captest", label: "Screen test" },
+  { grp: "Check on it", cmd: "getlog", label: "Agent log", arg: "agent" },
+  { grp: "Check on it", cmd: "getlog", label: "Service log", arg: "service" },
+  { grp: "Power", cmd: "reboot", label: "Restart PC", confirm: "Restart this PC in 10 seconds?", danger: true },
+  { grp: "Power", cmd: "shutdown", label: "Shut down", confirm: "Shut this PC down? It won't come back until someone turns it on.", danger: true },
+  { grp: "Power", cmd: "logoff", label: "Sign out user", confirm: "Sign the current user out? Unsaved work is lost.", danger: true },
+  { grp: "neiner//remote", cmd: "check-update", label: "Check for update" },
+  { grp: "neiner//remote", cmd: "restart-agent", label: "Restart the app" },
 ];
 let manageTimer = null;
 function manageHost(h) {
@@ -1061,13 +1305,13 @@ function manageHost(h) {
   let d = $("mgDlg");
   if (!d) { d = el("dialog", { id: "mgDlg", class: "sheet wide" }); document.body.append(d); }
   const out = el("div", { class: "mglog" });
-  const grid = el("div", { class: "mgacts" }, ...MANAGE_ACTS.map((a) => el("button", { type: "button", class: "btn" + (a.danger ? " ghost danger" : " ghost"), text: a.label,
-    on: { click: () => runManage(h, a, out) } })));
+  const grps = [...new Set(MANAGE_ACTS.map((a) => a.grp))].map((g) => el("section", { class: "mgrp" }, el("h3", { text: g }), el("div", { class: "mgacts" },
+    ...MANAGE_ACTS.filter((a) => a.grp === g).map((a) => el("button", { type: "button", class: "btn" + (a.danger ? " danger" : ""), text: a.label, on: { click: () => runManage(h, a, out) } })),
+    ...(g !== "neiner//remote" ? [] : [el("button", { type: "button", class: "btn", text: "Rename…", on: { click: () => { d.close(); renameHost(h); } } })]))));
   d.replaceChildren(
-    el("div", { class: "mghead" }, el("h2", { text: name }), el("button", { type: "button", class: "btn ghost", text: "Close", on: { click: () => d.close() } })),
+    el("div", { class: "mghead" }, el("h2", { text: name }), el("button", { type: "button", class: "btn ibtn ghost", "aria-label": "Close", on: { click: () => d.close() } }, icon("x"))),
     el("div", { class: "sub", text: [hostSub(h), hostStats(h)].filter(Boolean).join(" · ") }),
-    h.info?.input ? el("div", { class: "sub", text: "Keyboard/mouse " + h.info.input }) : null,
-    grid, el("h3", { class: "mgh", text: "Results" }), out);
+    el("h3", { class: "mgh", text: "Latest results" }), out, ...grps);
   d.addEventListener("close", () => { clearInterval(manageTimer); manageTimer = null; }, { once: true });
   d.showModal();
   const refresh = () => loadManageResults(h, out);
@@ -1112,9 +1356,9 @@ async function removeHost(h) {
 let resumeId = null;
 function renderResume(hosts) {
   const card = $("resume"), last = Store.get("last", null), id = resumeId || last?.id, h = id && hosts.find((x) => x.id === id);
-  if (!h || (!resumeId && hosts.length < 2)) { card.hidden = true; return; }
+  if (!h || !resumeId) { card.hidden = true; return; }
   const name = h.name || h.id;
-  const sub = !h.online ? "Offline (asleep or turned off)" : resumeId ? "Your session was interrupted. Pick up where you left off." : "Your last session";
+  const sub = !h.online ? "Offline (asleep or turned off)" : "Your session was interrupted. Pick up where you left off.";
   card.replaceChildren(
     el("div", { class: "meta" }, el("div", { class: "name", text: `Reconnect to ${name}` }), el("div", { class: "sub", text: sub })),
     el("div", { class: "acts" }, connectBtn(h, "Reconnect", "resume")));
@@ -1166,8 +1410,8 @@ const zoom = { s: 1, x: 0, y: 0 };
 function startSession(h) {
   S.host = { id: h.id, name: h.name || h.id };
   Store.set("last", { id: S.host.id, name: S.host.name });
-  resumeId = null; S.retries = 0; S.forceTrack = false; // a fresh session may try the fast decoder again
-  if (!history.state?.nr) history.pushState({ nr: 1 }, "", "#host=" + encodeURIComponent(h.id));
+  resumeId = null; closeAllDialogs(); S.retries = 0; S.forceTrack = false; // a fresh session may try the fast decoder again
+  if (!PANE && !history.state?.nr) history.pushState({ nr: 1 }, "", "#host=" + encodeURIComponent(h.id));
   $("fTitle").textContent = `Files on ${S.host.name}`;
   show("session");
   connect();
@@ -1333,7 +1577,8 @@ function teardown(bye) {
   renderStats(); renderMore();
 }
 function disconnect() {
-  teardown(true);
+  teardown(true); closeChat();
+  if (PANE) { parent.postMessage("nr-pane-close", location.origin); return; }
   Panels.closeAll(); closeAllDialogs();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   if (S.kbOpen) kbd.blur();
@@ -1343,6 +1588,11 @@ function disconnect() {
 }
 addEventListener("popstate", async () => {
   if (S.popSelf) { S.popSelf = false; return; }
+  if (!$("split").hidden) {
+    history.pushState({ nr: 2 }, "");
+    if (await ask({ msg: "Disconnect from these PCs?", yes: "Disconnect", no: "Stay", danger: true })) { closeSplit(); S.popSelf = true; history.back(); }
+    return;
+  }
   if (!inSession || !S.host) return;
   history.pushState({ nr: 1 }, "", "#host=" + encodeURIComponent(S.host.id));
   if (await ask({ msg: `Disconnect from ${S.host.name}?`, yes: "Disconnect", no: "Stay", danger: true })) disconnect();
@@ -1594,6 +1844,7 @@ function onCtl(m) {
     case "hstats": S.hstats = m; break;
     case "pong": if (typeof m.ts === "number") S.ctlRtt = Math.max(0, now() - m.ts); break;
     case "log": LOGS[m.which === "agent" ? "agent" : m.which === "service" ? "service" : m.which] = String(m.data ?? ""); renderLogs(); break;
+    case "chat": if (Chat.id) pollChat(); else notify(`${S.host?.name || "They"} sent a chat message. It's under Share.`, { ms: 6000 }); break;
     case "bye": onBye(String(m.reason || "")); break;
   }
 }
@@ -2202,7 +2453,7 @@ const Panels = {
     this.sync();
     if (viaKeyboard) p.focus({ preventScroll: true });
   },
-  close(n) { const p = this.el(n); if (p.hidden) return; p.hidden = true; this.sync(); },
+  close(n) { const p = this.el(n); if (p.hidden) return; p.hidden = true; if (n === "share") closeChat(); this.sync(); },
   closeAll() { for (const n of this.names) this.close(n); },
   toggle(n, viaKeyboard) { if (this.isOpen(n)) { this.close(n); refocus(); } else this.open(n, viaKeyboard); },
   sync() {
@@ -2210,7 +2461,7 @@ const Panels = {
     scheduleTuck();
   },
 };
-const PANEL_OPEN = { settings: () => renderMore(), files: () => Files.open() };
+const PANEL_OPEN = { share: () => mountChat($("shareChat"), S.host.id, S.host.name), settings: () => renderMore(), files: () => Files.open() };
 function closeChrome() {
   let did = false;
   if (Panels.any()) { Panels.closeAll(); did = true; }
@@ -2802,6 +3053,7 @@ function init() {
   if (!hasTouch) for (const b of $$('[data-act="kbd"]')) b.hidden = true;
   buildXkeys();
   const m = location.hash.match(/^#host=(.+)$/);
+  if (PANE && m && token) { startSession({ id: decodeURIComponent(m[1]), name: PANE }); return; }
   if (m) { resumeId = decodeURIComponent(m[1]); history.replaceState(null, "", location.pathname + location.search); }
   show(token ? "hosts" : "login");
 }

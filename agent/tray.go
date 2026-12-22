@@ -347,6 +347,13 @@ func (t *Tray) Connected(n int) {
 	}
 }
 
+func (t *Tray) helperName() string {
+	if t == nil || t.helper == "" {
+		return "Your helper"
+	}
+	return t.helper
+}
+
 func (t *Tray) statusText() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -380,11 +387,15 @@ func (t *Tray) showMenu(hwnd uintptr) {
 		add(0, mfGrayed, helper+" can help you")
 	}
 	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
+	add(2, 0, "Chat with "+t.helperName())
 	add(1, 0, "What is this?")
 	var p winPoint
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
 	procSetForegroundWindow.Call(hwnd) // so the menu closes when clicked away
 	cmd, _, _ := procTrackPopupMenu.Call(menu, tpmRightBtn|tpmReturnCmd, uintptr(p.X), uintptr(p.Y), 0, hwnd, 0)
+	if cmd == 2 && theChat != nil {
+		theChat.post(2)
+	}
 	if cmd == 1 {
 		who := helper
 		if who == "" {
