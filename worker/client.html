@@ -1764,7 +1764,8 @@ function wcConfigure(au) {
       output: (f) => { if (gen === WC.gen) wcPaint(f); else f.close(); },
       error: (e) => { if (gen === WC.gen) wcFail("decoder error: " + e.message); },
     });
-    WC.dec.configure({ codec, optimizeForLatency: true, hardwareAcceleration: "no-preference" });
+    WC.dec.configure({ codec, optimizeForLatency: true, hardwareAcceleration: "no-preference",
+      colorSpace: { primaries: "bt709", transfer: "bt709", matrix: "bt709", fullRange: false } }); // what the PC sends; browsers guess otherwise
     WC.codec = codec;
     return true;
   } catch (e) { wcFail("couldn't configure decoder (" + codec + "): " + e.message); return false; }
