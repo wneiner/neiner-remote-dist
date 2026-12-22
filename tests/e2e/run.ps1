@@ -35,6 +35,18 @@ Check ($r.out -match 'gdi:.*nonblack=(\d+)' -and [int]$Matches[1] -gt 0 -or $r.o
 Check ($r.out -match 'stream: [1-9]\d* frames') 'encodes the picture'
 $r = Cmd 'getlog' 'agent'; Check ($r.ok -and $r.out.Length -gt 200) 'agent log comes back'
 
+"--- lock screen: see it, type the password, get in"
+$pw = 'E2e-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+net user $env:USERNAME $pw | Out-Null
+(Cmd 'lock').out; Start-Sleep 6
+$r = Cmd 'captest' '' 60; $r.out
+Check ($r.out -match 'screen is on Winlogon') 'PC is really locked'
+Check ($r.out -match 'picture ok') 'sees the lock screen'
+Check ($r.out -match 'keyboard/mouse on Winlogon') 'keyboard and mouse reach the lock screen'
+& .\b\e2eviewer.exe http://127.0.0.1:8099 $pw session.h264
+Check ($LASTEXITCODE -eq 0) 'remote session through the lock screen'
+Start-Sleep 5
+
 "--- good update"
 Post '/t/release' @{dir = 'b/good'} | Out-Null; Start-Sleep 25; (Cmd 'check-update').out
 Check (WaitFor 150 { (Ver) -eq '0.3.91' }) 'updated itself to 0.3.91'

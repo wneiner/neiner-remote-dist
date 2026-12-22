@@ -29,6 +29,7 @@ jobs:
               go build -trimpath -ldflags '-s -w -extldflags "-static"' -o ../b/$1/neiner-remote.exe .)
             (cd tools/sign && go run . ../../b/$1/neiner-remote.exe $2) > b/$1/manifest.json
           }
+          (cd agent && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o ../b/e2eviewer.exe ./e2eviewer)
           one a 0.3.90; one good 0.3.91
           sed -i 's/^\tNewTray(cfg.Helper).*/\tos.Exit(1)/' agent/agent.go; grep -q 'os.Exit(1)' agent/agent.go
           one bad 0.3.92
@@ -46,3 +47,6 @@ jobs:
         continue-on-error: true
       - run: ./tests/e2e/run.ps1
         shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: session, path: session.h264, retention-days: 3 }

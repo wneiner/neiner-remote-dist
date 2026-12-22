@@ -122,20 +122,20 @@ func install(server, key, name, helper string) (string, error) {
 	cfg := &Config{Server: server, Key: key, Name: name, Helper: helper}
 	usedSide := false
 	if server == "" || key == "" {
-		c, err := readConfigFile(side)
+		// A self-configuring download carries its own settings, which beat a settings file
+		// that happens to be in the same folder (an older zip in Downloads, say).
+		c, err := embeddedConfig(), error(nil)
+		if c == nil {
+			c, err = readConfigFile(side)
+			usedSide = true
+		}
 		if err != nil {
-			// No settings file next to the exe. A self-configuring download
-			// carries its settings in the exe trailer instead, so try that
-			// before giving up.
-			if ec := embeddedConfig(); ec != nil {
-				c, err = ec, nil
-			} else if os.IsNotExist(err) {
+			if os.IsNotExist(err) {
 				return "", errors.New("Setup couldn't find its settings file. Right-click the zip, choose Extract All, then double-click Install again.")
 			} else {
 				return "", errors.New("Setup's settings file (neiner-remote.json) is damaged. Please call the person who sent it to you.")
 			}
 		}
-		usedSide = true
 		if cfg.Server == "" {
 			cfg.Server = c.Server
 		}
