@@ -170,6 +170,11 @@ async function take(db, box, wait, every) {
   return [];
 }
 
+// PCs that can wake h: on now, new enough to know how, and behind the same internet connection
+// (same address, or the same /64 for IPv6).
+const net64 = (ip) => ip.includes(":") ? ip.replace(/::.*/, "").split(":").slice(0, 4).join(":") : ip;
+const wakers = (all, h, now) => !h.info.mac || !h.ip ? [] : all.filter((x) => x.id !== h.id && now - x.last_seen < ONLINE_MS && x.info.mac && x.ip && net64(x.ip) === net64(h.ip));
+
 // Queues a tile command and nudges the PC's open check-in, so it runs in about 2 s instead of
 // waiting for the next one. Agents ignore a message without a session id, old ones included.
 async function queueCmd(db, host, cmd, arg) {
@@ -288,12 +293,13 @@ export default {
 
     if (isClient) {
       if (p === "/api/hosts") {
-        const { results } = await db.prepare("SELECT id, name, alias, info, last_seen, (SELECT MAX(c.id) FROM chat c WHERE c.host = hosts.id AND c.who = 'them') AS chat FROM hosts ORDER BY COALESCE(NULLIF(alias,''), name) COLLATE NOCASE").all();
+        const { results } = await db.prepare("SELECT id, name, alias, info, last_seen, ip, (SELECT MAX(c.id) FROM chat c WHERE c.host = hosts.id AND c.who = 'them') AS chat FROM hosts ORDER BY COALESCE(NULLIF(alias,''), name) COLLATE NOCASE").all();
         const now = Date.now();
+        for (const h of results) h.info = JSON.parse(h.info || "{}");
         return json({
           hosts: results.map((h) => {
             const age = Math.max(0, now - h.last_seen);
-            return { id: h.id, name: (h.alias && h.alias.trim()) || h.name, realName: h.name, info: JSON.parse(h.info || "{}"), online: age < ONLINE_MS, age, chat: h.chat || 0 };
+            return { id: h.id, name: (h.alias && h.alias.trim()) || h.name, realName: h.name, info: h.info, online: age < ONLINE_MS, age, chat: h.chat || 0, wake: age >= ONLINE_MS && wakers(results, h, now).length > 0 };
           }),
         });
       }
@@ -304,6 +310,16 @@ export default {
         if (!body.id || !allowed.includes(cmd)) return json({ error: "bad command" }, 400);
         const arg = body.arg == null ? null : String(body.arg).slice(0, 4000);
         return json({ ok: true, cmdId: await queueCmd(db, String(body.id), cmd, arg) });
+      }
+      // Wake a sleeping PC: ask up to two of its neighbors to send the wake-up packet.
+      if (p === "/api/hosts/wake") {
+        const { results } = await db.prepare("SELECT id, name, alias, info, last_seen, ip FROM hosts").all();
+        for (const x of results) x.info = JSON.parse(x.info || "{}");
+        const h = results.find((x) => x.id === String(body.id));
+        const by = h ? wakers(results, h, Date.now()).slice(0, 2) : [];
+        if (!by.length) return json({ error: "No other PC of yours is on at that place to wake it." }, 409);
+        for (const b of by) await queueCmd(db, b.id, "wake", h.info.mac);
+        return json({ ok: true, by: by[0].alias || by[0].name });
       }
       // One command's result. A screen picture is deleted as it is handed over: nothing keeps it.
       if (p === "/api/hosts/cmdget") {
@@ -360,7 +376,7 @@ export default {
       }
       if (p === "/api/hosts/cmds") {
         const hid = String(url.searchParams.get("id") || body.id || "");
-        const { results } = await db.prepare("SELECT id, cmd, arg, status, result, created, done FROM cmds WHERE host = ? AND cmd NOT IN ('peek', 'chat') ORDER BY id DESC LIMIT 20").bind(hid).all();
+        const { results } = await db.prepare("SELECT id, cmd, arg, status, result, created, done FROM cmds WHERE host = ? AND cmd NOT IN ('peek', 'chat', 'wake') ORDER BY id DESC LIMIT 20").bind(hid).all();
         return json({ cmds: results });
       }
       if (p === "/api/hosts/rename") {

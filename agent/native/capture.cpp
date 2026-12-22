@@ -63,6 +63,13 @@ static struct State {
     ID3D11VideoProcessorEnumerator* vpe = nullptr;
     ID3D11VideoProcessor* vp = nullptr;
     IDXGIOutputDuplication* dup = nullptr;
+    // Exact pixels for the parts of the screen that hold still (see nr_sharp_next).
+    ID3D11Texture2D* tileTex = nullptr;
+    int tcols = 0, trows = 0;
+    std::vector<LONGLONG> tileAt;                   // when each tile last changed
+    std::vector<uint8_t> tileSent;                  // the viewers have this tile's exact pixels
+    std::vector<uint16_t> tileStale;                // sent tiles that have changed since
+    std::vector<uint8_t> meta;
     ID3D11Texture2D* bgra = nullptr;                // our copy of the desktop (texture orientation)
     int texW = 0, texH = 0;                         // duplicated texture size (panel orientation)
     bool rotated = false;
@@ -322,6 +329,23 @@ extern "C" int nr_peek(unsigned char* rgba, int maxw, int maxh, int* ow, int* oh
     DeleteObject(bmp);
     *ow = tw; *oh = th;
     return 0;
+}
+
+// nr_grab_rect copies one part of the desktop (virtual desktop pixels) into rgba, untouched.
+extern "C" int nr_grab_rect(int x, int y, int w, int h, uint8_t* rgba) {
+    BITMAPINFO bi = {};
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (!bmp) return -2;
+    DWORD err = 0;
+    BOOL ok = grab_secure(bmp, x, y, w, h, &err, nullptr, 0);
+    const uint8_t* s = (const uint8_t*)bits;
+    if (ok) for (size_t i = 0; i < (size_t)w * h; i++, s += 4, rgba += 4) { rgba[0] = s[2]; rgba[1] = s[1]; rgba[2] = s[0]; rgba[3] = 255; }
+    DeleteObject(bmp);
+    return ok ? 0 : (err ? (int)err : -3);
 }
 
 struct Mon;
@@ -879,6 +903,8 @@ static void release_video() {
     SafeRelease(S.staging);
     SafeRelease(S.inView);
     SafeRelease(S.bgra);
+    SafeRelease(S.tileTex);
+    S.tcols = S.trows = 0; S.tileAt.clear(); S.tileSent.clear(); S.tileStale.clear();
     SafeRelease(S.vp);
     SafeRelease(S.vpe);
     SafeRelease(S.vctx);
@@ -1267,6 +1293,86 @@ static HRESULT encode_dirty() {
     return hr;
 }
 
+// ---------------------------------------------------------------- exact pixels
+// H.264 keeps color at a quarter of the resolution, which smears small colored text. Parts of
+// the screen that hold still are therefore also handed out as untouched pixels, tile by tile.
+static const int TILE = NR_TILE;
+
+static void mark_tiles(const RECT& r, LONGLONG now) {
+    int x0 = r.left < 0 ? 0 : r.left / TILE, y0 = r.top < 0 ? 0 : r.top / TILE;
+    int x1 = (r.right + TILE - 1) / TILE, y1 = (r.bottom + TILE - 1) / TILE;
+    if (x1 > S.tcols) x1 = S.tcols;
+    if (y1 > S.trows) y1 = S.trows;
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+        int i = y * S.tcols + x;
+        S.tileAt[i] = now;
+        if (S.tileSent[i]) { S.tileSent[i] = 0; S.tileStale.push_back((uint16_t)i); }
+    }
+}
+
+// Notes which tiles the frame just acquired has changed. Call before ReleaseFrame.
+static void note_changes(const DXGI_OUTDUPL_FRAME_INFO& fi, LONGLONG now) {
+    if (S.rotated || S.gdi) return;
+    RECT all{0, 0, S.texW, S.texH};
+    if (!S.tcols) {
+        S.tcols = (S.texW + TILE - 1) / TILE; S.trows = (S.texH + TILE - 1) / TILE;
+        S.tileAt.assign((size_t)S.tcols * S.trows, now);
+        S.tileSent.assign((size_t)S.tcols * S.trows, 0);
+        return;
+    }
+    if (!fi.TotalMetadataBufferSize) { mark_tiles(all, now); return; }
+    if (S.meta.size() < fi.TotalMetadataBufferSize) S.meta.resize(fi.TotalMetadataBufferSize);
+    UINT n = 0;
+    if (FAILED(S.dup->GetFrameMoveRects((UINT)S.meta.size(), (DXGI_OUTDUPL_MOVE_RECT*)S.meta.data(), &n))) { mark_tiles(all, now); return; }
+    for (UINT i = 0; i < n / sizeof(DXGI_OUTDUPL_MOVE_RECT); i++) mark_tiles(((DXGI_OUTDUPL_MOVE_RECT*)S.meta.data())[i].DestinationRect, now);
+    if (FAILED(S.dup->GetFrameDirtyRects((UINT)S.meta.size(), (RECT*)S.meta.data(), &n))) { mark_tiles(all, now); return; }
+    for (UINT i = 0; i < n / sizeof(RECT); i++) mark_tiles(((RECT*)S.meta.data())[i], now);
+}
+
+// Tiles sent earlier that have changed since; clears the list. Capture thread only.
+extern "C" int nr_sharp_stale(uint16_t* idx, int cap) {
+    int n = 0;
+    while (n < cap && !S.tileStale.empty()) { idx[n++] = S.tileStale.back(); S.tileStale.pop_back(); }
+    return n;
+}
+
+extern "C" void nr_sharp_reset(void) { std::fill(S.tileSent.begin(), S.tileSent.end(), 0); S.tileStale.clear(); }
+
+// Copies up to max tiles that have held still for still_ms and were not sent yet. rgba gets
+// max blocks of TILE*TILE*4 bytes; edge tiles fill only their top-left part. Capture thread only.
+extern "C" int nr_sharp_next(int still_ms, int max, nr_tile* out, uint8_t* rgba) {
+    if (!S.open || !S.tcols || S.rotated || S.gdi) return 0;
+    if (max > 16) max = 16;
+    if (!S.tileTex) {
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = TILE * 16; d.Height = TILE; d.MipLevels = d.ArraySize = 1;
+        d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1;
+        d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(S.dev->CreateTexture2D(&d, nullptr, &S.tileTex))) return 0;
+    }
+    LONGLONG limit = now_hns() - (LONGLONG)still_ms * HNS_PER_MS;
+    int n = 0;
+    for (int i = 0; i < (int)S.tileAt.size() && n < max; i++) {
+        if (S.tileSent[i] || S.tileAt[i] > limit) continue;
+        int x = i % S.tcols * TILE, y = i / S.tcols * TILE;
+        int w = S.texW - x < TILE ? S.texW - x : TILE, h = S.texH - y < TILE ? S.texH - y : TILE;
+        D3D11_BOX b{(UINT)x, (UINT)y, 0, (UINT)(x + w), (UINT)(y + h), 1};
+        S.ctx->CopySubresourceRegion(S.tileTex, 0, n * TILE, 0, 0, S.bgra, 0, &b);
+        S.tileSent[i] = 1;
+        out[n++] = {i, w, h};
+    }
+    if (!n) return 0;
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (FAILED(S.ctx->Map(S.tileTex, 0, D3D11_MAP_READ, 0, &m))) { for (int k = 0; k < n; k++) S.tileSent[out[k].idx] = 0; return 0; }
+    for (int k = 0; k < n; k++) for (int y = 0; y < out[k].h; y++) {
+        const uint8_t* s = (const uint8_t*)m.pData + (size_t)y * m.RowPitch + (size_t)k * TILE * 4;
+        uint8_t* o = rgba + ((size_t)k * TILE * TILE + (size_t)y * TILE) * 4;
+        for (int x = 0; x < out[k].w; x++, s += 4, o += 4) { o[0] = s[2]; o[1] = s[1]; o[2] = s[0]; o[3] = 255; }
+    }
+    S.ctx->Unmap(S.tileTex, 0);
+    return n;
+}
+
 extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
     if (!S.open) return -2;
     // Collect anything the async encoder finished in the meantime, and hand out queued packets first.
@@ -1371,6 +1477,7 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
         }
     }
     if (res) res->Release();
+    if (fresh) note_changes(fi, now);
     S.dup->ReleaseFrame();
 
     if (fresh) {

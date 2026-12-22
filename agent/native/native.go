@@ -180,3 +180,48 @@ func Peek(maxW, maxH int) (pix []byte, w, h int, err error) {
 	w, h = int(cw), int(ch)
 	return buf[:w*h*4], w, h, nil
 }
+
+// TileSize is the side of one exact-pixel tile.
+const TileSize = C.NR_TILE
+
+// Tile is a part of the screen that is holding still, as untouched RGBA pixels.
+type Tile struct {
+	Idx, W, H int
+	Pix       []byte // TileSize pixels per row
+}
+
+// SharpStale lists tiles handed out earlier that have changed since. Capture thread only.
+func SharpStale() []int {
+	var idx [1024]C.uint16_t
+	n := int(C.nr_sharp_stale(&idx[0], C.int(len(idx))))
+	out := make([]int, n)
+	for i := range out {
+		out[i] = int(idx[i])
+	}
+	return out
+}
+
+// SharpNext returns up to max tiles that have held still and weren't handed out yet.
+func SharpNext(stillMs, max int) []Tile {
+	const sz = TileSize * TileSize * 4
+	var t [16]C.nr_tile
+	buf := make([]byte, max*sz)
+	n := int(C.nr_sharp_next(C.int(stillMs), C.int(max), &t[0], (*C.uint8_t)(unsafe.Pointer(&buf[0]))))
+	out := make([]Tile, n)
+	for i := range out {
+		out[i] = Tile{int(t[i].idx), int(t[i].w), int(t[i].h), buf[i*sz : (i+1)*sz]}
+	}
+	return out
+}
+
+// SharpReset forgets what was handed out, so a new viewer gets every tile.
+func SharpReset() { C.nr_sharp_reset() }
+
+// GrabRect copies part of the desktop (virtual desktop pixels) as RGBA.
+func GrabRect(x, y, w, h int) ([]byte, error) {
+	buf := make([]byte, w*h*4)
+	if r := C.nr_grab_rect(C.int(x), C.int(y), C.int(w), C.int(h), (*C.uint8_t)(unsafe.Pointer(&buf[0]))); r != 0 {
+		return nil, fmt.Errorf("couldn't read the screen (error %d)", int(r))
+	}
+	return buf, nil
+}

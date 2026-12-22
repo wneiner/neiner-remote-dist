@@ -226,6 +226,7 @@ type Streamer struct {
 	vseq           uint32 // WebCodecs frame sequence; monotonic, never reset (clients resync on keyframes)
 	vsps, vpps     []byte // last SPS/PPS NALs seen (Annex B, incl. start code), re-sent with keyframes
 	vstart         time.Time
+	sharp          *sharpSender
 	wcTargets      []*Peer // scratch reused each frame by sendWC (video goroutine only)
 }
 
@@ -236,6 +237,7 @@ func NewStreamer(cfg *Config) *Streamer {
 	s := &Streamer{video: v, audio: a, peers: map[string]*Peer{}, reopen: make(chan struct{}, 1), name: cfg.Name,
 		settings: Settings{}.norm()}
 	s.inj = NewInjector()
+	s.sharp = newSharpSender(s)
 	s.clip = NewClipboard(func() bool { return s.viewers.Load() > 0 }, func(t string) {
 		s.broadcast(map[string]any{"t": "clip", "text": t})
 	})
@@ -551,6 +553,7 @@ func (s *Streamer) captureOnce(stop chan struct{}, retrySince *time.Time) {
 	s.mu.Unlock()
 	s.inj.SetMonitor(monRect{info.Left, info.Top, info.SrcW, info.SrcH})
 	s.broadcastInfo()
+	s.sharp.reset(info.SrcW, info.SrcH)
 	s.encodeLoop(stop, info, startKbps)
 }
 
@@ -629,6 +632,7 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 			return
 		}
 		now := time.Now()
+		s.sharp.tick(now) // before the frame goes out: changed parts drop their exact pixels first
 		if pkt != nil {
 			// Advance the RTP clock by the real elapsed time (empty payload = SkipSamples),
 			// then send the frame stamped "now".
@@ -933,6 +937,9 @@ func (s *Streamer) sendWC(au []byte, ts time.Time) {
 // ============================================================ peers
 
 type Peer struct {
+	sharpCh    *webrtc.DataChannel // exact pixels, see sharp.go
+	sharpOn    atomic.Bool
+	ocrBusy    atomic.Bool
 	sid        string
 	pc         *webrtc.PeerConnection
 	ctl, inp   *webrtc.DataChannel
@@ -1174,6 +1181,7 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 	})
 	p.ctl.OnMessage(func(m webrtc.DataChannelMessage) { p.onCtl(m.Data) })
 	NewFileChannel(fdc)
+	p.sharpCh, _ = pc.CreateDataChannel("sharp", &webrtc.DataChannelInit{Ordered: &ordered})
 
 	pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
 		log.Printf("peer %s: %s", sid, st)
@@ -1353,6 +1361,10 @@ func (p *Peer) onCtl(b []byte) {
 		TS    float64 `json:"ts"`
 		Which string  `json:"which"`
 		Lines int     `json:"lines"`
+		ID    int     `json:"id"`    // ink: stroke
+		Color uint32  `json:"color"` // ink: 0xRRGGBB
+		Pts   []int   `json:"pts"`   // ink: x, y, x, y... 0..65535 over the monitor
+		Rect  [4]int  `json:"rect"`  // ocr: x0, y0, x1, y1, same units
 		Settings
 	}
 	if json.Unmarshal(b, &m) != nil {
@@ -1381,6 +1393,29 @@ func (p *Peer) onCtl(b []byte) {
 		s.clip.Set(m.Text)
 	case "keyframe":
 		requestKeyframe()
+	case "sharp": // this viewer can show exact pixels where the screen holds still
+		if p.sharpOn.Swap(m.On) != m.On && m.On {
+			s.sharp.restart.Store(true)
+		}
+	case "rec": // the person at the PC should know
+		if m.On {
+			theTray.Balloon("neiner//remote", theTray.helperName()+" started recording this screen.")
+		}
+	case "ink":
+		theInk.Add(m.ID, m.Color, m.Pts, s.inj.monitor())
+	case "ocr":
+		if p.ocrBusy.CompareAndSwap(false, true) {
+			go func() {
+				defer p.ocrBusy.Store(false)
+				text, err := readText(s.inj.monitor(), m.Rect)
+				if err != nil {
+					log.Printf("read text: %v", err)
+					p.sendCtl(map[string]any{"t": "ocr", "err": err.Error()})
+					return
+				}
+				p.sendCtl(map[string]any{"t": "ocr", "text": text})
+			}()
+		}
 	case "block":
 		if m.On {
 			if !s.setBlock(true, p.sid) {
@@ -1488,6 +1523,7 @@ func runAgent(foreground bool) {
 	sig := &Signal{cfg: cfg, client: &http.Client{Timeout: 30 * time.Second}}
 	st := NewStreamer(cfg)
 	go updateManager(cfg, st) // signed self-update, applied only while idle
+	NewInk()
 	NewChat(cfg.Helper, func(text string) error {
 		if err := sig.post("/api/host/chat", map[string]any{"id": cfg.ID, "text": text}, nil); err != nil {
 			return err
@@ -1532,7 +1568,10 @@ func runAgent(foreground bool) {
 		for k, v := range st.capInfo() {
 			hbInfo[k] = v
 		}
-		hbInfo["input"] = st.inj.status()    // which desktop keyboard/mouse reach, and why not
+		hbInfo["input"] = st.inj.status() // which desktop keyboard/mouse reach, and why not
+		if mac := primaryMAC(); mac != "" {
+			hbInfo["mac"] = mac // so another PC on the same network can wake this one
+		}
 		hbInfo["stats"] = systemStats(false) // CPU / RAM / disk / uptime for the dashboard tile (refreshed each minute)
 		if rb := rolledBackInfo(); rb != "" {
 			hbInfo["rolledBack"] = rb // the watchdog undid a bad update; surfaced in the dashboard

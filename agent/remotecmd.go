@@ -75,6 +75,8 @@ func runTileCmds(cmds []tileCmd, sig *Signal, cfg *Config, st *Streamer) {
 
 func execTileCmd(c tileCmd, st *Streamer) (string, error) {
 	switch c.Cmd {
+	case "wake":
+		return wakePC(c.Arg)
 	case "peek":
 		return peekScreen()
 	case "chat":
