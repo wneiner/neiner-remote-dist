@@ -1,0 +1,53 @@
+name: windows-e2e
+
+# Installs the agent on a throwaway Windows machine against a stand-in server.
+# Run it before releasing: push to a test/** branch, or start it by hand.
+on:
+  push:
+    branches: ['test/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24' }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mingw-w64
+      - name: Build a base, a good and a broken version, signed with a one-time key
+        run: |
+          (cd tools/keygen && go run .) > keys; sed -n 1p keys > pub.txt; export UPDATE_PRIVKEY="$(sed -n 2p keys)"
+          mkdir -p b; cp pub.txt b/
+          one() {
+            sed -i -E "s/^(\s*version\s*=\s*)\"[0-9.]+\"/\1\"$2\"/" agent/main.go
+            mkdir -p b/$1
+            (cd agent && GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
+              go build -trimpath -ldflags '-s -w -extldflags "-static"' -o ../b/$1/neiner-remote.exe .)
+            (cd tools/sign && go run . ../../b/$1/neiner-remote.exe $2) > b/$1/manifest.json
+          }
+          (cd agent && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o ../b/e2eviewer.exe ./e2eviewer)
+          one a 0.3.90; one good 0.3.91
+          sed -i 's/^\tNewTray(cfg.Helper).*/\tos.Exit(1)/' agent/agent.go; grep -q 'os.Exit(1)' agent/agent.go
+          one bad 0.3.92
+      - uses: actions/upload-artifact@v4
+        with: { name: b, path: b }
+  windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: b, path: b }
+      - run: Install-WindowsFeature Server-Media-Foundation | Format-Table
+        continue-on-error: true
+      - run: ./tests/e2e/run.ps1
+        shell: pwsh
+        env: { DUMP_VIDEO: '1' } # the recording, so the lock screen can be looked at from the log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: session, path: session.h264, retention-days: 3 }

@@ -122,20 +122,20 @@ func install(server, key, name, helper string) (string, error) {
 	cfg := &Config{Server: server, Key: key, Name: name, Helper: helper}
 	usedSide := false
 	if server == "" || key == "" {
-		c, err := readConfigFile(side)
+		// A self-configuring download carries its own settings, which beat a settings file
+		// that happens to be in the same folder (an older zip in Downloads, say).
+		c, err := embeddedConfig(), error(nil)
+		if c == nil {
+			c, err = readConfigFile(side)
+			usedSide = true
+		}
 		if err != nil {
-			// No settings file next to the exe. A self-configuring download
-			// carries its settings in the exe trailer instead, so try that
-			// before giving up.
-			if ec := embeddedConfig(); ec != nil {
-				c, err = ec, nil
-			} else if os.IsNotExist(err) {
+			if os.IsNotExist(err) {
 				return "", errors.New("Setup couldn't find its settings file. Right-click the zip, choose Extract All, then double-click Install again.")
 			} else {
 				return "", errors.New("Setup's settings file (neiner-remote.json) is damaged. Please call the person who sent it to you.")
 			}
 		}
-		usedSide = true
 		if cfg.Server == "" {
 			cfg.Server = c.Server
 		}
@@ -364,11 +364,20 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
+	// A self-configuring download carries the host key at its end. Settings live in the
+	// locked-down data folder, so the copy anyone can read in Program Files leaves them out.
+	st, err := in.Stat()
+	if err != nil {
 		out.Close()
 		return err
 	}
-	out.Close()
+	if _, err := io.Copy(out, io.LimitReader(in, st.Size()-trailerLen(in, st.Size()))); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
 	os.Remove(dst)
 	return os.Rename(tmp, dst)
 }
@@ -454,6 +463,7 @@ func sessionLoop(stop chan struct{}) {
 	}
 	defer kill()
 	backoff := time.Second
+	var started time.Time
 	for {
 		select {
 		case <-stop:
@@ -470,13 +480,26 @@ func sessionLoop(stop chan struct{}) {
 			alive = ev == uint32(windows.WAIT_TIMEOUT)
 		}
 		if alive && sid == procSession {
-			backoff = time.Second
+			if time.Since(started) > 10*time.Second {
+				backoff = time.Second
+			}
 			continue
 		}
 		if proc != 0 {
 			log.Printf("agent restart (alive=%v session %d -> %d)", alive, procSession, sid)
 		}
+		crashed := proc != 0 && !alive && time.Since(started) < 10*time.Second
 		kill()
+		if crashed { // don't hammer a build that dies at startup; the watchdog deals with it
+			select {
+			case <-stop:
+				return
+			case <-time.After(backoff):
+			}
+			if backoff < 30*time.Second {
+				backoff *= 2
+			}
+		}
 		h, err := launchInSession(sid)
 		if err != nil {
 			log.Printf("launch agent in session %d: %v", sid, err)
@@ -486,7 +509,7 @@ func sessionLoop(stop chan struct{}) {
 			}
 			continue
 		}
-		proc, procSession = h, sid
+		proc, procSession, started = h, sid, time.Now()
 	}
 }
 

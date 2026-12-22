@@ -67,3 +67,19 @@ func embeddedConfig() *Config {
 // hasEmbeddedConfig reports whether this exe carries a config trailer, used to
 // decide whether a bare double-click should self-install.
 func hasEmbeddedConfig() bool { return embeddedConfig() != nil }
+
+// trailerLen is the size of the settings trailer at the end of f, 0 if there is none.
+func trailerLen(f *os.File, size int64) int64 {
+	foot := make([]byte, embedFooter)
+	if size < int64(embedFooter) {
+		return 0
+	}
+	if _, err := f.ReadAt(foot, size-int64(embedFooter)); err != nil || string(foot[4:]) != string(embedMagic) {
+		return 0
+	}
+	n := int64(binary.BigEndian.Uint32(foot[:4])) + int64(embedFooter)
+	if n > size || n > 1<<20 {
+		return 0
+	}
+	return n
+}

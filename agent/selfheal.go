@@ -9,7 +9,8 @@ package main
 //     a deliberate failure exit (that is how an update restarts into the new exe).
 //  2. A scheduled task ("NeinerRemote Watchdog", SYSTEM, every 2 minutes):
 //       - restores neiner-remote.exe from .old if it is missing,
-//       - rolls back to .old if an update has not checked in within 5 minutes,
+//       - rolls back to .old if an update fails to check in on 4 runs during which
+//         the server was reachable (sleep and lost internet don't count against it),
 //       - starts the service if it is not running.
 //  Both are (re)applied on every service start, so every install heals itself.
 
@@ -86,7 +87,7 @@ func ensureSelfHeal() {
 
 func watchdogScriptPath() string { return filepath.Join(dataDir, "nr-watchdog.ps1") }
 
-func watchdogScript() string {
+func watchdogScript(server string) string {
 	exe := filepath.Join(installDir, "neiner-remote.exe")
 	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 	return strings.Join([]string{
@@ -96,10 +97,19 @@ func watchdogScript() string {
 		"$old = $exe + '.old'",
 		"$pend = " + q(updatePendingPath()),
 		"$rb = " + q(updateRolledBackPath()),
+		"$ticks = " + q(filepath.Join(dataDir, "nr-update-ticks")),
+		"$server = " + q(server),
 		"$log = " + q(filepath.Join(dataDir, "watchdog.log")),
 		"function L($m) { Add-Content -Path $log -Value ((Get-Date -Format s) + ' ' + $m) }",
 		"if (-not (Test-Path $exe) -and (Test-Path $old)) { L 'exe missing, restoring .old'; Copy-Item $old $exe -Force }",
-		"if ((Test-Path $pend) -and (Test-Path $old) -and (((Get-Date) - (Get-Item $pend).LastWriteTime).TotalMinutes -gt 5)) {",
+		"$n = 0",
+		"if ((Test-Path $pend) -and (Test-Path $old)) {",
+		"  $n = [int](Get-Content $ticks)",
+		"  $up = $false",
+		"  try { [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; $up = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 -Uri ($server + '/')).StatusCode -eq 200 } catch { }",
+		"  if ($up) { $n++; Set-Content $ticks $n }",
+		"} else { Remove-Item $ticks -Force }",
+		"if ($n -ge 4 -and (Test-Path $pend)) {",
 		"  $what = (Get-Content $pend -Raw).Trim()",
 		"  L ('update ' + $what + ' never checked in; rolling back')",
 		"  Stop-Service $svc -Force",
@@ -107,7 +117,7 @@ func watchdogScript() string {
 		"  Start-Sleep 2",
 		"  Copy-Item $old $exe -Force",
 		"  Set-Content $rb ('rolled back ' + $what + ' at ' + (Get-Date -Format s))",
-		"  Remove-Item $pend -Force",
+		"  Remove-Item $pend, $ticks -Force",
 		"}",
 		"$s = Get-Service $svc",
 		"if ($s -and $s.Status -ne 'Running' -and $s.Status -ne 'StartPending') { L ('service ' + $s.Status + ', starting'); Start-Service $svc }",
@@ -116,13 +126,48 @@ func watchdogScript() string {
 	}, "\r\n")
 }
 
+// watchdogXML is a full task definition because "schtasks /create /sc minute" makes a
+// task that doesn't run on battery, which would leave an unplugged laptop unguarded.
+func watchdogXML() string {
+	return `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Keeps neiner//remote running and undoes a bad update.</Description></RegistrationInfo>
+  <Triggers><TimeTrigger><Repetition><Interval>PT2M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition><StartBoundary>2026-01-01T00:00:00</StartBoundary><Enabled>true</Enabled></TimeTrigger></Triggers>
+  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <Hidden>true</Hidden>
+    <ExecutionTimeLimit>PT5M</ExecutionTimeLimit>
+  </Settings>
+  <Actions Context="Author"><Exec><Command>powershell.exe</Command><Arguments>-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "` + watchdogScriptPath() + `"</Arguments></Exec></Actions>
+</Task>`
+}
+
 func installWatchdog() error {
-	if err := os.WriteFile(watchdogScriptPath(), []byte(watchdogScript()), 0o644); err != nil {
+	server := ""
+	if cfg, err := loadConfig(); err == nil {
+		server = cfg.Server
+	}
+	if err := os.WriteFile(watchdogScriptPath(), []byte(watchdogScript(server)), 0o644); err != nil {
 		return err
 	}
-	tr := `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File ` + watchdogScriptPath()
-	out, err := exec.Command("schtasks", "/create", "/f", "/tn", watchdogTask, "/sc", "minute", "/mo", "2",
-		"/ru", "SYSTEM", "/rl", "HIGHEST", "/tr", tr).CombinedOutput()
+	u, err := windows.UTF16FromString(watchdogXML())
+	if err != nil {
+		return err
+	}
+	b := []byte{0xFF, 0xFE}
+	for _, c := range u[:len(u)-1] {
+		b = append(b, byte(c), byte(c>>8))
+	}
+	xml := filepath.Join(dataDir, "nr-watchdog.xml")
+	if err := os.WriteFile(xml, b, 0o644); err != nil {
+		return err
+	}
+	defer os.Remove(xml)
+	out, err := exec.Command("schtasks", "/create", "/f", "/tn", watchdogTask, "/xml", xml).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("schtasks: %v: %s", err, strings.TrimSpace(string(out)))
 	}

@@ -1,18 +1,21 @@
-// NEINER//REMOTE signaling Worker (v0.2).
+// neiner//remote signaling Worker (v0.2).
 // Bindings (Settings -> Variables and Secrets / Bindings):
 //   DB              D1 database binding (required)
 //   ADMIN_PASSWORD  secret: password for the browser console (required)
 //   HOST_KEY        secret: shared key the host agents use (required)
 //   TURN_KEY_ID     optional: Cloudflare Realtime TURN key id
 //   TURN_KEY_TOKEN  optional secret: Cloudflare Realtime TURN API token
-//   AGENT           optional: R2 bucket holding neiner-remote.exe (self-update + installer download)
-//   UPDATE_PUBKEY   optional: base64 Ed25519 public key, baked into installers to enable signed self-update
+//   AGENT           optional: R2 bucket used for updates only if no release is set
+//   UPDATE_PUBKEY   optional: overrides the built-in update public key in installers
 //   HELPER          optional: name shown on the host's screen as who can help (e.g. "Wade")
 // Signaling is a D1-backed mailbox with long polling: no Durable Objects, no wrangler.
 // Media never touches the Worker: it flows browser <-> host over WebRTC (DTLS-SRTP).
 
 const CLIENT_HTML = __CLIENT_HTML__;
 
+const RELEASE = "https://github.com/wneiner/neiner-remote-dist/releases/latest/download";
+// Public half of the update signing key: PCs only install updates signed with the private half.
+const UPDATE_PUBKEY = "YlZaMzbL2k7C7Gu9o4ZFKESxXKeaHJejZQG10E8SKQU=";
 const enc = new TextEncoder();
 const json = (v, status = 200) =>
   new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
@@ -150,7 +153,7 @@ async function iceServers(env) {
 
 // ---------------------------------------------------------------- routes
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const p = url.pathname;
     if (req.method === "GET" && (p === "/" || p === "/index.html"))
@@ -287,29 +290,35 @@ export default {
       // page; it is embedded here, server-side, and the download is behind the
       // admin login (isClient).
       if (p === "/api/installer" && req.method === "GET") {
-        if (!env.AGENT) return new Response("Installer not set up: add an R2 bucket bound as AGENT and upload neiner-remote.exe to it.", { status: 404 });
-        const o = await env.AGENT.get("neiner-remote.exe");
-        if (!o) return new Response("No base installer found. Upload neiner-remote.exe to the AGENT bucket.", { status: 404 });
+        const up = await fetch(RELEASE + "/neiner-remote.exe", { redirect: "follow" });
+        if (!up.ok || !up.body) return new Response("Couldn't get the installer from GitHub (" + up.status + "). Try again in a minute.", { status: 502 });
         const name = (url.searchParams.get("name") || "My PC").trim().slice(0, 60) || "My PC";
         const cfg = {
           server: url.origin,
           key: env.HOST_KEY,
           name,
           helper: env.HELPER || "",
-          update_pubkey: env.UPDATE_PUBKEY || "",
+          update_pubkey: env.UPDATE_PUBKEY || UPDATE_PUBKEY,
         };
-        const base = new Uint8Array(await o.arrayBuffer());
         const cfgBytes = new TextEncoder().encode(JSON.stringify(cfg));
         const MAGIC = new Uint8Array([0x4e, 0x52, 0x43, 0x46, 0x47, 0x31, 0x0a, 0x00]); // "NRCFG1\n\0"
         const foot = new Uint8Array(12);
         new DataView(foot.buffer).setUint32(0, cfgBytes.length, false); // length, big-endian
         foot.set(MAGIC, 4);
-        const out = new Uint8Array(base.length + cfgBytes.length + 12);
-        out.set(base, 0);
-        out.set(cfgBytes, base.length);
-        out.set(foot, base.length + cfgBytes.length);
+        const tail = new Uint8Array(cfgBytes.length + 12);
+        tail.set(cfgBytes, 0);
+        tail.set(foot, cfgBytes.length);
+        // Stream the exe through and add the settings at the end: buffering 12 MB here
+        // would cost more CPU than the free plan allows.
+        const { readable, writable } = new TransformStream();
+        ctx.waitUntil((async () => {
+          await up.body.pipeTo(writable, { preventClose: true });
+          const w = writable.getWriter();
+          await w.write(tail);
+          await w.close();
+        })().catch(() => {}));
         const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "pc";
-        return new Response(out, {
+        return new Response(readable, {
           headers: {
             "content-type": "application/octet-stream",
             "content-disposition": `attachment; filename="neiner-remote-${slug}.exe"`,

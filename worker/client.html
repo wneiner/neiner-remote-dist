@@ -524,7 +524,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 
 <script>
 "use strict";
-const VERSION = "0.3.13";
+const VERSION = "0.3.14";
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -999,6 +999,7 @@ function hostSub(h) {
   let cap = null;
   if (i.cap === "failed") cap = "capture error: " + (i.capErr || "failed");
   else if (i.cap === "ok" && i.gdi) cap = "sign-in capture (GDI)" + (i.desktop ? " · " + i.desktop : "");
+  if (i.capHow && /black/.test(i.capHow)) cap = "screen: " + i.capHow;
   if (i.rolledBack) cap = (cap ? cap + " · " : "") + "update " + i.rolledBack;
   return [i.user || "nobody signed in", `${n} display${n === 1 ? "" : "s"}`, i.version && "v" + i.version, behind && "update pending", i.viewers > 0 && `${i.viewers} watching`, cap].filter(Boolean).join(" · ");
 }

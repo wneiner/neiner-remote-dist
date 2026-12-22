@@ -4,7 +4,7 @@ set NR_CMD=1
 if exist "neiner-remote.exe" goto run
 if exist "%ProgramFiles%\NeinerRemote\neiner-remote.exe" goto installed
 echo.
-echo Couldn't find NEINER//REMOTE here. Right-click the zip, choose Extract All, then double-click Uninstall again.
+echo Couldn't find neiner//remote here. Right-click the zip, choose Extract All, then double-click Uninstall again.
 echo.
 pause
 exit /b 1
