@@ -364,11 +364,20 @@ func copyFile(src, dst string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, in); err != nil {
+	// A self-configuring download carries the host key at its end. Settings live in the
+	// locked-down data folder, so the copy anyone can read in Program Files leaves them out.
+	st, err := in.Stat()
+	if err != nil {
 		out.Close()
 		return err
 	}
-	out.Close()
+	if _, err := io.Copy(out, io.LimitReader(in, st.Size()-trailerLen(in, st.Size()))); err != nil {
+		out.Close()
+		return err
+	}
+	if err := out.Close(); err != nil {
+		return err
+	}
 	os.Remove(dst)
 	return os.Rename(tmp, dst)
 }

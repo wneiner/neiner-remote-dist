@@ -6,6 +6,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #define COBJMACROS
+#include <cstdarg>
 #include <windows.h>
 #include <timeapi.h>
 #include <d3d11.h>
@@ -67,6 +68,10 @@ static struct State {
     bool gdi = false;                               // secure-desktop GDI BitBlt fallback (no DXGI dup)
     HBITMAP gdiBmp = nullptr;                        // top-down BGRA DIB for the GDI path
     void* gdiBits = nullptr;
+    bool secure = false;                             // opened on a desktop other than Default
+    bool nomon = false;                              // opened with no monitor attached (display asleep)
+    bool lookDone = false;                           // black check settled for this open
+    LONGLONG openedHns = 0, lastLookHns = 0;
     char openDesk[64] = {0};                         // input desktop name at open, to detect a switch
     ID3D11VideoProcessorInputView* inView = nullptr;
     static const int RING = 4;
@@ -118,12 +123,10 @@ static std::atomic<int> g_newKbps{0};
 // ---------------------------------------------------------------- desktop
 
 // ---------------------------------------------------------------- secure-desktop grabber
-// The lock / sign-in / UAC screen lives on the Winlogon desktop. Reaching it needs
-// SetThreadDesktop, which Windows refuses for any thread that owns a window, and
-// the encoder thread usually does (drivers and Media Foundation create hidden
-// windows). So the secure desktop is grabbed on a dedicated thread that only ever
-// does GDI: it can always switch desktops. The encoder thread stays on Default,
-// where DXGI Desktop Duplication needs it.
+// The lock / sign-in / UAC screen lives on the Winlogon desktop. The capture thread is
+// started fresh for every open, attaches to whatever desktop has input, and duplicates
+// it with DXGI (allowed there for SYSTEM). This GDI thread is the second method, used
+// when DXGI refuses or only delivers black.
 static struct Grab {
     CRITICAL_SECTION cs;
     bool init = false;
@@ -132,8 +135,50 @@ static struct Grab {
     int left = 0, top = 0, w = 0, h = 0;
     BOOL ok = FALSE;
     DWORD err = 0;
+    int cx = 0, cy = 0, cvis = 0;
     char desk[64] = {0};
 } G;
+
+// Which method to use on the secure desktop: flips when a method only shows black.
+static std::atomic<int> g_secGdi{0};
+static std::atomic<int> g_secFlips{0};
+static std::mutex g_statMu;
+static char g_stat[200] = {0};
+static void set_stat(const char* f, ...) {
+    char b[200]; va_list ap; va_start(ap, f); vsnprintf(b, sizeof b, f, ap); va_end(ap);
+    std::lock_guard<std::mutex> lk(g_statMu); memcpy(g_stat, b, sizeof b);
+}
+extern "C" void nr_status(char* out, int n) {
+    std::lock_guard<std::mutex> lk(g_statMu); snprintf(out, n, "%s", g_stat);
+}
+
+// Share (percent) of sampled pixels that are visibly not black. pitch in bytes.
+static double visible_pct(const uint8_t* px, int w, int h, int pitch) {
+    long long hit = 0, n = 0;
+    int sy = h / 135 + 1, sx = w / 240 + 1;
+    for (int y = 0; y < h; y += sy) {
+        const uint32_t* row = (const uint32_t*)(px + (size_t)y * pitch);
+        for (int x = 0; x < w; x += sx) {
+            uint32_t c = row[x];
+            if (((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255) > 24) hit++;
+            n++;
+        }
+    }
+    return n ? 100.0 * hit / n : 0;
+}
+
+static double texture_visible_pct(ID3D11Device* dev, ID3D11DeviceContext* ctx, ID3D11Texture2D* tex) {
+    D3D11_TEXTURE2D_DESC d; tex->GetDesc(&d);
+    d.MipLevels = 1; d.ArraySize = 1; d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.MiscFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D* st = nullptr;
+    if (FAILED(dev->CreateTexture2D(&d, nullptr, &st))) return -1;
+    ctx->CopyResource(st, tex);
+    D3D11_MAPPED_SUBRESOURCE m{};
+    double v = -1;
+    if (SUCCEEDED(ctx->Map(st, 0, D3D11_MAP_READ, 0, &m))) { v = visible_pct((const uint8_t*)m.pData, d.Width, d.Height, m.RowPitch); ctx->Unmap(st, 0); }
+    st->Release();
+    return v;
+}
 
 static void input_desk_name(char* out, int n) {
     out[0] = 0;
@@ -173,6 +218,9 @@ static DWORD WINAPI grab_thread(LPVOID) {
                 HGDIOBJ o = SelectObject(mem, G.bmp);
                 G.ok = BitBlt(mem, 0, 0, G.w, G.h, scr, G.left, G.top, SRCCOPY | CAPTUREBLT);
                 if (!G.ok) G.err = GetLastError();
+                CURSORINFO ci{}; ci.cbSize = sizeof ci;
+                G.cvis = GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) ? 1 : 0;
+                G.cx = ci.ptScreenPos.x; G.cy = ci.ptScreenPos.y;
                 SelectObject(mem, o);
                 DeleteDC(mem);
                 ReleaseDC(nullptr, scr);
@@ -236,6 +284,9 @@ extern "C" int nr_grab_test(char* out, int outlen) {
              samples ? 100.0 * nonblack / samples : 0.0, samples ? (double)sum / samples / 3 : 0.0);
     return ok ? 0 : -1;
 }
+
+struct Mon;
+extern "C" int nr_dxgi_test(char* out, int outlen);
 
 static bool attach_input_desktop() {
     HDESK d = OpenInputDesktop(0, FALSE, GENERIC_ALL);
@@ -312,6 +363,46 @@ extern "C" int nr_list_monitors(char* buf, int buflen) {
     if ((int)s.size() + 1 > buflen) return -1;
     memcpy(buf, s.c_str(), s.size() + 1);
     return (int)s.size();
+}
+
+// nr_dxgi_test duplicates the current input desktop for up to a second and says whether
+// the picture is real. Must run on a fresh thread (it switches desktops).
+extern "C" int nr_dxgi_test(char* out, int outlen) {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    HDESK d = OpenInputDesktop(0, FALSE, GENERIC_ALL);
+    char name[64] = {0}; DWORD l = 0;
+    if (!d) { snprintf(out, outlen, "dxgi: can't open the input desktop, err=%lu", GetLastError()); return -1; }
+    GetUserObjectInformationA(d, UOI_NAME, name, sizeof name - 1, &l);
+    if (!SetThreadDesktop(d)) { snprintf(out, outlen, "dxgi: can't switch to %s, err=%lu", name, GetLastError()); CloseDesktop(d); return -1; }
+    std::vector<Mon> mons; enum_monitors(mons);
+    if (mons.empty()) { snprintf(out, outlen, "dxgi: on %s, no monitors", name); return -1; }
+    ID3D11Device* dev = nullptr; ID3D11DeviceContext* ctx = nullptr; IDXGIOutput1* o1 = nullptr; IDXGIOutputDuplication* dup = nullptr;
+    HRESULT hr = D3D11CreateDevice(mons[0].adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &dev, nullptr, &ctx);
+    const char* step = "device";
+    if (SUCCEEDED(hr)) { step = "output1"; hr = mons[0].output->QueryInterface(IID_PPV_ARGS(&o1)); }
+    if (SUCCEEDED(hr)) { step = "duplicate"; hr = o1->DuplicateOutput(dev, &dup); }
+    double best = -1; int frames = 0;
+    if (SUCCEEDED(hr)) {
+        step = "ok";
+        for (DWORD t0 = GetTickCount(); GetTickCount() - t0 < 1000;) {
+            DXGI_OUTDUPL_FRAME_INFO fi{}; IDXGIResource* res = nullptr;
+            HRESULT h2 = dup->AcquireNextFrame(100, &fi, &res);
+            if (h2 == DXGI_ERROR_WAIT_TIMEOUT) continue;
+            if (FAILED(h2)) { hr = h2; step = "acquire"; break; }
+            ID3D11Texture2D* tex = nullptr;
+            if (res && fi.LastPresentTime.QuadPart && SUCCEEDED(res->QueryInterface(IID_PPV_ARGS(&tex)))) {
+                double v = texture_visible_pct(dev, ctx, tex); if (v > best) best = v;
+                frames++; tex->Release();
+            }
+            if (res) res->Release();
+            dup->ReleaseFrame();
+            if (best > 1) break;
+        }
+    }
+    snprintf(out, outlen, "dxgi: on %s, monitors=%d, %s hr=0x%08lx frames=%d visible=%.1f%%", name, (int)mons.size(), step, (unsigned long)hr, frames, best);
+    SafeRelease(dup); SafeRelease(o1); SafeRelease(ctx); SafeRelease(dev);
+    free_monitors(mons);
+    return best > 1 ? 0 : -1;
 }
 
 // ---------------------------------------------------------------- encoder
@@ -785,6 +876,26 @@ static bool gdi_setup(int w, int h) {
     return S.gdiBmp && S.gdiBits;
 }
 
+// black_check watches the first two seconds on the secure desktop. If a method only
+// delivers black, it switches to the other one (at most twice, a sleeping display is
+// black either way). Returns true when capture must be reopened.
+static bool black_check(double pct) {
+    if (!S.secure || S.lookDone) return false;
+    const char* how = S.gdi ? "gdi" : "dxgi";
+    if (pct > 0.3) {
+        S.lookDone = true; g_secFlips = 0;
+        set_stat("%s on %s, picture ok (%.0f%% visible)", how, S.openDesk, pct);
+        return false;
+    }
+    set_stat("%s on %s, black so far", how, S.openDesk);
+    if (now_hns() - S.openedHns < 20000000LL) return false;
+    S.lookDone = true;
+    if (g_secFlips.load() >= 2) { set_stat("%s on %s, black with both methods (display asleep?)", how, S.openDesk); return false; }
+    g_secFlips++; g_secGdi = S.gdi ? 0 : 1;
+    seterr("secure desktop is black with this method, trying the other", 0);
+    return true;
+}
+
 // gdi_tick captures the current (secure) desktop with BitBlt, uploads it into the
 // bgra texture and encodes one frame. Returns 1 if a frame was produced, 0 on a
 // transient miss, or -2 to request a reopen (e.g. the user signed in and the
@@ -798,6 +909,19 @@ static int gdi_tick() {
         seterr(m, HRESULT_FROM_WIN32(err ? err : ERROR_GEN_FAILURE));
         return 0;
     }
+    if (S.nomon) {                                   // a monitor woke up: use it
+        static LONGLONG lastMon = 0;
+        if (now_hns() - lastMon > 20000000LL) {
+            lastMon = now_hns();
+            std::vector<Mon> v; enum_monitors(v); bool have = !v.empty(); free_monitors(v);
+            if (have) { seterr("monitor is back", 0); return -2; }
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lk(S.curMu);     // BitBlt has no pointer, so report it like DXGI does
+        S.cur.x = G.cx - S.left - S.cur.hot_x; S.cur.y = G.cy - S.top - S.cur.hot_y; S.cur.visible = G.cvis;
+    }
+    if (black_check(visible_pct((const uint8_t*)S.gdiBits, S.texW, S.texH, S.texW * 4))) return -2;
     S.ctx->UpdateSubresource(S.bgra, 0, nullptr, S.gdiBits, S.texW * 4, 0);
     if (FAILED(encode_dirty())) return -2;
     S.lastEncHns = now_hns();
@@ -808,62 +932,78 @@ static int gdi_tick() {
 extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_info* info) {
     release_video();
     g_err[0] = 0;
+    bool attached = attach_input_desktop();
     static thread_local bool comInit = false;
     if (!comInit) { CoInitializeEx(nullptr, COINIT_MULTITHREADED); comInit = true; }
     if (!S.timerPeriod) { timeBeginPeriod(1); S.timerPeriod = true; }
     if (!S.mmTask) { DWORD ti = 0; S.mmTask = AvSetMmThreadCharacteristicsW(L"Capture", &ti); }
     if (!S.mf) { if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET))) { seterr("MFStartup", E_FAIL); return -1; } S.mf = true; }
 
-    // The encoder thread must stay on the Default desktop (Desktop Duplication
-    // requires it). Anything else (Winlogon: lock, sign-in, UAC) is grabbed by the
-    // dedicated grabber thread instead.
+    // Attach before anything else touches this (fresh) thread: Windows refuses to move a
+    // thread that already owns a window, and COM/D3D/MF create hidden ones.
     char inDesk[64]; input_desk_name(inDesk, sizeof inDesk);
     bool secure = inDesk[0] && _stricmp(inDesk, "Default") != 0;
-    if (!secure) attach_input_desktop();
+    S.secure = secure; S.lookDone = false; S.lastLookHns = 0; S.nomon = false;
+    if (!secure) { g_secGdi = 0; g_secFlips = 0; }
 
     S.fps = fps < 5 ? 5 : (fps > 240 ? 240 : fps);
     S.kbps = kbps < 300 ? 300 : kbps;
-    S.t0 = now_hns();
+    S.t0 = S.openedHns = now_hns();
     S.lastTs = S.wantTs = S.lastOutTs = -1;
 
     std::vector<Mon> mons;
     enum_monitors(mons);
-    if (mons.empty()) { seterr("no monitors (desktop in transition?)", E_FAIL); return -3; }
+    static LONGLONG noMonSince = 0;
+    if (mons.empty()) {
+        // Normal for a moment during a switch. If it lasts, the display is asleep or
+        // unplugged: carry on with GDI and the default adapter instead of giving up.
+        if (!noMonSince) noMonSince = now_hns();
+        if (now_hns() - noMonSince < 20000000LL) { seterr("no monitors (desktop in transition?)", E_FAIL); return -3; }
+        S.nomon = true;
+    } else {
+        noMonSince = 0;
+    }
     if (monitor < 0 || monitor >= (int)mons.size()) monitor = 0;
-    Mon& m = mons[monitor];
-    DXGI_ADAPTER_DESC1 ad;
-    m.adapter->GetDesc1(&ad);
-    S.luid = ad.AdapterLuid;
-    RECT r = m.desc.DesktopCoordinates;
-    S.left = r.left; S.top = r.top;
-    int deskW = r.right - r.left, deskH = r.bottom - r.top;
-
+    const UINT devFlags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
     D3D_FEATURE_LEVEL fl;
-    HRESULT hr = D3D11CreateDevice(m.adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr,
-                                   D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0,
-                                   D3D11_SDK_VERSION, &S.dev, &fl, &S.ctx);
+    HRESULT hr;
+    int deskW, deskH;
+    if (S.nomon) {
+        S.left = S.top = 0;
+        deskW = GetSystemMetrics(SM_CXSCREEN); deskH = GetSystemMetrics(SM_CYSCREEN);
+        if (deskW <= 0 || deskH <= 0) { deskW = 1280; deskH = 720; }
+        S.luid = LUID{};
+        hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, devFlags, nullptr, 0, D3D11_SDK_VERSION, &S.dev, &fl, &S.ctx);
+        if (FAILED(hr)) hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, devFlags, nullptr, 0, D3D11_SDK_VERSION, &S.dev, &fl, &S.ctx);
+    } else {
+        Mon& m = mons[monitor];
+        DXGI_ADAPTER_DESC1 ad;
+        m.adapter->GetDesc1(&ad);
+        S.luid = ad.AdapterLuid;
+        RECT r = m.desc.DesktopCoordinates;
+        S.left = r.left; S.top = r.top;
+        deskW = r.right - r.left; deskH = r.bottom - r.top;
+        hr = D3D11CreateDevice(m.adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, devFlags, nullptr, 0, D3D11_SDK_VERSION, &S.dev, &fl, &S.ctx);
+    }
     if (FAILED(hr)) { free_monitors(mons); seterr("D3D11CreateDevice", hr); return -1; }
     ID3D10Multithread* mt = nullptr;
     if (SUCCEEDED(S.dev->QueryInterface(IID_PPV_ARGS(&mt)))) { mt->SetMultithreadProtected(TRUE); mt->Release(); }
     IDXGIDevice* dxd = nullptr;
     if (SUCCEEDED(S.dev->QueryInterface(IID_PPV_ARGS(&dxd)))) { dxd->SetGPUThreadPriority(7); dxd->Release(); }
 
-    IDXGIOutput1* o1 = nullptr;
-    hr = m.output->QueryInterface(IID_PPV_ARGS(&o1));
-    if (SUCCEEDED(hr)) {
-        if (secure) hr = E_ACCESSDENIED; // don't even try DXGI on the secure desktop
-        else hr = o1->DuplicateOutput(S.dev, &S.dup);
-        o1->Release();
+    hr = E_ACCESSDENIED;
+    if (!S.nomon && !(secure && (!attached || g_secGdi.load()))) {
+        IDXGIOutput1* o1 = nullptr;
+        hr = mons[monitor].output->QueryInterface(IID_PPV_ARGS(&o1));
+        if (SUCCEEDED(hr)) { hr = o1->DuplicateOutput(S.dev, &S.dup); o1->Release(); }
     }
+    HRESULT dupHr = hr;
     free_monitors(mons);
     D3D11_VIDEO_PROCESSOR_ROTATION rot = D3D11_VIDEO_PROCESSOR_ROTATION_IDENTITY;
     if (FAILED(hr)) {
-        // DXGI Desktop Duplication fails on the secure desktop (sign-in / UAC / lock
-        // screen) and in some VMs/basic display adapters. We already have a working
-        // D3D11 device for this monitor, so fall back to a GDI BitBlt capture for ANY
-        // DuplicateOutput failure: the login screen stays visible and typeable, and
-        // gdi_tick requests a reopen (-2) the moment the desktop switches back to one
-        // where the faster DXGI path works.
+        // No duplication here (some VMs and basic adapters, a sleeping display, or the
+        // black check chose GDI). GDI works with any device; gdi_tick asks for a reopen
+        // (-2) the moment the desktop switches.
         if (deskW <= 0 || deskH <= 0 || !gdi_setup(deskW, deskH)) {
             seterr("GDI fallback setup", hr); release_video(); return -3;
         }
@@ -957,6 +1097,7 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
         }
     }
 
+    set_stat("%s on %s%s, dup hr=0x%08lx", S.gdi ? "gdi" : "dxgi", S.openDesk, S.nomon ? " (no monitor)" : "", (unsigned long)dupHr);
     S.open = true;
     S.lastEncHns = 0;
     S.lastNewFrameHns = now_hns();
@@ -1052,6 +1193,11 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
     IDXGIResource* res = nullptr;
     HRESULT hr = S.dup->AcquireNextFrame(timeout_ms, &fi, &res);
     now = now_hns();
+    if (S.secure && !S.lookDone && now - S.openedHns > 20000000LL && S.lastNv12 < 0 && black_check(0)) {
+        if (res) res->Release();
+        if (SUCCEEDED(hr)) S.dup->ReleaseFrame();
+        return -2;                                   // two seconds without a single frame
+    }
     if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
         if (S.dirty) {
             if (now >= nextSlot || g_forceKey.load()) {
@@ -1105,6 +1251,12 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
     if (fresh) {
         S.dirty = true;
         S.lastNewFrameHns = now;
+    }
+    if (S.secure && !S.lookDone && (fresh || S.lastNv12 >= 0) && now - S.lastLookHns > 3000000LL) {
+        S.lastLookHns = now;
+        double v = texture_visible_pct(S.dev, S.ctx, S.bgra);
+        if (v < 0) S.lookDone = true;                // can't tell: leave it alone
+        else if (black_check(v)) return -2;
     }
     if (S.dirty) {
         if (now >= nextSlot || g_forceKey.load()) {

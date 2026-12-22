@@ -147,9 +147,8 @@ func checkAndStage(cfg *Config) (string, error) {
 	return m.Version, nil
 }
 
-// applyStaged swaps in the staged binary via a detached helper that stops the
-// service (unlocking the exe), replaces it, and starts it again. The current
-// exe is kept as .old for rollback.
+// applyStaged swaps the staged binary in and restarts the service. The current exe is
+// kept as .old for rollback.
 func applyStaged() error {
 	exe, _ := os.Executable()
 	dir := filepath.Dir(exe)
@@ -169,8 +168,9 @@ func applyStaged() error {
 		_ = os.Rename(old, target)
 		return fmt.Errorf("move new exe in: %w", err)
 	}
-	// Pending marker: the watchdog rolls back to .old if the new build has not
-	// checked in with the worker within 5 minutes.
+	// Pending marker: the watchdog rolls back to .old if the new build doesn't check
+	// in while the server is reachable (see selfheal.go).
+	_ = os.Remove(filepath.Join(dataDir, "nr-update-ticks"))
 	_ = os.WriteFile(updatePendingPath(), []byte(version+" -> "+updStagedVersion), 0o644)
 	// Ask the service to exit as a failure; Windows' recovery policy restarts it
 	// within seconds on the new exe. The watchdog task is the backstop.
@@ -181,7 +181,7 @@ func applyStaged() error {
 	return nil
 }
 
-func updatePendingPath() string  { return filepath.Join(dataDir, "nr-update-pending") }
+func updatePendingPath() string    { return filepath.Join(dataDir, "nr-update-pending") }
 func updateRolledBackPath() string { return filepath.Join(dataDir, "nr-rolledback") }
 
 // confirmUpdate is called after the agent's first successful check-in: the new
@@ -207,7 +207,8 @@ func rolledBackInfo() string {
 func cleanupUpdate() {
 	exe, _ := os.Executable()
 	dir := filepath.Dir(exe)
-	os.Remove(filepath.Join(dir, "neiner-remote.exe.old"))
+	// neiner-remote.exe.old is kept on purpose: it is what a rollback restores, and this
+	// runs before the new build has proven itself. The next update replaces it.
 	stage := filepath.Join(dir, "neiner-remote.exe.new")
 	if st, err := os.Stat(stage); err == nil && time.Since(st.ModTime()) > time.Hour {
 		os.Remove(stage) // a stale staged file that never applied

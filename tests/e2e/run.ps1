@@ -1,0 +1,67 @@
+# Installs the real product on a throwaway Windows machine and proves the parts that
+# have failed on real PCs: seeing the sign-in screen, updating, and undoing a bad update.
+$ErrorActionPreference = 'Continue'
+$fail = 0
+function Check($ok, $what) { if ($ok) { "PASS  $what" } else { "FAIL  $what"; $script:fail++ } }
+function State { Invoke-RestMethod http://127.0.0.1:8099/t/state }
+function Post($p, $o) { Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8099$p" -Body ($o | ConvertTo-Json) -ContentType application/json }
+function Cmd($c, $arg = '', $secs = 60) {
+  $id = "$((Post '/t/cmd' @{cmd = $c; arg = $arg}).id)"
+  for ($i = 0; $i -lt $secs; $i++) { $r = (State).results.$id; if ($r) { return $r }; Start-Sleep 1 }
+}
+function WaitFor($secs, [scriptblock]$t) { for ($i = 0; $i -lt $secs; $i += 2) { if (& $t) { return $true }; Start-Sleep 2 }; return $false }
+function Ver { $s = State; if ($s.polls -and ($s.now - $s.polls[0].t) -lt 15) { $s.polls[0].info.version } }
+$pf = "$env:ProgramFiles\NeinerRemote"; $pd = "$env:ProgramData\NeinerRemote"
+"--- machine"; (Get-CimInstance Win32_OperatingSystem).Caption; query session; (Get-CimInstance Win32_VideoController).Name
+Start-Process python -ArgumentList 'tests/e2e/server.py' -WindowStyle Hidden; Start-Sleep 3
+
+"--- install from a self-configuring download"
+$cfg = [Text.Encoding]::UTF8.GetBytes((@{server = 'http://127.0.0.1:8099'; key = 'testkey-e2e'; name = 'E2E PC'; update_pubkey = (Get-Content b/pub.txt -Raw).Trim()} | ConvertTo-Json -Compress))
+$len = [BitConverter]::GetBytes([uint32]$cfg.Length); [Array]::Reverse($len)
+[IO.File]::WriteAllBytes("$PWD\setup.exe", [IO.File]::ReadAllBytes("$PWD\b\a\neiner-remote.exe") + $cfg + $len + [Text.Encoding]::ASCII.GetBytes("NRCFG1`n`0"))
+'' | & .\setup.exe
+Check ((Get-Service NeinerRemote).Status -eq 'Running') 'service installed and running'
+Check ((Get-FileHash "$pf\neiner-remote.exe").Hash -eq (Get-FileHash b/a/neiner-remote.exe).Hash) 'installed exe does not carry the host key'
+Check (WaitFor 60 { (Ver) -eq '0.3.90' }) 'checks in'
+"heartbeat: " + ((State).polls[0].info | ConvertTo-Json -Compress -Depth 5)
+Start-Sleep 5
+$t = Get-ScheduledTask 'NeinerRemote Watchdog'
+Check ($t -and -not $t.Settings.DisallowStartIfOnBatteries -and -not $t.Settings.StopIfGoingOnBatteries) 'watchdog exists and runs on battery'
+
+"--- screen test on this machine's console"
+$r = Cmd 'captest' '' 60; $r.out
+Check ($r.ok) 'screen test ran'
+Check ($r.out -match 'gdi:.*nonblack=(\d+)' -and [int]$Matches[1] -gt 0 -or $r.out -match 'visible=([1-9]\d*)') 'sees a real picture'
+Check ($r.out -match 'stream: [1-9]\d* frames') 'encodes the picture'
+$r = Cmd 'getlog' 'agent'; Check ($r.ok -and $r.out.Length -gt 200) 'agent log comes back'
+
+"--- good update"
+Post '/t/release' @{dir = 'b/good'} | Out-Null; Start-Sleep 25; (Cmd 'check-update').out
+Check (WaitFor 150 { (Ver) -eq '0.3.91' }) 'updated itself to 0.3.91'
+Start-Sleep 6
+Check (-not (Test-Path "$pd\nr-update-pending")) 'update confirmed'
+Check (Test-Path "$pf\neiner-remote.exe.old") 'previous version kept for rollback'
+
+"--- service stopped by something else"
+Stop-Service NeinerRemote -Force
+Check (WaitFor 200 { (Get-Service NeinerRemote).Status -eq 'Running' }) 'watchdog restarted it'
+WaitFor 60 { (Ver) -eq '0.3.91' } | Out-Null
+
+"--- broken update (this build crashes at startup)"
+Post '/t/release' @{dir = 'b/bad'} | Out-Null; Start-Sleep 35; (Cmd 'check-update').out
+Check (WaitFor 120 { (Get-FileHash "$pf\neiner-remote.exe").Hash -eq (Get-FileHash b/bad/neiner-remote.exe).Hash }) 'broken build was installed'
+$t0 = Get-Date
+Check (WaitFor 780 { (Ver) -eq '0.3.91' }) 'came back online on 0.3.91 by itself'
+"took $([int]((Get-Date) - $t0).TotalMinutes) min"
+"heartbeat: " + ((State).polls[0].info | ConvertTo-Json -Compress -Depth 5)
+Check ((State).polls[0].info.rolledBack -match '0\.3\.92') 'reports the rollback'
+Start-Sleep 35; (Cmd 'check-update').out; Start-Sleep 40
+Check ((Ver) -eq '0.3.91') 'does not install the same broken version again'
+
+"--- uninstall"
+'' | & "$pf\neiner-remote.exe" uninstall; Start-Sleep 5
+Check (-not (Get-Service NeinerRemote -ErrorAction SilentlyContinue)) 'service removed'
+Check (-not (Get-ScheduledTask 'NeinerRemote Watchdog' -ErrorAction SilentlyContinue)) 'watchdog removed'
+"--- logs"
+foreach ($f in 'service', 'agent', 'watchdog') { "== $f"; Get-Content "$pd\$f.log" -Tail 45 -ErrorAction SilentlyContinue }
+"`n$fail failed"; exit $fail

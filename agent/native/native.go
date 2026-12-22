@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"unsafe"
 )
 
@@ -93,13 +94,33 @@ func Frame(timeoutMs int) ([]byte, bool, error) {
 	}
 }
 
-func Close()              { C.nr_close() }
+func Close() { C.nr_close() }
 
 // GrabTest grabs one frame of whatever is on screen right now (lock screen
 // included, via the secure-desktop grabber thread) and describes it.
 func GrabTest() string {
 	buf := make([]byte, 512)
 	C.nr_grab_test((*C.char)(unsafe.Pointer(&buf[0])), C.int(len(buf)))
+	return C.GoString((*C.char)(unsafe.Pointer(&buf[0])))
+}
+
+// DXGITest does the same through Desktop Duplication, on a thread of its own that
+// is thrown away afterwards (it switches desktops).
+func DXGITest() string {
+	ch := make(chan string, 1)
+	go func() {
+		runtime.LockOSThread() // never unlocked: Go retires the thread
+		buf := make([]byte, 512)
+		C.nr_dxgi_test((*C.char)(unsafe.Pointer(&buf[0])), C.int(len(buf)))
+		ch <- C.GoString((*C.char)(unsafe.Pointer(&buf[0])))
+	}()
+	return <-ch
+}
+
+// Status says which capture method is in use and whether its picture is real.
+func Status() string {
+	buf := make([]byte, 256)
+	C.nr_status((*C.char)(unsafe.Pointer(&buf[0])), C.int(len(buf)))
 	return C.GoString((*C.char)(unsafe.Pointer(&buf[0])))
 }
 func ForceKeyframe()      { C.nr_force_key() }

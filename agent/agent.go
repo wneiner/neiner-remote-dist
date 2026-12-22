@@ -15,8 +15,8 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -457,6 +457,9 @@ func (s *Streamer) capInfo() map[string]any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m := map[string]any{"cap": s.capState, "gdi": s.capGDI}
+	if v := native.Status(); v != "" && s.viewers.Load() > 0 {
+		m["capHow"] = v
+	}
 	if s.capErr != "" {
 		m["capErr"] = s.capErr
 	}
@@ -479,9 +482,9 @@ func (s *Streamer) videoLoop(stop, prev, done chan struct{}) {
 	if prev != nil {
 		<-prev // the previous loop must have released the capture state
 	}
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	defer native.Close()
+	captureMu.Lock()
+	defer captureMu.Unlock()
+	s.inj.Wake() // a sleeping display has nothing to capture
 	var retrySince time.Time
 	for {
 		select {
@@ -489,47 +492,116 @@ func (s *Streamer) videoLoop(stop, prev, done chan struct{}) {
 			return
 		default:
 		}
-		// A settings change queued before this open is already included in it.
-		select {
-		case <-s.reopen:
-		default:
-		}
-		s.mu.Lock()
-		st := s.settings
-		s.mu.Unlock()
-		startKbps := st.Kbps / 2
-		if startKbps > 8000 {
-			startKbps = 8000
-		}
-		info, err := native.Open(st.Monitor, st.FPS, startKbps, st.MaxW, st.MaxH)
-		if err != nil {
-			if errors.Is(err, native.ErrRetry) {
-				if retrySince.IsZero() {
-					log.Printf("capture: %v (retrying)", err)
-					retrySince = time.Now()
-				} else if time.Since(retrySince) > 3*time.Second {
-					s.captureToast()
-				}
-				s.setCap("opening", err.Error(), "", false)
-				time.Sleep(50 * time.Millisecond)
-			} else {
-				log.Printf("capture open: %v", err)
-				s.setCap("failed", err.Error(), "", false)
-				s.captureToast()
-				time.Sleep(time.Second)
-			}
-			continue
-		}
-		retrySince = time.Time{}
-		log.Printf("capture %dx%d -> %dx%d @%d on %s, encoder %q hw=%v gdi=%v", info.SrcW, info.SrcH, info.OutW, info.OutH, st.FPS, info.Desktop, info.Encoder, info.Hardware, info.GDI)
-		s.setCap("ok", "", info.Desktop, info.GDI)
-		s.mu.Lock()
-		s.info = info
-		s.mu.Unlock()
-		s.inj.SetMonitor(monRect{info.Left, info.Top, info.SrcW, info.SrcH})
-		s.broadcastInfo()
-		s.encodeLoop(stop, info, startKbps)
+		// Every open gets a brand new OS thread. Moving to the lock / sign-in / UAC
+		// desktop is only allowed for a thread that owns no windows, and the encoder
+		// leaves hidden ones behind on whatever thread it ran.
+		fin := make(chan struct{})
+		go func() {
+			defer close(fin)
+			runtime.LockOSThread() // never unlocked: Go retires the thread
+			defer native.Close()
+			s.captureOnce(stop, &retrySince)
+		}()
+		<-fin
 	}
+}
+
+// captureMu guards the single native capture state between streaming and the screen test.
+var captureMu sync.Mutex
+
+// captureOnce opens capture and encodes until something requires a reopen.
+func (s *Streamer) captureOnce(stop chan struct{}, retrySince *time.Time) {
+	// A settings change queued before this open is already included in it.
+	select {
+	case <-s.reopen:
+	default:
+	}
+	s.mu.Lock()
+	st := s.settings
+	s.mu.Unlock()
+	startKbps := st.Kbps / 2
+	if startKbps > 8000 {
+		startKbps = 8000
+	}
+	info, err := native.Open(st.Monitor, st.FPS, startKbps, st.MaxW, st.MaxH)
+	if err != nil {
+		if errors.Is(err, native.ErrRetry) {
+			if retrySince.IsZero() {
+				log.Printf("capture: %v (retrying)", err)
+				*retrySince = time.Now()
+				s.inj.Wake()
+			} else if time.Since(*retrySince) > 3*time.Second {
+				s.captureToast()
+			}
+			s.setCap("opening", err.Error(), "", false)
+			time.Sleep(50 * time.Millisecond)
+		} else {
+			log.Printf("capture open: %v", err)
+			s.setCap("failed", err.Error(), "", false)
+			s.captureToast()
+			time.Sleep(time.Second)
+		}
+		return
+	}
+	*retrySince = time.Time{}
+	log.Printf("capture %dx%d -> %dx%d @%d on %s, encoder %q hw=%v gdi=%v", info.SrcW, info.SrcH, info.OutW, info.OutH, st.FPS, info.Desktop, info.Encoder, info.Hardware, info.GDI)
+	s.setCap("ok", "", info.Desktop, info.GDI)
+	s.mu.Lock()
+	s.info = info
+	s.mu.Unlock()
+	s.inj.SetMonitor(monRect{info.Left, info.Top, info.SrcW, info.SrcH})
+	s.broadcastInfo()
+	s.encodeLoop(stop, info, startKbps)
+}
+
+// screenTest checks what this PC can show right now, lock screen included: both capture
+// methods, then (if nobody is connected) two seconds of the real stream.
+func (s *Streamer) screenTest() string {
+	s.inj.Wake()
+	time.Sleep(500 * time.Millisecond)
+	out := "gdi:  " + native.GrabTest() + "\n" + native.DXGITest() + "\nkeyboard/mouse " + s.inj.status() + " (screen is on " + s.inj.inputDesk() + ")\n"
+	if !captureMu.TryLock() {
+		return out + "stream: in use, " + native.Status()
+	}
+	defer captureMu.Unlock()
+	ch := make(chan string, 1)
+	go func() {
+		runtime.LockOSThread() // never unlocked, see videoLoop
+		defer native.Close()
+		var frames, bytes, opens int
+		var last string
+		for end := time.Now().Add(8 * time.Second); time.Now().Before(end); {
+			info, err := native.Open(0, 30, 4000, 1920, 1080)
+			if err != nil {
+				last = err.Error()
+				time.Sleep(200 * time.Millisecond)
+				if errors.Is(err, native.ErrRetry) {
+					continue
+				}
+				break
+			}
+			opens++
+			last = fmt.Sprintf("%dx%d %s", info.OutW, info.OutH, info.Encoder)
+			open := time.Now()
+			reopen := false
+			for time.Since(open) < 2500*time.Millisecond {
+				pkt, _, err := native.Frame(20)
+				if err != nil {
+					last, reopen = err.Error(), true
+					break
+				}
+				if pkt != nil {
+					frames++
+					bytes += len(pkt)
+				}
+			}
+			if !reopen {
+				break
+			}
+		}
+		ch <- fmt.Sprintf("stream: %d frames, %d KB, opens=%d, %s; %s", frames, bytes/1024, opens, last, native.Status())
+	}()
+	return out + <-ch
 }
 
 func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps int) {
@@ -861,21 +933,21 @@ func (s *Streamer) sendWC(au []byte, ts time.Time) {
 // ============================================================ peers
 
 type Peer struct {
-	sid       string
-	pc        *webrtc.PeerConnection
-	ctl, inp  *webrtc.DataChannel
-	vs        *webrtc.DataChannel // WebCodecs video stream (nil unless opts.vmode == "wc")
-	wc        bool
-	est       cc.BandwidthEstimator
-	s         *Streamer
-	ready     atomic.Bool // ctl channel open
-	wantAudio atomic.Bool
-	connected atomic.Bool
-	closed    atomic.Bool
-	restarting atomic.Bool // an ICE restart is in flight
-	lastPing  atomic.Int64 // unix nanos of the last ctl ping
-	once      sync.Once
-	connTimer *time.Timer
+	sid        string
+	pc         *webrtc.PeerConnection
+	ctl, inp   *webrtc.DataChannel
+	vs         *webrtc.DataChannel // WebCodecs video stream (nil unless opts.vmode == "wc")
+	wc         bool
+	est        cc.BandwidthEstimator
+	s          *Streamer
+	ready      atomic.Bool // ctl channel open
+	wantAudio  atomic.Bool
+	connected  atomic.Bool
+	closed     atomic.Bool
+	restarting atomic.Bool  // an ICE restart is in flight
+	lastPing   atomic.Int64 // unix nanos of the last ctl ping
+	once       sync.Once
+	connTimer  *time.Timer
 
 	sigMu        sync.Mutex
 	remoteSet    bool
@@ -1408,7 +1480,7 @@ func runAgent(foreground bool) {
 	log.Printf("agent %s for %q (%s) -> %s (overlay candidates: %v)", version, cfg.Name, cfg.ID, cfg.Server, gUseOverlay)
 
 	NewTray(cfg.Helper)                    // persistent tray presence on the user's desktop
-	cleanupUpdate()                        // clear leftovers from any prior self-update
+	cleanupUpdate()                        // clear stale downloads (the previous exe stays for rollback)
 	if v := takeUpdatedMarker(); v != "" { // we just came back from a self-update
 		theTray.Balloon("neiner//remote", "Updated to the latest version (v"+v+").")
 		theTray.SetStatus("Ready")
@@ -1440,7 +1512,7 @@ func runAgent(foreground bool) {
 	peers := map[string]*Peer{}
 	pending := map[string]*connecting{}
 	tomb := map[string]time.Time{} // sids that said bye (possibly before their peer existed)
-	backoff := time.Second
+	backoff, fails := time.Second, 0
 	confirmed := false
 
 	for {
@@ -1453,7 +1525,7 @@ func runAgent(foreground bool) {
 		for k, v := range st.capInfo() {
 			hbInfo[k] = v
 		}
-		hbInfo["input"] = st.inj.status() // which desktop keyboard/mouse reach, and why not
+		hbInfo["input"] = st.inj.status()    // which desktop keyboard/mouse reach, and why not
 		hbInfo["stats"] = systemStats(false) // CPU / RAM / disk / uptime for the dashboard tile (refreshed each minute)
 		if rb := rolledBackInfo(); rb != "" {
 			hbInfo["rolledBack"] = rb // the watchdog undid a bad update; surfaced in the dashboard
@@ -1465,13 +1537,17 @@ func runAgent(foreground bool) {
 		}
 		if err != nil {
 			log.Printf("poll: %v", err)
+			if fails++; fails >= 3 {
+				theTray.SetOnline(false)
+			}
 			time.Sleep(backoff)
 			if backoff *= 2; backoff > 15*time.Second {
 				backoff = 15 * time.Second
 			}
 			continue
 		}
-		backoff = time.Second
+		backoff, fails = time.Second, 0
+		theTray.SetOnline(true)
 		if len(resp.Cmds) > 0 {
 			runTileCmds(resp.Cmds, sig, cfg, st)
 		}

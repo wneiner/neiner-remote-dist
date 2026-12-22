@@ -1,0 +1,33 @@
+# Stand-in for the Cloudflare worker, for the Windows end-to-end test only.
+import json, sys, threading, time, os
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+ST = {"polls": [], "queue": [], "results": {}, "rel": None, "n": 0}
+class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def log_message(self, *a): pass
+    def out(self, code, body, ct="application/json"):
+        b = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code); self.send_header("content-type", ct); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_GET(self):
+        if self.path == "/": return self.out(200, b"ok", "text/plain")
+        if self.path == "/t/state": return self.out(200, {"polls": ST["polls"][-1:], "count": len(ST["polls"]), "results": ST["results"], "now": time.time()})
+        if self.headers.get("authorization") != "Bearer testkey-e2e": return self.out(401, {"error": "no"})
+        if self.path == "/api/ice": return self.out(200, {"iceServers": []})
+        if self.path == "/api/agent/manifest": return self.out(200, open(ST["rel"] + "/manifest.json", "rb").read()) if ST["rel"] else self.out(404, {})
+        if self.path == "/api/agent/bin": return self.out(200, open(ST["rel"] + "/neiner-remote.exe", "rb").read(), "application/octet-stream")
+        self.out(404, {})
+    def do_POST(self):
+        b = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
+        if self.path == "/t/cmd": ST["n"] += 1; ST["queue"].append({"id": ST["n"], "cmd": b["cmd"], "arg": b.get("arg", "")}); return self.out(200, {"id": ST["n"]})
+        if self.path == "/t/release": ST["rel"] = b["dir"]; return self.out(200, {})
+        if self.headers.get("authorization") != "Bearer testkey-e2e": return self.out(401, {"error": "no"})
+        if self.path == "/api/host/poll":
+            ST["polls"].append({"t": time.time(), "name": b.get("name"), "info": b["info"]})
+            for _ in range(6):
+                if ST["queue"]: break
+                time.sleep(.5)
+            q, ST["queue"] = ST["queue"], []
+            return self.out(200, {"msgs": [], "cmds": q})
+        if self.path == "/api/host/cmdresult": ST["results"][str(b["cmdId"])] = {"ok": b["ok"], "out": b["out"]}; return self.out(200, {})
+        self.out(200, {})
+ThreadingHTTPServer(("127.0.0.1", 8099), H).serve_forever()

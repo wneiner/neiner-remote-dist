@@ -1,5 +1,5 @@
-// NEINER//REMOTE native core: DXGI capture + GPU color convert + Media Foundation H.264,
-// and WASAPI loopback + Opus audio. All video calls must happen on one OS thread.
+// neiner//remote native core: DXGI capture + GPU color convert + Media Foundation H.264,
+// and WASAPI loopback + Opus audio. Each nr_open..nr_close must run on one fresh OS thread.
 #pragma once
 #include <stdint.h>
 #ifdef __cplusplus
@@ -34,6 +34,8 @@ int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_info* info)
 // 0 if nothing new, -2 if capture must be reopened (desktop switch, mode change).
 int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key);
 int nr_grab_test(char* out, int outlen);
+int nr_dxgi_test(char* out, int outlen);   // fresh thread only
+void nr_status(char* out, int n);          // thread safe: method in use and whether the picture is real
 
 void nr_force_key(void);           // thread safe
 void nr_set_bitrate(int kbps);     // thread safe

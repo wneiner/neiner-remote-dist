@@ -1,4 +1,4 @@
-# NEINER//REMOTE v0.2 – integration contract
+# neiner//remote v0.2 – integration contract
 
 This file is the single source of truth for the cross-component protocol after the v0.2 audit pass.
 Agent (Go/C++), client (worker/client.html) and Worker (worker/worker.src.js) must all match it.

@@ -91,14 +91,14 @@ func keyIn(vk, scan uint16, flags uint32) rawInput {
 type monRect struct{ X, Y, W, H int }
 
 type Injector struct {
-	ch        chan func()
-	mu        sync.Mutex
-	mon       monRect
-	pressed   map[uint16]bool
-	buttons   map[byte]bool
-	desk      uintptr
-	blocked   bool   // local keyboard/mouse blocked (guarded by mu)
-	blockedBy string // peer sid that asked for the block
+	ch           chan func()
+	mu           sync.Mutex
+	mon          monRect
+	pressed      map[uint16]bool
+	buttons      map[byte]bool
+	desk         uintptr
+	blocked      bool      // local keyboard/mouse blocked (guarded by mu)
+	blockedBy    string    // peer sid that asked for the block
 	lastBlockLog time.Time // throttles the "injection blocked" log
 	curDesk      string    // desktop input is attached to (mu)
 	attachErr    string    // last desktop-attach failure (mu)
@@ -109,6 +109,18 @@ func NewInjector() *Injector {
 	in := &Injector{ch: make(chan func(), 512), pressed: map[uint16]bool{}, buttons: map[byte]bool{}}
 	go in.loop()
 	return in
+}
+
+// Wake nudges the mouse one pixel and back, which turns on a sleeping display.
+func (in *Injector) Wake() {
+	select {
+	case in.ch <- func() {
+		in.attach()
+		in.send(mouseIn(1, 0, 0, mMove))
+		in.send(mouseIn(-1, 0, 0, mMove))
+	}:
+	default:
+	}
 }
 
 func (in *Injector) SetMonitor(r monRect) { in.mu.Lock(); in.mon = r; in.mu.Unlock() }
