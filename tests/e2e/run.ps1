@@ -91,7 +91,8 @@ Get-Content "$pd\agent.log", "$pd\service.log" -Tail 25
 "--- waking another PC"
 $mac = (State).polls[0].info.mac; Check ($mac -match '^([0-9a-f]{2}:){5}[0-9a-f]{2}$') "knows its own hardware address"
 $r = Cmd 'wake' '02:00:00:aa:bb:cc' 30; $r.out; Check ($r.ok -and $r.out -match 'sent [1-9]') 'sends the wake-up packet'
-if ($env:DUMP_VIDEO) { '===VIDEO'; [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\session.h264")) -replace '(.{3000})', "`$1`n"; '===END' }
+if ($env:DUMP_VIDEO) { '===VIDEO'; [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\session.h264")) -replace '(.{3000})', "`$1`n"; '===END'
+  if (Test-Path exact.png) { '===JPG exact'; [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\exact.png")) -replace '(.{3000})', "`$1`n"; '===END' } }
 Start-Sleep 5
 
 if (-not $env:QUICK) {

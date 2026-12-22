@@ -24,7 +24,6 @@ import (
 	"time"
 
 	"github.com/pion/webrtc/v4"
-	"github.com/pion/webrtc/v4/pkg/media/h264writer"
 )
 
 const sid = "e2e-session"
@@ -41,7 +40,7 @@ func post(path string, v any) {
 func main() {
 	server = os.Args[1]
 	password := os.Args[2]
-	out, err := h264writer.New(os.Args[3])
+	out, err := os.Create(os.Args[3])
 	if err != nil {
 		panic(err)
 	}
@@ -61,26 +60,51 @@ func main() {
 	}
 	pc.OnConnectionStateChange(func(s webrtc.PeerConnectionState) { say("connection %s", s) })
 	pc.OnTrack(func(t *webrtc.TrackRemote, _ *webrtc.RTPReceiver) {
-		var last uint32
 		for {
-			p, _, err := t.ReadRTP()
-			if err != nil {
+			if _, _, err := t.ReadRTP(); err != nil {
 				return
-			}
-			if t.Kind() == webrtc.RTPCodecTypeVideo {
-				if p.Timestamp != last && len(p.Payload) > 0 {
-					last = p.Timestamp
-					frames.Add(1)
-				}
-				out.WriteRTP(p)
 			}
 		}
 	})
+	type au struct {
+		parts [][]byte
+		got   int
+	}
+	pend, next, broken := map[uint32]*au{}, uint32(0), 0
+	ready := map[uint32][]byte{}
+	onVideo := func(b []byte) { // one data channel, one goroutine
+		idx, count, seq := binary.LittleEndian.Uint16(b[2:]), binary.LittleEndian.Uint16(b[4:]), binary.LittleEndian.Uint32(b[8:])
+		if frames.Load() == 0 && len(ready) == 0 && len(pend) == 0 {
+			next = seq
+		}
+		e := pend[seq]
+		if e == nil {
+			e = &au{parts: make([][]byte, count)}
+			pend[seq] = e
+		}
+		e.parts[idx] = append([]byte(nil), b[16:]...)
+		if e.got++; e.got == int(count) {
+			ready[seq] = bytes.Join(e.parts, nil)
+			delete(pend, seq)
+		}
+		if len(ready) > 60 {
+			broken++
+			next++
+		}
+		for f, ok := ready[next]; ok; f, ok = ready[next] {
+			out.Write(f)
+			delete(ready, next)
+			next++
+			frames.Add(1)
+		}
+	}
 	pc.OnDataChannel(func(d *webrtc.DataChannel) {
 		switch d.Label() {
 		case "input":
 			d.OnOpen(func() { x.mu.Lock(); x.inp = d; x.mu.Unlock() })
 			d.OnMessage(func(m webrtc.DataChannelMessage) { x.onInput(m.Data) })
+		case "vstream":
+			d.OnMessage(func(m webrtc.DataChannelMessage) { onVideo(m.Data) })
 		case "sharp":
 			d.OnMessage(func(m webrtc.DataChannelMessage) { x.onTile(m.Data) })
 		case "keys":
@@ -116,7 +140,7 @@ func main() {
 		}
 	}()
 
-	post("/t/host", map[string]any{"t": "connect", "sid": sid, "opts": map[string]any{"fps": 30, "kbps": 4000, "maxw": 1280, "maxh": 1280}})
+	post("/t/host", map[string]any{"t": "connect", "sid": sid, "opts": map[string]any{"fps": 30, "kbps": 4000, "maxw": 1280, "maxh": 1280, "vmode": "wc"}})
 	go func() {
 		for {
 			r, err := http.Get(server + "/t/client")
@@ -348,7 +372,14 @@ func (x *extras) run(c *webrtc.DataChannel, check func(bool, string), say func(s
 			}
 		}
 	}
+	if x.img != nil {
+		if f, err := os.Create("exact.png"); err == nil {
+			png.Encode(f, x.img)
+			f.Close()
+		}
+	}
 	x.mu.Unlock()
+	say("MARK exact")
 	say("compared with a screenshot taken on the PC: %d of %d pixels identical (%.3f%%)", same, all, 100*float64(same)/float64(max(all, 1)))
 	check(total > 0 && tiles >= total*85/100, "exact pixels cover the still screen")
 	check(all > 0 && float64(same) >= 0.99*float64(all), "and they match the PC's own screenshot")

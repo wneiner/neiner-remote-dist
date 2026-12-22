@@ -522,8 +522,8 @@ func (s *Streamer) captureOnce(stop chan struct{}, retrySince *time.Time) {
 	st := s.settings
 	s.mu.Unlock()
 	startKbps := st.Kbps / 2
-	if startKbps > 8000 {
-		startKbps = 8000
+	if startKbps > rateStartKbps {
+		startKbps = rateStartKbps
 	}
 	info, err := native.Open(st.Monitor, st.FPS, startKbps, st.MaxW, st.MaxH)
 	if err != nil {
@@ -616,6 +616,7 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 	lastX, lastY, lastVis := -1<<30, -1<<30, -1
 	var lastPosSent time.Time
 	applied := startKbps
+	held := time.Now()
 	s.target.Store(int64(startKbps))
 	for {
 		select {
@@ -625,6 +626,13 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 			return
 		default:
 		}
+		// A viewer whose line is backed up gets the next picture a moment later rather than a
+		// queue of stale ones: fewer frames, each of them sharp and current.
+		if s.wcBacklog() > rateHoldMs && time.Since(held) < 400*time.Millisecond {
+			time.Sleep(3 * time.Millisecond)
+			continue
+		}
+		held = time.Now()
 		pkt, _, err := native.Frame(20)
 		if err != nil {
 			log.Printf("capture: %v", err)
@@ -682,22 +690,25 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 			ceiling := s.settings.Kbps
 			target := ceiling
 			for _, p := range s.peers {
-				if p.est != nil {
-					if e := p.est.GetTargetBitrate() / 1000; e > 0 && e < target {
+				if p.wc {
+					if e := int(p.wcRate(now, float64(ceiling))); e < target {
+						target = e
+					}
+				} else if p.est != nil {
+					// leave headroom for audio/RTP overhead
+					if e := p.est.GetTargetBitrate() / 1000 * 9 / 10; e > 0 && e < target {
 						target = e
 					}
 				}
 			}
 			s.mu.Unlock()
-			// leave headroom for audio/RTP overhead
-			target = target * 9 / 10
 			if target < 400 {
 				target = 400
 			}
 			if target > ceiling {
 				target = ceiling
 			}
-			if applied == 0 || abs(target-applied)*10 > applied {
+			if applied == 0 || abs(target-applied)*20 > applied {
 				native.SetBitrate(target)
 				applied = target
 				s.target.Store(int64(target))
@@ -930,13 +941,56 @@ func (s *Streamer) sendWC(au []byte, ts time.Time) {
 			if err := p.vs.Send(msg); err != nil {
 				break
 			}
+			p.wcSent += len(msg)
 		}
 	}
+}
+
+// wcBacklog is the longest queue, in ms, among viewers on the "Fast" path. Video thread only.
+func (s *Streamer) wcBacklog() float64 {
+	worst := 0.0
+	for _, p := range s.wcTargets {
+		if p.rate.kbps > 0 && !p.closed.Load() {
+			worst = max(worst, p.rate.queueMs(int(p.vs.BufferedAmount()), p.rttMs))
+		}
+	}
+	return worst
+}
+
+// wcRate updates and returns this viewer's rate in kbps. Video thread only.
+func (p *Peer) wcRate(now time.Time, ceiling float64) float64 {
+	if p.vs == nil || p.vs.ReadyState() != webrtc.DataChannelStateOpen {
+		return min(rateStartKbps, ceiling)
+	}
+	if now.Sub(p.rttAt) > time.Second {
+		p.rttAt = now
+		if st, ok := p.pc.SCTP().Transport().ICETransport().GetSelectedCandidatePairStats(); ok && st.CurrentRoundTripTime > 0 {
+			ms := st.CurrentRoundTripTime * 1000
+			if ms < p.rttMs {
+				p.rttMs = ms // the shortest one is the road itself, without queues
+			} else {
+				p.rttMs += (ms - p.rttMs) * 0.02
+			}
+		}
+	}
+	dt := now.Sub(p.rateAt)
+	p.rateAt = now
+	if dt > time.Second {
+		dt = 250 * time.Millisecond
+	}
+	r := p.rate.update(now, dt, p.wcSent, int(p.vs.BufferedAmount()), p.rttMs, ceiling)
+	p.wcSent = 0
+	return r
 }
 
 // ============================================================ peers
 
 type Peer struct {
+	rate       rateControl // speed of the "Fast" path; video thread only
+	rateAt     time.Time
+	rttMs      float64
+	rttAt      time.Time
+	wcSent     int                 // bytes since the last rate update
 	sharpCh    *webrtc.DataChannel // exact pixels, see sharp.go
 	sharpOn    atomic.Bool
 	ocrBusy    atomic.Bool
@@ -1029,6 +1083,10 @@ func newAPI(ceilingKbps int, perf string, estCh chan cc.BandwidthEstimator) (*we
 	se := webrtc.SettingEngine{}
 	se.SetICETimeouts(5*time.Second, 15*time.Second, 1*time.Second)
 	se.SetSTUNGatherTimeout(1500 * time.Millisecond)
+	// Our own rate control sets the pace (rate.go); without a floor, one lost packet makes the
+	// data channel crawl. Measured with agent/ratesim.
+	se.SetSCTPMinCwnd(192 << 10)
+	se.SetSCTPRTOMax(350 * time.Millisecond)
 	if !gUseOverlay {
 		// Don't gather candidates on overlay networks (Tailscale, ZeroTier) or
 		// in the CGNAT 100.64.0.0/10 range. The viewer is a browser that's
@@ -1101,7 +1159,7 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 	if err != nil {
 		return nil, err
 	}
-	p := &Peer{sid: sid, pc: pc, s: s}
+	p := &Peer{sid: sid, pc: pc, s: s, rttMs: 60}
 	p.wantAudio.Store(opts.Audio)
 	// Never keep a half-open peer around: if it isn't connected in 30 s, drop it.
 	p.connTimer = time.AfterFunc(30*time.Second, func() {
@@ -1144,10 +1202,11 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 		return nil, errors.New("could not create data channels")
 	}
 	if p.wc {
-		// WebCodecs path: raw H.264 access units chunked over an unreliable,
-		// unordered channel. No head-of-line blocking; a lost chunk drops one
-		// frame and the client asks for a fresh keyframe.
-		p.vs, err = pc.CreateDataChannel("vstream", &webrtc.DataChannelInit{Ordered: &unordered, MaxRetransmits: &zero})
+		// WebCodecs path: raw H.264 access units chunked over an unordered channel. A lost
+		// packet is sent again for up to 300 ms, because losing a frame costs far more: the
+		// viewer then needs a whole new picture, which is slow and blocky.
+		life := uint16(300)
+		p.vs, err = pc.CreateDataChannel("vstream", &webrtc.DataChannelInit{Ordered: &unordered, MaxPacketLifeTime: &life})
 		if err != nil || p.vs == nil {
 			p.Close("setup failed")
 			return nil, errors.New("could not create video channel")

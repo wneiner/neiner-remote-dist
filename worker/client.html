@@ -1837,10 +1837,13 @@ function wcReady(seq, key, micros, au) {
   if (seq === WC.expect) { if (wcDecodeNow(key, micros, au)) { WC.expect = seq + 1; wcPump(); } return; }
   WC.ready.set(seq, { key, micros, au });       // ahead of a gap: hold briefly
   if (WC.ready.size > 60) { WC.haveKey = false; WC.ready.clear(); WC.pend.clear(); wcRequestKey(); return; }
-  clearTimeout(WC.gapT);
+  // The missing piece is being sent again; only give up on it after about two round trips.
+  if (WC.gapT) return;
+  const want = WC.expect;
   WC.gapT = setTimeout(() => {
-    if (WC.ready.size && !WC.ready.has(WC.expect)) { WC.haveKey = false; WC.ready.clear(); WC.pend.clear(); wcRequestKey(); }
-  }, 90);
+    WC.gapT = 0;
+    if (WC.haveKey && WC.ready.size && WC.expect === want) { WC.haveKey = false; WC.ready.clear(); WC.pend.clear(); wcRequestKey(); }
+  }, clamp((S.stats.rtt || 60) * 2.5 + 60, 120, 380));
 }
 function wcOnChunk(buf) {
   if (!(buf instanceof ArrayBuffer) || buf.byteLength < 16) return;
@@ -1863,7 +1866,7 @@ function wcOnChunk(buf) {
   }
   if (WC.pend.size > 8) {                        // drop stale partial frames
     const t = now();
-    for (const [s, en] of WC.pend) if (t - en.t > 200) { WC.pend.delete(s); if (WC.haveKey) wcRequestKey(); }
+    for (const [s, en] of WC.pend) if (t - en.t > 400) { WC.pend.delete(s); if (WC.haveKey) wcRequestKey(); }
   }
   while (WC.pend.size > 256) WC.pend.delete(WC.pend.keys().next().value); // hard cap against bursts
 }

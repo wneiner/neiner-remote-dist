@@ -101,6 +101,7 @@ static struct State {
     IMFSample* outSample = nullptr;                  // reused output sample (software / sync path)
     IMFMediaBuffer* outBuf = nullptr;
     int needInput = 0;
+    ULONG maxQp = 0; bool maxQpOk = false;
     std::vector<uint8_t> seqHeader;
 
     int srcW = 0, srcH = 0, outW = 0, outH = 0, fps = 60, kbps = 8000;
@@ -481,13 +482,16 @@ static HRESULT set_var_bool(const GUID& g, bool v) {
     return S.codec->SetValue(&g, &var);
 }
 
-// VBV buffer of ~2 frames at the current rate: smaller buffer => less encoder
-// output buffering => lower glass-to-glass latency, while still keeping frame
-// sizes even enough to avoid bitrate spikes that stall the network.
+// How much one frame may take. A desktop is still most of the time and then changes all at once
+// (a new window, a page turn), so a single frame may use a quarter second of the rate: with a cap
+// of a frame or two every such change arrives as blocks. The quantizer limit keeps text readable
+// on top of that; if the network can't take it, the agent sends fewer frames, not blurrier ones.
 static void apply_buffer_size() {
-    unsigned long long b = (unsigned long long)S.kbps * 1000ULL / 8ULL / (unsigned long long)(S.fps > 0 ? S.fps : 60) * 2ULL;
-    if (b < 4096) b = 4096;
+    unsigned long long b = (unsigned long long)S.kbps * 1000ULL / 8ULL / 4ULL;
+    if (b < 65536) b = 65536;
     set_var_u4(CODECAPI_AVEncCommonBufferSize, (ULONG)b);
+    ULONG qp = S.kbps >= 4000 ? 34 : S.kbps >= 1500 ? 40 : 46;
+    if (qp != S.maxQp) { S.maxQp = qp; S.maxQpOk = SUCCEEDED(set_var_u4(CODECAPI_AVEncVideoMaxQP, qp)); }
 }
 
 static HRESULT configure_types(IMFTransform* t, UINT32 profile) {
@@ -558,6 +562,7 @@ static HRESULT setup_mft(IMFTransform* t, bool hardware) {
     }
 
     // Codec settings must be applied before media types on several drivers.
+    S.maxQp = 0; S.maxQpOk = false;
     t->QueryInterface(NR_IID_ICodecAPI, (void**)&S.codec);
     set_var_bool(CODECAPI_AVLowLatencyMode, true);
     set_var_u4(CODECAPI_AVEncCommonRateControlMode, eAVEncCommonRateControlMode_CBR);
