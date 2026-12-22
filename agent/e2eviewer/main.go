@@ -209,7 +209,13 @@ func main() {
 
 	// a UAC prompt: see it, answer Yes from here
 	os.Remove(`C:\uac.txt`)
-	o, err := exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", `C:\asker.ps1`).CombinedOutput()
+	ps := exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", `C:\asker.ps1`)
+	for _, e := range os.Environ() { // the newer PowerShell running this test leaves its own module path behind
+		if !strings.HasPrefix(strings.ToUpper(e), "PSMODULEPATH=") {
+			ps.Env = append(ps.Env, e)
+		}
+	}
+	o, err := ps.CombinedOutput()
 	say("asked for admin rights: %v %s", err, strings.TrimSpace(string(o)))
 	check(wait(30*time.Second, func() bool { return desk() == "Winlogon" }), "UAC prompt appears")
 	n = frames.Load()
