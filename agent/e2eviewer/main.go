@@ -209,37 +209,19 @@ func main() {
 
 	// a UAC prompt: see it, answer Yes from here
 	os.Remove(`C:\uac.txt`)
-	exec.Command("schtasks", "/run", "/tn", "e2e uac").Run()
-	asks := wait(10*time.Second, func() bool { return desk() == "Winlogon" })
-	if !asks { // this account is approved silently; ask from a program without admin rights instead
-		b, _ := os.ReadFile(`C:\uac.txt`)
-		say("no prompt from the scheduled task (%d bytes written)", len(b))
-		os.Remove(`C:\uac.txt`)
-		o, err := exec.Command("runas", "/trustlevel:0x20000", `powershell -NoProfile -Command "Start-Process cmd.exe '/c whoami /groups > C:\uac.txt' -Verb RunAs"`).CombinedOutput()
-		say("runas: %v %s", err, strings.TrimSpace(string(o)))
-		asks = wait(20*time.Second, func() bool { return desk() == "Winlogon" })
-	}
-	if asks {
-		n = frames.Load()
-		time.Sleep(3 * time.Second)
-		say("MARK uac prompt")
-		check(frames.Load() > n, "sees the UAC prompt")
-		k.Send([]byte{5, 1, 0x38, 0})
-		key(0x15) // Alt+Y
-		k.Send([]byte{5, 0, 0x38, 0})
-		if !wait(6*time.Second, func() bool { return desk() == "Default" }) { // it wants an administrator's password
-			say("typing the password into the UAC prompt")
-			k.Send(append([]byte{6}, password...))
-			time.Sleep(time.Second)
-			key(0x1C)
-		}
-		check(wait(20*time.Second, func() bool { b, _ := os.ReadFile(`C:\uac.txt`); return len(b) > 0 }), "clicks Yes on the UAC prompt")
-		check(wait(15*time.Second, func() bool { return desk() == "Default" }), "and is back on the desktop")
-	} else if b, _ := os.ReadFile(`C:\uac.txt`); len(b) > 0 {
-		say("SKIP: this machine never shows UAC prompts")
-	} else {
-		check(false, "UAC prompt appears")
-	}
+	o, err := exec.Command("powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", `C:\asker.ps1`).CombinedOutput()
+	say("asked for admin rights: %v %s", err, strings.TrimSpace(string(o)))
+	check(wait(30*time.Second, func() bool { return desk() == "Winlogon" }), "UAC prompt appears")
+	n = frames.Load()
+	time.Sleep(4 * time.Second)
+	say("MARK uac prompt")
+	check(frames.Load() > n, "sees the UAC prompt")
+	k.Send(append([]byte{6}, password...))
+	time.Sleep(time.Second)
+	say("MARK uac password typed")
+	key(0x1C)
+	check(wait(20*time.Second, func() bool { b, _ := os.ReadFile(`C:\uac.txt`); return len(b) > 0 }), "answers the UAC prompt with a password")
+	check(wait(15*time.Second, func() bool { return desk() == "Default" }), "and is back on the desktop")
 	post("/t/host", map[string]any{"t": "bye", "sid": sid})
 	pc.Close()
 	out.Close()

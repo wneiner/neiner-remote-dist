@@ -16,7 +16,7 @@ $pf = "$env:ProgramFiles\NeinerRemote"; $pd = "$env:ProgramData\NeinerRemote"
 Start-Process python -ArgumentList 'tests/e2e/server.py' -WindowStyle Hidden; Start-Sleep 3
 
 "--- a user without admin rights got there first and planted a folder"
-$evil = 'E2e-' + [guid]::NewGuid().ToString('N').Substring(0, 12); net user planter $evil /add | Out-Null
+$evil = 'E2e-' + [guid]::NewGuid().ToString('N').Substring(0, 12); New-LocalUser planter -Password (ConvertTo-SecureString $evil -AsPlainText -Force) | Out-Null; Add-LocalGroupMember Users planter
 New-Item -ItemType Directory $pd | Out-Null; Set-Content "$pd\nr-watchdog.ps1" 'planted'; Set-Content "$pd\extra.dll" 'planted'
 icacls $pd /grant 'planter:(OI)(CI)F' /T /C | Select-Object -Last 1; icacls $pd /setowner planter /T /C | Select-Object -Last 1; "planted by $((Get-Acl $pd).Owner)"
 
@@ -82,8 +82,9 @@ Check ($r.out -match 'keyboard/mouse on Winlogon') 'keyboard and mouse reach the
 Peek 'locked'
 $pol = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; "UAC: EnableLUA=$((Get-ItemProperty $pol).EnableLUA) user=$([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)"
 Set-ItemProperty $pol ConsentPromptBehaviorAdmin 2; Set-ItemProperty $pol PromptOnSecureDesktop 1; Set-ItemProperty $pol FilterAdministratorToken 1
-$act = New-ScheduledTaskAction powershell.exe "-NoProfile -WindowStyle Hidden -Command `"Start-Process cmd.exe '/c whoami /groups > C:\uac.txt' -Verb RunAs`""
-Register-ScheduledTask 'e2e uac' -Action $act -Principal (New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Limited) -Force | Out-Null
+# asked for by a standard user, like a parent's account: Windows wants an administrator's password
+Set-Content C:\ask.ps1 "Start-Process cmd.exe '/c whoami /groups > C:\uac.txt' -Verb RunAs"
+Set-Content C:\asker.ps1 "Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\ask.ps1' -WorkingDirectory C:\ -Credential (New-Object PSCredential 'planter', (ConvertTo-SecureString '$evil' -AsPlainText -Force))"
 & .\b\e2eviewer.exe http://127.0.0.1:8099 $pw session.h264
 Check ($LASTEXITCODE -eq 0) 'remote session through the lock screen'
 Get-Content "$pd\agent.log", "$pd\service.log" -Tail 25
@@ -93,6 +94,7 @@ $r = Cmd 'wake' '02:00:00:aa:bb:cc' 30; $r.out; Check ($r.ok -and $r.out -match 
 if ($env:DUMP_VIDEO) { '===VIDEO'; [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\session.h264")) -replace '(.{3000})', "`$1`n"; '===END' }
 Start-Sleep 5
 
+if (-not $env:QUICK) {
 "--- good update"
 Post '/t/release' @{dir = 'b/good'} | Out-Null; Start-Sleep 25; (Cmd 'check-update').out
 Check (WaitFor 150 { (Ver) -eq '0.3.91' }) 'updated itself to 0.3.91'
@@ -117,6 +119,7 @@ Check ((State).polls[0].info.rolledBack -match '0\.3\.92') 'reports the rollback
 Start-Sleep 35; (Cmd 'check-update').out; Start-Sleep 40
 Check ((Ver) -eq '0.3.91') 'does not install the same broken version again'
 
+}
 "--- the real server: setup code, own key, open line"
 if ($env:REAL) {
   npm install --no-save --no-audit --no-fund miniflare@4 2>&1 | Select-Object -Last 1
