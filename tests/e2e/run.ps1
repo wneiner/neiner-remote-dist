@@ -63,17 +63,18 @@ WaitFor 60 { (Ver) -eq '0.3.91' } | Out-Null
 Post '/t/release' @{dir = 'b/bad'} | Out-Null; Start-Sleep 35; (Cmd 'check-update').out
 Check (WaitFor 120 { (Get-FileHash "$pf\neiner-remote.exe").Hash -eq (Get-FileHash b/bad/neiner-remote.exe).Hash }) 'broken build was installed'
 $t0 = Get-Date
-Check (WaitFor 780 { (Ver) -eq '0.3.91' }) 'came back online on 0.3.91 by itself'
+Check (WaitFor 60 { -not (Ver) }) 'and it does break the PC (offline)'
+Check (WaitFor 840 { (Ver) -eq '0.3.91' }) 'came back online on 0.3.91 by itself'
 "took $([int]((Get-Date) - $t0).TotalMinutes) min"
 "heartbeat: " + ((State).polls[0].info | ConvertTo-Json -Compress -Depth 5)
 Check ((State).polls[0].info.rolledBack -match '0\.3\.92') 'reports the rollback'
 Start-Sleep 35; (Cmd 'check-update').out; Start-Sleep 40
 Check ((Ver) -eq '0.3.91') 'does not install the same broken version again'
 
+"--- logs"
+foreach ($f in 'service', 'agent', 'watchdog') { "== $f"; Get-Content "$pd\$f.log" -Tail 60 -ErrorAction SilentlyContinue }
 "--- uninstall"
 '' | & "$pf\neiner-remote.exe" uninstall; Start-Sleep 5
 Check (-not (Get-Service NeinerRemote -ErrorAction SilentlyContinue)) 'service removed'
 Check (-not (Get-ScheduledTask 'NeinerRemote Watchdog' -ErrorAction SilentlyContinue)) 'watchdog removed'
-"--- logs"
-foreach ($f in 'service', 'agent', 'watchdog') { "== $f"; Get-Content "$pd\$f.log" -Tail 45 -ErrorAction SilentlyContinue }
 "`n$fail failed"; exit $fail

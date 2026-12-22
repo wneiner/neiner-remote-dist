@@ -469,12 +469,12 @@ func (s *Streamer) capInfo() map[string]any {
 	return m
 }
 
-func (s *Streamer) captureToast() {
+func (s *Streamer) captureToast(why error) {
 	if time.Since(s.lastCapToast) < captureToastIv {
 		return
 	}
 	s.lastCapToast = time.Now()
-	s.toastAll("warn", "Can't capture the screen right now (sign-in screen or display change). Retrying…")
+	s.toastAll("warn", "Can't show this PC's screen yet, still trying. Reason: "+strings.TrimPrefix(why.Error(), native.ErrRetry.Error()+": "))
 }
 
 func (s *Streamer) videoLoop(stop, prev, done chan struct{}) {
@@ -531,14 +531,14 @@ func (s *Streamer) captureOnce(stop chan struct{}, retrySince *time.Time) {
 				*retrySince = time.Now()
 				s.inj.Wake()
 			} else if time.Since(*retrySince) > 3*time.Second {
-				s.captureToast()
+				s.captureToast(err)
 			}
 			s.setCap("opening", err.Error(), "", false)
 			time.Sleep(50 * time.Millisecond)
 		} else {
 			log.Printf("capture open: %v", err)
 			s.setCap("failed", err.Error(), "", false)
-			s.captureToast()
+			s.captureToast(err)
 			time.Sleep(time.Second)
 		}
 		return

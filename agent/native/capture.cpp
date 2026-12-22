@@ -6,6 +6,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #define COBJMACROS
+#include <algorithm>
 #include <cstdarg>
 #include <windows.h>
 #include <timeapi.h>
@@ -68,6 +69,8 @@ static struct State {
     bool gdi = false;                               // secure-desktop GDI BitBlt fallback (no DXGI dup)
     HBITMAP gdiBmp = nullptr;                        // top-down BGRA DIB for the GDI path
     void* gdiBits = nullptr;
+    bool cpu = false;                                // no GPU video support: convert on the CPU
+    std::vector<uint8_t> cpuNv12;
     bool secure = false;                             // opened on a desktop other than Default
     bool nomon = false;                              // opened with no monitor attached (display asleep)
     bool lookDone = false;                           // black check settled for this open
@@ -717,6 +720,15 @@ static HRESULT encode_texture(int idx) {
         if (SUCCEEDED(buf->QueryInterface(IID_PPV_ARGS(&b2)))) { b2->GetContiguousLength(&len); b2->Release(); }
         buf->SetCurrentLength(len);
     } else {
+    if (S.cpu) {
+        BYTE* dst = nullptr;
+        DWORD size = (DWORD)S.cpuNv12.size();
+        MFCreateMemoryBuffer(size, &buf);
+        buf->Lock(&dst, nullptr, nullptr);
+        memcpy(dst, S.cpuNv12.data(), size);
+        buf->Unlock();
+        buf->SetCurrentLength(size);
+    } else {
         // Software encoder: read NV12 back to system memory.
         S.ctx->CopyResource(S.staging, S.nv12[idx]);
         D3D11_MAPPED_SUBRESOURCE m;
@@ -733,6 +745,7 @@ static HRESULT encode_texture(int idx) {
         buf->Unlock();
         buf->SetCurrentLength(size);
         S.ctx->Unmap(S.staging, 0);
+    }
     }
 
     MFCreateSample(&smp);
@@ -844,6 +857,7 @@ static void release_video() {
     S.lastNv12 = -1;
     S.dirty = false;
     S.open = false;
+    S.cpu = false;
 }
 
 extern "C" void nr_close(void) {
@@ -985,6 +999,14 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
         deskW = r.right - r.left; deskH = r.bottom - r.top;
         hr = D3D11CreateDevice(m.adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, devFlags, nullptr, 0, D3D11_SDK_VERSION, &S.dev, &fl, &S.ctx);
     }
+    if (FAILED(hr)) {
+        // PCs without a real GPU (VMs, basic display adapter) have no video device at all.
+        // Capture still works there, so convert on the CPU and use the software encoder.
+        S.cpu = true;
+        const UINT plain = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+        if (!S.nomon) hr = D3D11CreateDevice(mons[monitor].adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, plain, nullptr, 0, D3D11_SDK_VERSION, &S.dev, &fl, &S.ctx);
+        else hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, plain, nullptr, 0, D3D11_SDK_VERSION, &S.dev, &fl, &S.ctx);
+    }
     if (FAILED(hr)) { free_monitors(mons); seterr("D3D11CreateDevice", hr); return -1; }
     ID3D10Multithread* mt = nullptr;
     if (SUCCEEDED(S.dev->QueryInterface(IID_PPV_ARGS(&mt)))) { mt->SetMultithreadProtected(TRUE); mt->Release(); }
@@ -1048,46 +1070,65 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
     td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
     if (FAILED(hr = S.dev->CreateTexture2D(&td, nullptr, &S.bgra))) { seterr("bgra texture", hr); release_video(); return -1; }
 
-    if (FAILED(hr = S.dev->QueryInterface(IID_PPV_ARGS(&S.vdev))) || FAILED(hr = S.ctx->QueryInterface(IID_PPV_ARGS(&S.vctx)))) {
-        seterr("video device", hr); release_video(); return -1;
-    }
-    D3D11_VIDEO_PROCESSOR_CONTENT_DESC cd{};
-    cd.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
-    cd.InputFrameRate = {(UINT)S.fps, 1}; cd.InputWidth = S.texW; cd.InputHeight = S.texH;
-    cd.OutputFrameRate = {(UINT)S.fps, 1}; cd.OutputWidth = S.outW; cd.OutputHeight = S.outH;
-    cd.Usage = D3D11_VIDEO_USAGE_OPTIMAL_SPEED;
-    if (FAILED(hr = S.vdev->CreateVideoProcessorEnumerator(&cd, &S.vpe)) || FAILED(hr = S.vdev->CreateVideoProcessor(S.vpe, 0, &S.vp))) {
-        seterr("video processor", hr); release_video(); return -1;
-    }
-    D3D11_VIDEO_PROCESSOR_COLOR_SPACE inCs{};  inCs.RGB_Range = 0;             // full range RGB
-    D3D11_VIDEO_PROCESSOR_COLOR_SPACE outCs{}; outCs.YCbCr_Matrix = 1;         // BT.709
-    outCs.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
-    S.vctx->VideoProcessorSetStreamColorSpace(S.vp, 0, &inCs);
-    S.vctx->VideoProcessorSetOutputColorSpace(S.vp, &outCs);
-    S.vctx->VideoProcessorSetStreamFrameFormat(S.vp, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
-    S.vctx->VideoProcessorSetStreamAutoProcessingMode(S.vp, 0, FALSE);
-    if (rot != D3D11_VIDEO_PROCESSOR_ROTATION_IDENTITY) S.vctx->VideoProcessorSetStreamRotation(S.vp, 0, TRUE, rot);
-
-    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd{};
-    ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
-    if (FAILED(hr = S.vdev->CreateVideoProcessorInputView(S.bgra, S.vpe, &ivd, &S.inView))) { seterr("input view", hr); release_video(); return -1; }
-
     D3D11_TEXTURE2D_DESC nd{};
-    nd.Width = S.outW; nd.Height = S.outH; nd.MipLevels = 1; nd.ArraySize = 1;
-    nd.Format = DXGI_FORMAT_NV12; nd.SampleDesc.Count = 1; nd.Usage = D3D11_USAGE_DEFAULT;
-    nd.BindFlags = D3D11_BIND_RENDER_TARGET;
-    for (int i = 0; i < State::RING; i++) {
-        if (FAILED(hr = S.dev->CreateTexture2D(&nd, nullptr, &S.nv12[i]))) { seterr("nv12 texture", hr); release_video(); return -1; }
-        D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC ovd{};
-        ovd.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
-        if (FAILED(hr = S.vdev->CreateVideoProcessorOutputView(S.nv12[i], S.vpe, &ovd, &S.outView[i]))) { seterr("output view", hr); release_video(); return -1; }
+    auto setupVideoProcessor = [&]() -> bool {
+        if (FAILED(hr = S.dev->QueryInterface(IID_PPV_ARGS(&S.vdev))) || FAILED(hr = S.ctx->QueryInterface(IID_PPV_ARGS(&S.vctx)))) {
+            seterr("video device", hr); return false;
+        }
+        D3D11_VIDEO_PROCESSOR_CONTENT_DESC cd{};
+        cd.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
+        cd.InputFrameRate = {(UINT)S.fps, 1}; cd.InputWidth = S.texW; cd.InputHeight = S.texH;
+        cd.OutputFrameRate = {(UINT)S.fps, 1}; cd.OutputWidth = S.outW; cd.OutputHeight = S.outH;
+        cd.Usage = D3D11_VIDEO_USAGE_OPTIMAL_SPEED;
+        if (FAILED(hr = S.vdev->CreateVideoProcessorEnumerator(&cd, &S.vpe)) || FAILED(hr = S.vdev->CreateVideoProcessor(S.vpe, 0, &S.vp))) {
+            seterr("video processor", hr); return false;
+        }
+        D3D11_VIDEO_PROCESSOR_COLOR_SPACE inCs{};  inCs.RGB_Range = 0;             // full range RGB
+        D3D11_VIDEO_PROCESSOR_COLOR_SPACE outCs{}; outCs.YCbCr_Matrix = 1;         // BT.709
+        outCs.Nominal_Range = D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235;
+        S.vctx->VideoProcessorSetStreamColorSpace(S.vp, 0, &inCs);
+        S.vctx->VideoProcessorSetOutputColorSpace(S.vp, &outCs);
+        S.vctx->VideoProcessorSetStreamFrameFormat(S.vp, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+        S.vctx->VideoProcessorSetStreamAutoProcessingMode(S.vp, 0, FALSE);
+        if (rot != D3D11_VIDEO_PROCESSOR_ROTATION_IDENTITY) S.vctx->VideoProcessorSetStreamRotation(S.vp, 0, TRUE, rot);
+
+        D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC ivd{};
+        ivd.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+        if (FAILED(hr = S.vdev->CreateVideoProcessorInputView(S.bgra, S.vpe, &ivd, &S.inView))) { seterr("input view", hr); return false; }
+
+        nd.Width = S.outW; nd.Height = S.outH; nd.MipLevels = 1; nd.ArraySize = 1;
+        nd.Format = DXGI_FORMAT_NV12; nd.SampleDesc.Count = 1; nd.Usage = D3D11_USAGE_DEFAULT;
+        nd.BindFlags = D3D11_BIND_RENDER_TARGET;
+        for (int i = 0; i < State::RING; i++) {
+            if (FAILED(hr = S.dev->CreateTexture2D(&nd, nullptr, &S.nv12[i]))) { seterr("nv12 texture", hr); return false; }
+            D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC ovd{};
+            ovd.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+            if (FAILED(hr = S.vdev->CreateVideoProcessorOutputView(S.nv12[i], S.vpe, &ovd, &S.outView[i]))) { seterr("output view", hr); return false; }
+        }
+        return true;
+    };
+    if (!S.cpu && !setupVideoProcessor()) {
+        for (int i = 0; i < State::RING; i++) { SafeRelease(S.outView[i]); SafeRelease(S.nv12[i]); }
+        SafeRelease(S.inView); SafeRelease(S.vp); SafeRelease(S.vpe); SafeRelease(S.vctx); SafeRelease(S.vdev);
+        S.cpu = true;
+    }
+    if (S.cpu) {
+        if (rot != D3D11_VIDEO_PROCESSOR_ROTATION_IDENTITY) { seterr("rotated screen needs GPU video support", E_FAIL); release_video(); return -1; }
+        if (S.fps > 30) S.fps = 30;
+        td.Usage = D3D11_USAGE_STAGING; td.BindFlags = 0; td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(hr = S.dev->CreateTexture2D(&td, nullptr, &S.staging))) { seterr("readback texture", hr); release_video(); return -1; }
+        S.cpuNv12.assign((size_t)S.outW * S.outH * 3 / 2, 0);
     }
 
     // encoder
-    MFCreateDXGIDeviceManager(&S.devToken, &S.devmgr);
-    S.devmgr->ResetDevice(S.dev, S.devToken);
     S.encName[0] = 0;
-    if (!try_encoders(true)) {
+    if (S.cpu) {
+        if (!try_encoders(false)) {
+            if (!g_err[0]) seterr("no usable H.264 encoder", E_FAIL);
+            release_video();
+            return -1;
+        }
+    } else if (MFCreateDXGIDeviceManager(&S.devToken, &S.devmgr), S.devmgr->ResetDevice(S.dev, S.devToken), !try_encoders(true)) {
         D3D11_TEXTURE2D_DESC sd = nd;
         sd.Usage = D3D11_USAGE_STAGING; sd.BindFlags = 0; sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         if (FAILED(hr = S.dev->CreateTexture2D(&sd, nullptr, &S.staging)) || !try_encoders(false)) {
@@ -1126,8 +1167,56 @@ static int pop_packet(uint8_t** data, int* len, int* key) {
     return 1;
 }
 
+// CPU version of the GPU video processor: scales BGRA to outW x outH and writes BT.709
+// limited range NV12.
+static void bgra_to_nv12(const uint8_t* src, int sw, int sh, int pitch, uint8_t* dst, int w, int h) {
+    std::vector<int> x0(w), x1(w);
+    for (int x = 0; x < w; x++) {
+        x0[x] = (int)((long long)x * sw / w) * 4;
+        int e = (int)(((long long)x * 2 + 1) * sw / (2LL * w));
+        x1[x] = (e < sw ? e : sw - 1) * 4;
+    }
+    uint8_t* uv = dst + (size_t)w * h;
+    std::vector<int> acc((size_t)w / 2 * 3);
+    for (int y = 0; y < h; y++) {
+        const uint8_t* a = src + (size_t)((long long)y * sh / h) * pitch;
+        int e = (int)(((long long)y * 2 + 1) * sh / (2LL * h));
+        const uint8_t* b = src + (size_t)(e < sh ? e : sh - 1) * pitch;
+        uint8_t* Y = dst + (size_t)y * w;
+        if (!(y & 1)) std::fill(acc.begin(), acc.end(), 0);
+        for (int x = 0; x < w; x++) {                // average up to 2x2 source pixels
+            int i = x0[x], j = x1[x];
+            int B = (a[i] + a[j] + b[i] + b[j]) >> 2, Gr = (a[i + 1] + a[j + 1] + b[i + 1] + b[j + 1]) >> 2, R = (a[i + 2] + a[j + 2] + b[i + 2] + b[j + 2]) >> 2;
+            Y[x] = (uint8_t)(16 + ((47 * R + 157 * Gr + 16 * B + 128) >> 8));
+            int* c = &acc[(size_t)(x >> 1) * 3];
+            c[0] += B; c[1] += Gr; c[2] += R;
+        }
+        if (y & 1) {
+            uint8_t* o = uv + (size_t)(y >> 1) * w;
+            for (int x = 0; x < w / 2; x++) {
+                int B = acc[x * 3] >> 2, Gr = acc[x * 3 + 1] >> 2, R = acc[x * 3 + 2] >> 2;
+                o[x * 2] = (uint8_t)(128 + ((-26 * R - 86 * Gr + 112 * B + 128) >> 8));
+                o[x * 2 + 1] = (uint8_t)(128 + ((112 * R - 102 * Gr - 10 * B + 128) >> 8));
+            }
+        }
+    }
+}
+
 // Converts the pending desktop copy (S.bgra) into a fresh NV12 ring slot and encodes it.
 static HRESULT encode_dirty() {
+    if (S.cpu) {
+        S.dirty = false;
+        S.ctx->CopyResource(S.staging, S.bgra);
+        D3D11_MAPPED_SUBRESOURCE m{};
+        HRESULT hr = S.ctx->Map(S.staging, 0, D3D11_MAP_READ, 0, &m);
+        if (FAILED(hr)) { seterr("readback", hr); return hr; }
+        bgra_to_nv12((const uint8_t*)m.pData, S.texW, S.texH, m.RowPitch, S.cpuNv12.data(), S.outW, S.outH);
+        S.ctx->Unmap(S.staging, 0);
+        S.lastNv12 = 0;
+        hr = encode_texture(0);
+        if (FAILED(hr)) seterr("encode", hr);
+        return hr;
+    }
     int idx = S.ringPos;
     S.ringPos = (S.ringPos + 1) % State::RING;
     D3D11_VIDEO_PROCESSOR_STREAM st{};
