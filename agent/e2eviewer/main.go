@@ -215,8 +215,7 @@ func main() {
 			ps.Env = append(ps.Env, e)
 		}
 	}
-	o, err := ps.CombinedOutput()
-	say("asked for admin rights: %v %s", err, strings.TrimSpace(string(o)))
+	say("asked for admin rights: %v", ps.Start()) // waits for the answer, so don't wait for it
 	check(wait(30*time.Second, func() bool { return desk() == "Winlogon" }), "UAC prompt appears")
 	n = frames.Load()
 	time.Sleep(4 * time.Second)
