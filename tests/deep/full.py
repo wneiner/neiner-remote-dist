@@ -20,6 +20,14 @@ GRAB="""()=>{const c=document.createElement('canvas'),g=c.getContext('2d');c.wid
 def dec(u): return np.array(Image.open(io.BytesIO(base64.b64decode(u.split(',')[1]))).convert('RGB'))
 def pic(name,im=None): # into the log: the one place it can be looked at from anywhere
     im=(im or ImageGrab.grab()).convert('RGB'); im.thumbnail((640,640)); b=io.BytesIO(); im.save(b,'JPEG',quality=55); print(f'===JPG {name}\n'+base64.b64encode(b.getvalue()).decode()+'\n===END',flush=True)
+u32=ctypes.windll.user32
+class PT(ctypes.Structure): _fields_=[('x',ctypes.c_long),('y',ctypes.c_long)]
+def name(h):
+    b=ctypes.create_unicode_buffer(200); u32.GetWindowTextW(h,b,200); c=ctypes.create_unicode_buffer(200); u32.GetClassNameW(h,c,200); d=ctypes.c_ulong(); u32.GetWindowThreadProcessId(h,ctypes.byref(d)); return f'"{b.value}" {c.value} pid {d.value}'
+u32.WindowFromPoint.restype=u32.GetAncestor.restype=u32.GetForegroundWindow.restype=ctypes.c_void_p; u32.WindowFromPoint.argtypes=[PT]; u32.GetAncestor.argtypes=[ctypes.c_void_p,ctypes.c_uint]
+for f in (u32.GetWindowTextW,u32.GetClassNameW,u32.GetWindowThreadProcessId): f.argtypes=None
+def top(): return ctypes.c_void_p(u32.GetForegroundWindow())
+def at(x,y): return ctypes.c_void_p(u32.GetAncestor(u32.WindowFromPoint(PT(x,y)),2))
 def look(g,name=None):
     t=np.array(ImageGrab.grab().convert('RGB')); x=g.evaluate(GRAB)
     if not x: return None
@@ -56,7 +64,6 @@ with sync_playwright() as p:
     n0=len(log()); txt=''.join(random.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,;:-_!?@#$%&()=+/') for _ in range(300)); t0=time.time(); typ(g,txt); g.wait_for_timeout(1200)
     got=typed(n0); ok('300 characters typed fast arrive exactly',got==txt,(len(got),got[:80],txt[:80]))
     # ---- Caps Lock differs between the two PCs
-    u32=ctypes.windll.user32; caps=lambda:u32.GetKeyState(0x14)&1
     def press(vk,sc): u32.keybd_event(vk,sc,0,0); u32.keybd_event(vk,sc,2,0); g.wait_for_timeout(300)
     def back(): g.evaluate("dispatchEvent(new Event('blur'))"); g.wait_for_timeout(100)
     back(); press(0x14,0x3a); n0=len(log()); typ(g,'abC'); g.wait_for_timeout(600); a=typed(n0); typ(g,'d'); g.wait_for_timeout(400); ok("Caps Lock was left on at their PC: what's typed is still right",a=='abC' and typed(n0)=='abCd',(a,typed(n0)))
@@ -69,7 +76,9 @@ with sync_playwright() as p:
         for k in range(40):
             g.wait_for_timeout(40); b=[l.split() for l in log()[n0-1:] if l.startswith('B ')]
             if b: break
-        slow=max(slow,k); off.append(max(abs(int(b[-1][2])-x),abs(int(b[-1][3])-y)) if b else 999)
+        slow=max(slow,k)
+        if not b: print('   lost at',x,y,'| on top there:',name(at(x,y)),'| in front:',name(top())); pic('lost click')
+        off.append(max(abs(int(b[-1][2])-x),abs(int(b[-1][3])-y)) if b else 999)
     ok('clicks land where they should, to the pixel',max(off)<=1,off); print('   off by at most',max(off),'px, the slowest took',(slow+1)*40,'ms')
     n0=len(log()); g.mouse.wheel(0,300); g.wait_for_timeout(300); ok('the wheel turns',any(l.startswith('W -') for l in log()[n0-1:]))
     # ---- movement: smooth, and sharp again right after
@@ -92,12 +101,12 @@ with sync_playwright() as p:
     T=[]
     for i in range(5):
         g.evaluate("window.__t=performance.now()"); g.evaluate("startSession(allHosts.find(h=>h.online&&h.name==='Real PC'))"); until(g,"S.connected&&mediaW()>0&&(MEDIA!==vcanvas||WC.stat.painted>0)",15000); T.append(g.evaluate("Math.round(performance.now()-window.__t)")); g.evaluate("disconnect()"); g.wait_for_timeout(1200)
-    print('   Connect to picture, five times:',T,'ms'); ok('connects in well under two seconds, every time',max(T)<2000,T)
+    print('   Connect to picture, five times:',T,'ms'); ok('connects in about a second or less, time after time',st.median(T)<1200 and max(T)<4000,T)
     # ---- no direct way at all: through a relay
     if os.environ.get('TURN_ADDR'):
         g=page(p,1500,1000,url=U,init="const R=RTCPeerConnection;window.RTCPeerConnection=function(c){return new R({...c,iceTransportPolicy:'relay'})};RTCPeerConnection.prototype=R.prototype"); login(g); until(g,"allHosts.some(h=>h.online&&h.name==='Real PC')",20000); t0=time.time(); g.evaluate("startSession(allHosts.find(h=>h.online&&h.name==='Real PC'))")
         ok('connects through a relay when nothing else works',until(g,"S.connected&&mediaW()>0&&(MEDIA!==vcanvas||WC.stat.painted>0)",20000),g.evaluate("[S.connected,document.body.innerText.slice(0,200),S.pc?.iceConnectionState]")); print(f'   after {time.time()-t0:.1f} s')
         g.wait_for_timeout(4000); q=look(g,'relay'); ok('   and is just as sharp',(q or {}).get('exact',0)>99.5,q); ok('   and says so',until(g,"S.stats.route==='relay'",5000),g.evaluate("S.stats.route")); n0=len(log()); g.evaluate("MEDIA.focus()"); typ(g,'Relay 42'); g.wait_for_timeout(600); good=typed(n0)=='Relay 42'
-        if not good: b=ctypes.create_unicode_buffer(200); u32.GetWindowTextW(u32.GetForegroundWindow(),b,200); print('   in front:',b.value,'| keys line:',g.evaluate("[S.keys?.readyState,S.keys?.bufferedAmount,document.activeElement?.id]"),'| log:',log()[-6:]); g.wait_for_timeout(3000); print('   3 s later:',typed(n0)); pic('relay typing')
+        if not good: print('   in front:',name(top()),'| keys line:',g.evaluate("[S.keys?.readyState,S.keys?.bufferedAmount,document.activeElement?.id]"),'| log:',log()[-6:]); g.wait_for_timeout(3000); print('   3 s later:',typed(n0)); pic('relay typing')
         ok('   and typing works',good,typed(n0)); ok('   no script errors',not errs(g),errs(g)); g.evaluate("disconnect()"); g.wait_for_timeout(500)
     chart.kill(); done()
