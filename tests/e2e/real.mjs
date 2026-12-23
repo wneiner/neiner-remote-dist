@@ -30,7 +30,10 @@ T = (await api("/api/login", { password: "pw" })).token; ok((await round()) < 50
 let t = Date.now(); await mf.dispose(); await zz(25000); mf = start(); await mf.ready; T = (await api("/api/login", { password: "pw" })).token;
 const back = await until(60, async () => { const { cmdId } = await api("/api/hosts/cmd", { id, cmd: "check-update" }); await zz(1500); return (await api("/api/hosts/cmdget", { cmdId })).status === "done"; });
 ok(back, `server gone for 25 s: working again ${Math.round(back / 1000)} s after it returned`);
-const file = () => JSON.parse(fs.readFileSync(process.env.ProgramData + "\\NeinerRemote\\config.json", "utf8")); await api("/api/me", { name: "Wade N" }); ok(await until(120, () => file().helper === "Wade N") && file().key === cfg.key, "a new helper name reaches the PC, and nothing else in its settings changes");
+const file = () => JSON.parse(fs.readFileSync(process.env.ProgramData + "\\NeinerRemote\\config.json", "utf8")); const was = file(); await api("/api/me", { name: "Wade N" });
+const named = await until(120, () => file().helper === "Wade N"), is = file(), diff = Object.keys({ ...was, ...is }).filter((k) => k !== "helper" && JSON.stringify(was[k]) !== JSON.stringify(is[k]));
+for (const k of diff) console.log("  differs:", k, String(was[k]).replace(/[^.]{12,}/g, (x) => x.slice(0, 6) + "…"), "->", String(is[k]).replace(/[^.]{12,}/g, (x) => x.slice(0, 6) + "…"));
+ok(named && !diff.length, `a new helper name reaches the PC in ${Math.round(named / 1000)} s, and nothing else in its settings changes`);
 ok(await until(40, async () => /for "Mom PC"/.test(logText().split("helper name: now")[1] || "") && (await round()) < 5000), "it starts over with the name by itself, and answers");
 const code = r.headers.get("x-setup-code"), other = await fetch(B + "/api/enroll", { method: "POST", body: JSON.stringify({ code, id: "someone-else" }) }); ok(other.status === 403, "the used code is worthless on another PC");
 ok(/All set!/.test(setup()), "running setup again on the same PC works"); ok(await until(40, async () => (await pc())?.online && (await round()) < 5000), "and it comes back");
