@@ -11,6 +11,7 @@ def ok(n,c,x=''):
     print(('PASS ' if c else 'FAIL ')+n+('' if c else '   '+str(x)[:400]),flush=True)
 def done(): print(f'\n{P} pass, {F} fail'); sys.stdout.flush(); import os; os._exit(1 if F else 0)
 _b={}; BROWSER=os.environ.get('BROWSER','chrome') # chrome, msedge, firefox or webkit
+CDP=BROWSER in ('chrome','msedge') # only these can be steered from below
 # A phone has no mouse: without this the styles for fingers would never be tested.
 FINGER='--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1'
 def launch(p,touch=False):

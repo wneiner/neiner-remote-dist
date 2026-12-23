@@ -44,3 +44,34 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'full-${{ matrix.os }}', path: '*-*.png', retention-days: 3 }
+  pages:
+    if: contains(github.event.head_commit.message, '[deep]') || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix: { include: [ { os: ubuntu-latest, browser: firefox }, { os: macos-latest, browser: webkit } ] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: pip install playwright pillow && python3 -m playwright install --with-deps ${{ matrix.browser }}
+      - run: ./tests/web/run.sh
+        env: { BROWSER: '${{ matrix.browser }}' }
+  iphone:
+    if: contains(github.event.head_commit.message, '[deep]') || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: pip install selenium pillow && (cd tests/web && npm install --no-audit --no-fund)
+      - run: python3 tests/deep/iphone.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: iphone, path: 'ios-*.png', retention-days: 3 }

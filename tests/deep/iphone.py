@@ -1,0 +1,54 @@
+# Real Mobile Safari in Apple's iPhone simulator, on the real page with a pretend PC inside it.
+import subprocess,json,time,sys,os,re
+sys.path.insert(0,os.path.join(os.path.dirname(__file__),'..','web'))
+W=os.path.join(os.path.dirname(__file__),'..','web'); srv=subprocess.Popen(['node','srv.mjs'],cwd=W); time.sleep(4)
+import seed,fakepc
+HOST=re.search(r"HOST=r'''(.*?)'''",open(W+'/qa.py').read(),re.S).group(1)
+P=F=0
+def ok(n,c,x=''):
+    global P,F
+    if c: P+=1
+    else: F+=1
+    print(('PASS ' if c else 'FAIL ')+n+('' if c else '   '+str(x)[:400]),flush=True)
+sh=lambda *a: subprocess.run(a,capture_output=True,text=True).stdout
+devs=[(rt,d) for rt,ds in json.loads(sh('xcrun','simctl','list','devices','available','-j'))['devices'].items() if 'iOS' in rt for d in ds if d['name'].startswith('iPhone')]
+devs.sort(key=lambda x:[int(n) for n in re.findall(r'\d+',x[0])]); rt,dev=devs[-1]; UD=dev['udid']; print('device',dev['name'],rt)
+sh('xcrun','simctl','boot',UD); print(sh('xcrun','simctl','bootstatus',UD,'-b')[-200:]); subprocess.run(['sudo','safaridriver','--enable'])
+from selenium import webdriver; from selenium.webdriver.safari.options import Options; from selenium.webdriver.common.by import By; from selenium.webdriver.common.actions.action_builder import ActionBuilder; from selenium.webdriver.common.actions.pointer_input import PointerInput; from selenium.webdriver.common.actions import interaction
+o=Options(); o.set_capability('platformName','iOS'); o.set_capability('safari:useSimulator',True); o.set_capability('safari:deviceUDID',UD)
+d=webdriver.Safari(options=o); d.set_script_timeout(30)
+pic=lambda n: sh('xcrun','simctl','io',UD,'screenshot',f'ios-{n}.png')
+js=lambda s,*a: d.execute_script('return ('+s+')',*a)
+def run(s): return d.execute_async_script("const cb=arguments[arguments.length-1];(async()=>{"+s+"})().then(x=>cb(x??null),e=>cb('ERR '+(e.stack||e)))")
+def until(s,ms=10000):
+    e=time.time()+ms/1000
+    while time.time()<e:
+        try:
+            if js(s): return True
+        except Exception: pass
+        time.sleep(.1)
+    return False
+def tap(css=None,xy=None):
+    if css: r=js("(e=>{e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})(document.querySelector(arguments[0]))",css); xy=r
+    a=ActionBuilder(d,mouse=PointerInput(interaction.POINTER_TOUCH,'f')); a.pointer_action.move_to_location(int(xy[0]),int(xy[1])); a.pointer_action.pointer_down(); a.pointer_action.pause(.05); a.pointer_action.pointer_up(); a.perform()
+try:
+    seed.seed(); pc=fakepc.PC(); time.sleep(1); print(d.capabilities.get('browserVersion'),js('navigator.userAgent'))
+    d.get('http://localhost:8790/'); run("window.errs=[];addEventListener('error',e=>errs.push(e.message));addEventListener('unhandledrejection',e=>errs.push(String(e.reason)))"); time.sleep(1); pic('1signin')
+    d.find_element(By.ID,'pw').send_keys('pw'); js("document.querySelector('#login form, form').requestSubmit()"); ok('signs in',until("!!document.querySelector('.host')")); time.sleep(1); pic('2list')
+    ok('nothing sticks out sideways',js('document.documentElement.scrollWidth<=innerWidth+1'),js('[document.documentElement.scrollWidth,innerWidth]')); ok('knows it is a phone',js('touchOnly'))
+    tap("[data-fid='m:a1']"); ok('a tap opens Manage',until("$('mgDlg')?.open")); until("!!document.querySelector('.graph')"); pic('3checkup'); ok('the dialog fits',js("(r=>r.left>=0&&r.right<=innerWidth+1)($('mgDlg').getBoundingClientRect())"))
+    tap('#mgt-programs'); ok('the program list shows',until("!!document.querySelector('.progs tbody tr')")); pic('4programs'); js("closeAllDialogs()")
+    js("$('addpc').click()"); time.sleep(.6); pic('5add'); d.find_element(By.ID,'addpcName').send_keys('Mom PC'); js("$('addpcLink').click()"); ok('makes a link to send',until("$('gen').open")); time.sleep(.4); pic('6link'); js("closeAllDialogs()"); js("$('alerts').open=true"); js("$('alerts').scrollIntoView()"); time.sleep(.5); pic('7alerts'); print('   alerts say:',js("$('alertState').textContent"))
+    # a session
+    r=run('await ('+HOST+")({video:1}); startSession({id:'a1',name:'wtbpc'}); return 1"); ok('connects to a PC',until("S.connected&&S.ctl?.readyState==='open'&&!!S.info",20000),r); time.sleep(2); js("closeAllDialogs()"); time.sleep(.5); pic('8session')
+    ok('the picture plays',until("mediaW()>0&&(MEDIA===vcanvas||video.currentTime>0.3)"),js("[MEDIA===vcanvas,video.readyState,video.paused,video.videoWidth,video.currentTime,window.VideoDecoder?1:0]"))
+    n=js("rx.input.length+rx.ctl.length+rx.keys.length"); b=js("(r=>[r.left+r.width/2,r.top+r.height/2])(MEDIA.getBoundingClientRect())"); tap(xy=b); time.sleep(.7); ok('a tap on the picture reaches the PC',js("rx.input.length+rx.ctl.length+rx.keys.length")>n,js("[rx.input.length,rx.keys.length]")); print('   sent',js("JSON.stringify([rx.input.slice(-4),rx.keys.slice(-4)])"))
+    js("openBar()"); time.sleep(.5); pic('9bar'); 
+    for n in ('tools','share','settings'): js(f"Panels.open('{n}')"); time.sleep(.5); pic('p-'+n); ok(n+' fits',js("[...document.querySelectorAll('.panel,.sheet[open]')].filter(e=>e.offsetWidth).every(e=>{const r=e.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1})"))
+    js("Panels.closeAll()"); ok('no script errors',js('errs')==[],js('errs')); js("disconnect()"); ok('and back to the list',until("!inSession"))
+except Exception as e:
+    ok('the run itself',False,repr(e)); pic('error')
+print(f'\n{P} pass, {F} fail'); 
+try: d.quit()
+except Exception: pass
+srv.kill(); os._exit(1 if F else 0)
