@@ -102,9 +102,14 @@ Set-ItemProperty $pol ConsentPromptBehaviorAdmin 2; Set-ItemProperty $pol Prompt
 # asked for by a standard user, like a parent's account: Windows wants an administrator's password
 Set-Content C:\ask.ps1 "Start-Process cmd.exe '/c whoami /groups > C:\uac.txt' -Verb RunAs"
 Set-Content C:\asker.ps1 "Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\ask.ps1' -WorkingDirectory C:\ -Credential (New-Object PSCredential 'planter', (ConvertTo-SecureString '$evil' -AsPlainText -Force))"
+"create vdisk file=C:\small.vhd maximum=24`nselect vdisk file=C:\small.vhd`nattach vdisk`ncreate partition primary`nformat fs=fat32 quick`nassign letter=V" | Set-Content C:\dp.txt; diskpart /s C:\dp.txt | Select-Object -Last 2
 & .\b\e2eviewer.exe http://127.0.0.1:8099 $pw session.h264
 Check ($LASTEXITCODE -eq 0) 'remote session through the lock screen'
 Get-Content "$pd\agent.log", "$pd\service.log" -Tail 25
+"--- the app is killed"
+$old = (Get-CimInstance Win32_Process -Filter "Name='neiner-remote.exe'" | Where-Object CommandLine -like '*agent*').ProcessId; Stop-Process -Id $old -Force
+Check (WaitFor 30 { $n = (Get-CimInstance Win32_Process -Filter "Name='neiner-remote.exe'" | Where-Object CommandLine -like '*agent*').ProcessId; $n -and $n -ne $old }) 'it is running again within seconds'
+Check ((Cmd 'stats' '' 40).ok) 'and answers'
 "--- waking another PC"
 $mac = (State).polls[0].info.mac; Check ($mac -match '^([0-9a-f]{2}:){5}[0-9a-f]{2}$') "knows its own hardware address"
 $r = Cmd 'wake' '02:00:00:aa:bb:cc' 30; $r.out; Check ($r.ok -and $r.out -match 'sent [1-9]') 'sends the wake-up packet'

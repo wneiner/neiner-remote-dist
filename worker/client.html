@@ -284,7 +284,7 @@ button.pill{min-height:var(--ctl);color:var(--text)}
 #bartab .icon{transform:rotate(90deg)}
 @media (pointer:coarse){#bartab{height:28px}}
 #bar.tuck ~ #bartab,#bar.closed ~ #bartab{display:flex}
-#session.ov #bartab{display:none}
+#session.ov #bartab,#session.mode #bartab,#session.mode #fab{display:none}
 @media (hover:hover){#bartab:hover{border-color:var(--line-strong);color:var(--acc)}}
 
 #xkeys{position:absolute;left:0;right:0;bottom:var(--kb);z-index:var(--z-bar);display:flex;align-items:center;gap:var(--s1);overflow-x:auto;scrollbar-width:none;touch-action:pan-x;
@@ -2882,12 +2882,12 @@ function startMode(...bar) {
   if (!active()) { notify("Connect to the PC first", { level: "warn" }); return null; }
   if (S.info?.version && verLt(S.info.version, "0.3.15")) { notify("This needs a newer version on that PC. It updates by itself.", { level: "warn", ms: 5000 }); return null; }
   closeChrome(); releaseInputs();
-  $("cover").hidden = false; $("modebar").hidden = false;
+  $("cover").hidden = false; $("modebar").hidden = false; session.classList.add("mode");
   $("modebar").replaceChildren(...bar, el("button", { type: "button", class: "btn", text: "Done", on: { click: endMode } }));
   return $("cover");
 }
 function endMode() {
-  const c = $("cover"); c.hidden = true; c.replaceChildren(); $("modebar").hidden = true;
+  const c = $("cover"); c.hidden = true; c.replaceChildren(); $("modebar").hidden = true; session.classList.remove("mode");
   c.onpointerdown = c.onpointermove = c.onpointerup = c.onpointercancel = null;
 }
 addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("cover").hidden) { e.preventDefault(); e.stopImmediatePropagation(); endMode(); } }, true);
@@ -2896,7 +2896,7 @@ function startDraw() {
   let color = Store.get("ink", 0xff3b5c), id = 0, pts = [], t = 0;
   const cols = [[0xff3b5c, "Red"], [0xffd02e, "Yellow"], [0x35e08a, "Green"], [0x46a6ff, "Blue"]].map(([c, name]) => el("button", { type: "button", class: "ink", "aria-label": name, "data-c": c, "aria-pressed": String(c === color), style: "--c:#" + c.toString(16).padStart(6, "0"),
     on: { click: () => { color = c; Store.set("ink", c); for (const b of cols) b.setAttribute("aria-pressed", String(+b.dataset.c === c)); } } }));
-  const c = startMode(el("span", { text: "Draw on their screen" }), ...cols); if (!c) return;
+  const c = startMode(el("span", { class: "wide", text: "Draw on their screen" }), ...cols); if (!c) return;
   const flush = () => { t = 0; if (pts.length) ctl({ cmd: "ink", id, color, pts }); pts = []; };
   const add = (e) => { for (const x of (e.getCoalescedEvents?.() || []).concat(e)) pts.push(...toNorm(x.clientX, x.clientY)); if (!t) t = setTimeout(flush, 25); };
   c.onpointerdown = (e) => { if (id || !e.isPrimary) return; e.preventDefault(); c.setPointerCapture(e.pointerId); id = ++inkId % 2e9; add(e); };

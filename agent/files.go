@@ -68,7 +68,7 @@ func userHome() string {
 }
 
 func cleanName(n string) string {
-	n = filepath.Base(strings.ReplaceAll(n, "\\", "/"))
+	n = n[strings.LastIndexAny(n, `/\`)+1:] // not filepath.Base: it takes the "12:" of "12:30 notes.txt" for a drive
 	n = strings.Map(func(r rune) rune {
 		if strings.ContainsRune(`<>:"/\|?*`, r) || r < 32 {
 			return '_'

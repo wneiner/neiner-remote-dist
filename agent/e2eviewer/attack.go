@@ -5,16 +5,20 @@ package main
 // of these the PC must still be fine and the good requests must still work.
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"math/rand"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -45,8 +49,10 @@ type attack struct {
 	clipBuf strings.Builder
 	clipMax int
 	blocked bool
-	infos   int
-	shape   map[string]any
+
+	watching int
+	infos    int
+	shape    map[string]any
 }
 
 func newAttack() *attack {
@@ -68,13 +74,14 @@ func (a *attack) onCtl(b []byte) {
 	var m struct {
 		T, Text       string
 		More, Blocked bool
+		Viewers       int
 	}
 	json.Unmarshal(b, &m)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	switch m.T {
 	case "info":
-		a.blocked = m.Blocked
+		a.blocked, a.watching = m.Blocked, m.Viewers
 		a.infos++
 	case "shape":
 		a.shape = nil
@@ -90,6 +97,52 @@ func (a *attack) onCtl(b []byte) {
 }
 
 func (a *attack) isBlocked() bool { a.mu.Lock(); defer a.mu.Unlock(); return a.blocked }
+
+func (a *attack) viewers() int { a.mu.Lock(); defer a.mu.Unlock(); return a.watching }
+
+// second is another viewer in a process of its own: it watches for a moment and then dies.
+func second() {
+	sid = "e2e-second"
+	pc, _ := webrtc.NewPeerConnection(webrtc.Configuration{})
+	var frames, key atomic.Int64
+	pc.OnDataChannel(func(d *webrtc.DataChannel) {
+		d.OnMessage(func(m webrtc.DataChannelMessage) {
+			if d.Label() == "vstream" && len(m.Data) > 16 {
+				frames.Add(1)
+				key.Add(int64(m.Data[1] & 1))
+			}
+		})
+	})
+	post("/t/host", map[string]any{"t": "connect", "sid": sid, "opts": map[string]any{"fps": 30, "kbps": 4000, "maxw": 1280, "maxh": 1280, "vmode": "wc"}})
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end) && (frames.Load() < 30 || key.Load() == 0); time.Sleep(200 * time.Millisecond) {
+		r, err := http.Get(server + "/t/client?" + sid)
+		if err != nil {
+			continue
+		}
+		var msgs []struct{ Type, SDP string }
+		json.NewDecoder(r.Body).Decode(&msgs)
+		r.Body.Close()
+		for _, m := range msgs {
+			if m.Type != "offer" {
+				continue
+			}
+			pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeOffer, SDP: m.SDP})
+			ans, _ := pc.CreateAnswer(nil)
+			done := webrtc.GatheringCompletePromise(pc)
+			pc.SetLocalDescription(ans)
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+			}
+			post("/t/host", map[string]any{"t": "signal", "sid": sid, "data": map[string]any{"type": "answer", "sdp": pc.LocalDescription().SDP}})
+		}
+	}
+	fmt.Printf("%d frames, %d of them whole pictures", frames.Load(), key.Load())
+	if frames.Load() < 30 || key.Load() == 0 {
+		os.Exit(1)
+	}
+	os.Exit(0) // no goodbye
+}
 
 func (a *attack) next(d time.Duration) (fileMsg, bool) {
 	select {
@@ -175,7 +228,6 @@ func ps(script string) string {
 var (
 	user32  = syscall.NewLazyDLL("user32.dll")
 	keyDown = user32.NewProc("GetAsyncKeyState")
-	spi     = user32.NewProc("SystemParametersInfoW")
 )
 
 func (a *attack) run(ctl, keys, inp *webrtc.DataChannel, frames func() int64, desk func() string, key func(byte), check func(bool, string), say func(string, ...any)) {
@@ -243,7 +295,7 @@ func (a *attack) run(ctl, keys, inp *webrtc.DataChannel, frames func() int64, de
 	data := make([]byte, 200000)
 	rand.Read(data)
 	bad := ""
-	for i, t := range [][2]string{{"plain.bin", "plain.bin"}, {"plain.bin", "plain (1).bin"}, {"NUL", "_NUL"}, {"con.txt", "_con.txt"}, {"dots. . .", "dots"}, {`..\..\Windows\evil.txt`, "evil.txt"}, {"a:b?*.txt", "a_b__.txt"},
+	for i, t := range [][2]string{{"plain.bin", "plain.bin"}, {"plain.bin", "plain (1).bin"}, {"NUL", "_NUL"}, {"con.txt", "_con.txt"}, {"dots. . .", "dots"}, {`..\..\Windows\evil.txt`, "evil.txt"}, {"12:30 a?*.txt", "12_30 a__.txt"},
 		{"\U0001F600 é ж.txt", "\U0001F600 é ж.txt"}, {strings.Repeat("n", 300) + ".txt", strings.Repeat("n", 176) + ".txt"}} {
 		r := a.put(t[0], dir, data, len(data), 100+i)
 		got, _ := os.ReadFile(filepath.Join(dir, t[1]))
@@ -291,6 +343,34 @@ func (a *attack) run(ctl, keys, inp *webrtc.DataChannel, frames func() int64, de
 	_, e = a.get(`C:\nope.txt`, 501)
 	check(e != "" && e != "no answer", "downloading nothing: says so")
 
+	h, herr := syscall.CreateFile(syscall.StringToUTF16Ptr(dir+`\down.bin`), syscall.GENERIC_READ, 0, nil, syscall.OPEN_EXISTING, 0, 0)
+	_, e = a.get(dir+`\down.bin`, 502)
+	check(herr == nil && strings.Contains(e, "open in another program"), "a file somebody has open: says so")
+	syscall.CloseHandle(h)
+	if _, err := os.Stat(`V:\`); err == nil { // a tiny disk made for this test
+		r = a.put("toobig.bin", `V:\`, src, len(src), 503)
+		_, serr = os.Stat(`V:\toobig.bin`)
+		check(strings.Contains(r.Error, "full") && os.IsNotExist(serr), "their disk is full: says so and cleans up: "+r.Error)
+		for len(a.files) > 0 {
+			<-a.files
+		}
+		r = a.put("fits.bin", `V:\`, data, len(data), 504)
+		check(r.PutOK != "", "and a file that fits still arrives "+r.Error)
+	} else {
+		say("no small disk to fill up: %v", err)
+	}
+
+	// ---- somebody else connects too, then disappears without a word
+	f0 := frames()
+	out, serr := exec.Command(os.Args[0], server, "second").CombinedOutput()
+	say("second viewer: %s", strings.TrimSpace(string(out)))
+	check(serr == nil, "a second viewer gets its own picture")
+	check(frames() > f0+20, "and the first one's goes on")
+	check(wait(5*time.Second, func() bool { return a.viewers() == 2 }), "the PC counts two")
+	t0 := time.Now()
+	check(wait(40*time.Second, func() bool { return a.viewers() == 1 }), "and notices when one vanishes")
+	say("noticed after %.0f s", time.Since(t0).Seconds())
+
 	// ---- clipboard
 	long := strings.Repeat("Zeile é 😀 0123456789\r\n", 12000)
 	os.WriteFile(`C:\nr-clip.txt`, []byte(long), 0o644)
@@ -337,19 +417,28 @@ func (a *attack) run(ctl, keys, inp *webrtc.DataChannel, frames func() int64, de
 	st, _, _ := keyDown.Call(0x10)
 	check(st&0x8000 == 0, "Shift isn't stuck after 200 presses in a flood of mouse moves")
 
-	// ---- an enlarged pointer
-	spi.Call(0x2029, 0, 256, 1)
-	ok := wait(6*time.Second, func() bool {
+	// ---- an enlarged pointer, as some people set it to find it again
+	big2 := exec.Command("powershell", "-NoProfile", "-STA", "-Command", "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=New-Object Drawing.Bitmap 240,240; $g=[Drawing.Graphics]::FromImage($b); $g.Clear('Red'); $g.FillEllipse([Drawing.Brushes]::Lime,20,20,200,200); $f=New-Object Windows.Forms.Form; $f.TopMost=$true; $f.StartPosition='Manual'; $f.Location='100,100'; $f.Size='600,500'; $f.Cursor=New-Object Windows.Forms.Cursor $b.GetHicon(); $t=New-Object Windows.Forms.Timer; $t.Interval=9000; $t.Add_Tick({$f.Close()}); $t.Start(); $null=$f.ShowDialog()")
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(e), "PSMODULEPATH=") {
+			big2.Env = append(big2.Env, e)
+		}
+	}
+	big2.Start()
+	ok := wait(8*time.Second, func() bool {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		w, _ := a.shape["w"].(float64)
-		inp.Send([]byte{1, byte(rand.Intn(255)), 90, byte(rand.Intn(255)), 90})
+		inp.Send([]byte{1, byte(rand.Intn(255)), 100, byte(rand.Intn(255)), 110})
 		return w > 110
 	})
 	a.mu.Lock()
 	say("big pointer: arrived=%v %vx%v png=%v", ok, a.shape["w"], a.shape["h"], a.shape["png"] != nil)
+	pb, _ := base64.StdEncoding.DecodeString(fmt.Sprint(a.shape["png"]))
+	pic, perr := png.Decode(bytes.NewReader(pb))
 	a.mu.Unlock()
-	spi.Call(0x2029, 0, 32, 1)
+	check(ok && perr == nil && pic.Bounds().Dx() == 240 && fmt.Sprint(pic.At(120, 120)) == "{0 255 0 255}", fmt.Sprintf("a pointer of 240 pixels comes over right (%v)", perr))
+	big2.Wait()
 
 	// ---- blocking their mouse and keyboard
 	ctl.SendText(`{"cmd":"block","on":true}`)

@@ -26,9 +26,7 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-const sid = "e2e-session"
-
-var server string
+var sid, server = "e2e-session", ""
 
 func post(path string, v any) {
 	b, _ := json.Marshal(v)
@@ -39,6 +37,10 @@ func post(path string, v any) {
 
 func main() {
 	server = os.Args[1]
+	if os.Args[2] == "second" {
+		second()
+		return
+	}
 	password := os.Args[2]
 	out, err := os.Create(os.Args[3])
 	if err != nil {
@@ -148,7 +150,7 @@ func main() {
 	post("/t/host", map[string]any{"t": "connect", "sid": sid, "opts": map[string]any{"fps": 30, "kbps": 4000, "maxw": 1280, "maxh": 1280, "vmode": "wc"}})
 	go func() {
 		for {
-			r, err := http.Get(server + "/t/client")
+			r, err := http.Get(server + "/t/client?" + sid)
 			if err != nil {
 				time.Sleep(300 * time.Millisecond)
 				continue
@@ -449,7 +451,7 @@ func (x *extras) run(c *webrtc.DataChannel, check func(bool, string), say func(s
 	select {
 	case t := <-x.text:
 		say("read text in %.1f s: %q", time.Since(t0).Seconds(), t)
-		check(strings.Contains(strings.ToLower(t), "printer still jamming") && !strings.Contains(t, "CLIXML"), "copies text out of the picture")
+		check(strings.Contains(strings.ToLower(t), "message number 8") && !strings.Contains(t, "CLIXML"), "copies text out of the picture")
 	case <-time.After(40 * time.Second):
 		check(false, "copies text out of the picture")
 	}
