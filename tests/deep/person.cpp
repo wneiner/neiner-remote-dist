@@ -1,8 +1,8 @@
 // Plays the person at the PC. Windows only lets a program click on a window of the system if it runs as
 // the system too, on the person's screen, hence the detour. All of it is started as SYSTEM, from a scheduled task.
 //   person.exe go C:\\person.txt     moves the real pointer and clicks with it: a line like m 400 30;d;m 380 60;u
-//   person.exe shell USER PASSWORD   signs USER in the way Windows does at the sign-in screen and starts the desktop
-//                                    with that sign-in: an administrator then has to be asked before anything runs as one
+//   person.exe shell USER PASSWORD   signs USER in the way Windows does at the sign-in screen and opens the Run box on
+//                                    Windows+R with that sign-in: Windows then has to ask before anything runs as administrator
 //                                    (the test machine's own desktop runs as administrator, so it never asks)
 #include <windows.h>
 #include <wtsapi32.h>
@@ -23,15 +23,10 @@ static int run(HANDLE d, char* cmd, DWORD wait, DWORD flags, void* env) {
     if (!CreateProcessAsUserA(d, nullptr, cmd, nullptr, nullptr, FALSE, flags, env, nullptr, &si, &pi)) { printf("start failed %lu\n", GetLastError()); return 3; }
     WaitForSingleObject(pi.hProcess, wait); return 0;
 }
-enum { SAY, END, END_ADMIN };
-static int desktops(int what) { // counts the running desktops, says which kind they are, or ends them
+static int endDesktops() {
     int n = 0; PROCESSENTRY32 e{}; e.dwSize = sizeof e; HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    for (BOOL more = Process32First(all, &e); more; more = Process32Next(all, &e)) {
-        if (_stricmp(e.szExeFile, "explorer.exe")) continue;
-        n++; HANDLE p = OpenProcess(PROCESS_ALL_ACCESS, FALSE, e.th32ProcessID), t; DWORD up = 9, got;
-        if (OpenProcessToken(p, TOKEN_QUERY, &t)) { GetTokenInformation(t, TokenElevation, &up, sizeof up, &got); CloseHandle(t); }
-        if (what == END || (what == END_ADMIN && up)) TerminateProcess(p, 1); else if (what == SAY) printf("desktop %lu administrator %lu\n", e.th32ProcessID, up);
-        CloseHandle(p);
+    for (BOOL more = Process32First(all, &e); more; more = Process32Next(all, &e)) if (!_stricmp(e.szExeFile, "explorer.exe")) {
+        n++; HANDLE p = OpenProcess(PROCESS_TERMINATE, FALSE, e.th32ProcessID); TerminateProcess(p, 1); CloseHandle(p);
     }
     CloseHandle(all); return n;
 }
@@ -55,13 +50,21 @@ int main(int n, char** a) {
         printf("session %d\n", SetTokenInformation(t, TokenSessionId, &s, sizeof s));
         BYTE u[256]; GetTokenInformation(t, TokenUser, u, sizeof u, &got); PSID sid = ((TOKEN_USER*)u)->User.Sid;
         allow(GetProcessWindowStation(), sid, WINSTA_ALL_ACCESS | READ_CONTROL); allow(GetThreadDesktop(GetCurrentThreadId()), sid, 0x1ff | READ_CONTROL);
-        void* env = nullptr; CreateEnvironmentBlock(&env, t, FALSE); char cmd[] = "C:\\Windows\\explorer.exe";
-        // Windows brings its own back at once, so for a moment it can't be started at all
+        void* env = nullptr; CreateEnvironmentBlock(&env, t, FALSE);
+        // The desktop itself only runs with the sign-in the machine started with, so it is closed for good, and what is
+        // needed of it, the Run box on Windows+R, is opened by this program with the new sign-in.
         const char *key = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\explorer.exe", none[] = "C:\\Windows\\System32\\rundll32.exe";
         RegSetKeyValueA(HKEY_LOCAL_MACHINE, key, "Debugger", REG_SZ, none, sizeof none);
-        for (int quiet = 0, i = 0; quiet < 8 && i < 60; i++, Sleep(500)) quiet = desktops(END) ? 0 : quiet + 1;
-        RegDeleteTreeA(HKEY_LOCAL_MACHINE, key);
-        int r = run(t, cmd, 5000, CREATE_UNICODE_ENVIRONMENT, env); desktops(END_ADMIN); Sleep(3000); desktops(SAY); return r;
+        for (int quiet = 0, i = 0; quiet < 6 && i < 60; i++, Sleep(500)) quiet = endDesktops() ? 0 : quiet + 1;
+        char me[MAX_PATH], cmd[400]; GetModuleFileNameA(nullptr, me, MAX_PATH); snprintf(cmd, sizeof cmd, "\"%s\" runbox x", me);
+        return run(t, cmd, 1000, CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW, env);
+    }
+    if (!strcmp(a[1], "runbox")) {
+        CoInitialize(nullptr); HANDLE t; DWORD up = 9, got; OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &t); GetTokenInformation(t, TokenElevation, &up, sizeof up, &got);
+        auto box = (void(WINAPI*)(HWND, HICON, LPCWSTR, LPCWSTR, LPCWSTR, UINT))(void*)GetProcAddress(LoadLibraryA("shell32.dll"), (LPCSTR)61);
+        BOOL ok = RegisterHotKey(nullptr, 1, MOD_WIN, 'R'); FILE* f = fopen("C:\\Users\\Public\\runbox.log", "w"); if (f) { fprintf(f, "runbox ready %d administrator %lu", ok && box, up); fclose(f); }
+        MSG m; while (GetMessage(&m, nullptr, 0, 0)) if (m.message == WM_HOTKEY) box(nullptr, nullptr, nullptr, nullptr, nullptr, 0);
+        return 0;
     }
     SetProcessDPIAware();
     char buf[4000]{}; FILE* f = fopen(a[2], "r"); if (!f) return 4; fread(buf, 1, sizeof buf - 1, f); fclose(f);

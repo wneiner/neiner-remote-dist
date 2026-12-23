@@ -7,12 +7,13 @@ Check (WaitFor 40 { @(Hosts).Count -and @(Hosts)[0].info.version -eq '0.3.10' })
 $id = @(Hosts)[0].id
 # ask before anything gets admin rights, on the separate dark screen, as every Windows does out of the box
 $k = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; "UAC was: $((Get-ItemProperty $k | Select-Object EnableLUA, ConsentPromptBehaviorAdmin, PromptOnSecureDesktop | ConvertTo-Json -Compress))"
-Set-ItemProperty $k ConsentPromptBehaviorAdmin 5; Set-ItemProperty $k PromptOnSecureDesktop 1; Set-ItemProperty $k FilterAdministratorToken 1 -Type DWord; Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' AutoRestartShell 0 -Type DWord
-# The desktop of a test machine runs as administrator and never asks. Start it again the way a normal sign-in does.
+Set-ItemProperty $k ConsentPromptBehaviorAdmin 5; Set-ItemProperty $k PromptOnSecureDesktop 1; Set-ItemProperty $k FilterAdministratorToken 1 -Type DWord
+# The desktop of a test machine runs as administrator and never asks. So the Run box is opened with a normal sign-in instead.
+Copy-Item b\person.exe C:\Users\Public\
 function AsPerson($user, $pw) {
-  Remove-Item C:\person.log -ErrorAction SilentlyContinue
-  $null = Register-ScheduledTask person -Force -User SYSTEM -RunLevel Highest -Action (New-ScheduledTaskAction -Execute "$PWD\b\person.exe" -Argument "shell $user $pw"); Start-ScheduledTask person; $null = WaitFor 70 { (Get-Content C:\person.log -ErrorAction SilentlyContinue) -match 'sign-in: [12]|failed|desktop' }; Start-Sleep 1
-  $l = Get-Content C:\person.log -ErrorAction SilentlyContinue; Write-Host ($l -join '; '); ($l -match 'administrator 0') -and !($l -match 'administrator 1')
+  Remove-Item C:\person.log, C:\Users\Public\runbox.log -ErrorAction SilentlyContinue
+  $null = Register-ScheduledTask person -Force -User SYSTEM -RunLevel Highest -Action (New-ScheduledTaskAction -Execute C:\Users\Public\person.exe -Argument "shell $user $pw"); Start-ScheduledTask person; $null = WaitFor 70 { (Test-Path C:\Users\Public\runbox.log) -or (Get-Content C:\person.log -ErrorAction SilentlyContinue) -match 'sign-in: [12]|failed' }; Start-Sleep 1
+  $l = Get-Content C:\person.log, C:\Users\Public\runbox.log -ErrorAction SilentlyContinue; Write-Host ($l -join '; '); [bool]($l -match 'runbox ready 1 administrator 0')
 }
 $pw = 'Aa1' + [guid]::NewGuid().ToString('N').Substring(0, 14)
 net user $env:USERNAME $pw | Out-Null; $asked = AsPerson $env:USERNAME $pw
@@ -20,7 +21,7 @@ if (!$asked) { # the built-in administrator is never asked on some versions: a s
   net user Mom $pw /add | Out-Null; net localgroup Administrators Mom /add | Out-Null; icacls $env:USERPROFILE /grant 'Mom:(OI)(CI)RX' /q | Out-Null
   $asked = AsPerson Mom $pw
 }
-Check $asked 'the desktop runs without administrator rights, like at home'
+Check $asked 'the Run box opens without administrator rights, like at home'
 Start-Sleep 5
 pip install -q playwright pillow numpy 2>&1 | Select-Object -Last 1
 $env:BROWSER = 'msedge'; $env:PYTHONIOENCODING = 'utf-8'; python tests/deep/old.py 2>&1 | ForEach-Object { "$_" }; if ($LASTEXITCODE) { $script:fail++ }
