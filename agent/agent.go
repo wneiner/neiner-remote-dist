@@ -1612,6 +1612,7 @@ func runAgent(foreground bool) {
 	}
 	go keepHistory()
 	go watchHealth(cfg, sig)
+	go refreshHelpIcon(cfg.Helper)
 
 	var shutOnce sync.Once
 	shutdown := func(reason string) {
@@ -1638,6 +1639,9 @@ func runAgent(foreground bool) {
 	pending := map[string]*connecting{}
 	tomb := map[string]time.Time{} // sids that said bye (possibly before their peer existed)
 	handle := func(resp hostMsgs) {
+		if resp.Helper != "" && resp.Helper != cfg.Helper && !foreground {
+			go renameHelper(resp.Helper, func() bool { return st.viewers.Load() > 0 }, shutdown)
+		}
 		if len(resp.Cmds) > 0 {
 			runTileCmds(resp.Cmds, sig, cfg, st)
 		}

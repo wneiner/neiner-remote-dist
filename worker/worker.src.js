@@ -9,7 +9,7 @@
 //   TURN_KEY_TOKEN  optional secret: Cloudflare Realtime TURN API token
 //   AGENT           optional: R2 bucket used for updates only if no release is set
 //   UPDATE_PUBKEY   optional: overrides the built-in update public key in installers
-//   HELPER          optional: name shown on the host's screen as who can help (e.g. "Wade")
+//   HELPER          optional: who helps, as PCs show it, until a name is set on the page
 // A message goes straight down the PC's line, or waits in a D1 mailbox when there is none.
 // Media never touches the Worker: it flows browser <-> host over WebRTC (DTLS-SRTP).
 
@@ -89,7 +89,7 @@ async function ensureSchema(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS pckeys (id TEXT PRIMARY KEY, gen INTEGER NOT NULL)"),
     // Setup codes: what a downloaded installer trades for its PC's key. Only a hash is kept.
     db.prepare("CREATE TABLE IF NOT EXISTS enroll (code TEXT PRIMARY KEY, name TEXT, pc TEXT, exp INTEGER NOT NULL)"),
-    // settings: totp / totp_pending (sign-in codes, off until set up), pcsecret, sharedoff, vapid.
+    // settings: totp / totp_pending (sign-in codes, off until set up), pcsecret, sharedoff, vapid, me.
     db.prepare("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL)"),
     // Devices that want alerts, and PCs someone wants to hear about as soon as they're back on.
     db.prepare("CREATE TABLE IF NOT EXISTS subs (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL)"),
@@ -206,6 +206,7 @@ export class Hub {
       for (const ws of this.live(id)) try { ws.send(text); ok = true; } catch { /* closing */ }
       return json({ ok });
     }
+    if (url.pathname === "/all") { const text = await req.text(); for (const ws of this.state.getWebSockets()) try { ws.send(text); } catch { /* closing */ } return json({ ok: true }); }
     if (url.pathname === "/online") {
       return json({ ids: [...new Set(this.state.getWebSockets().filter((w) => this.fresh(w)).map((w) => this.state.getTags(w)[0]))] });
     }
@@ -229,6 +230,7 @@ export class Hub {
     if (m?.t !== "hb") return;
     try { // a hiccup in the database must not cost the PC its line; the next heartbeat makes up for it
       await saveHost(this.env.DB, id, m.name, m.info, ip, own).run();
+      if (m.first) { const me = await setting(this.env.DB, "me"); if (me?.name) ws.send(JSON.stringify({ msgs: [], cmds: [], helper: me.name })); }
       if (m.first) await backOn(this.env, id, await this.env.DB.prepare(BACK).bind(id).all());
       for (let more = m.first ? 6 : 0; more > 0; more--) { // just connected: hand over whatever was waiting
         const { msgs, cmds } = await waiting(this.env.DB, id);
@@ -370,6 +372,7 @@ async function totpStep(secret, code) {
   return 0;
 }
 async function setting(db, k) { const r = await db.prepare("SELECT v FROM settings WHERE k = ?").bind(k).first(); return r ? { ...JSON.parse(r.v), raw: r.v } : null; }
+const helperName = async (env, db) => (await setting(db, "me"))?.name || env.HELPER || ""; // who helps, as the PCs show it
 const putSetting = (db, k, v) => db.prepare("INSERT INTO settings (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2").bind(k, JSON.stringify(v)).run();
 // Checks an app code or a recovery code and uses it up, so neither works twice.
 async function useCode(db, env, t, input) {
@@ -506,7 +509,7 @@ const cleanCode = (t) => String(t || "").toUpperCase().replace(/[018]/g, (c) => 
 const html = (t) => String(t).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 // /get/CODE is what gets sent to a parent: one button and three steps, no sign-in, no script.
 async function getPage(req, env, db, path) {
-  const [, , raw, file] = path.split("/"), code = cleanCode(raw), who = html(env.HELPER || "The person who sent you this link"), whom = html(env.HELPER || "the person who sent you this link");
+  const [, , raw, file] = path.split("/"), code = cleanCode(raw), me = await helperName(env, db), who = html(me || "The person who sent you this link"), whom = html(me || "the person who sent you this link");
   const page = (title, body, status = 200) => new Response(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="color-scheme" content="light dark"><title>${title}</title><link rel="icon" href="/icon-192.png"><meta property="og:title" content="${title}"><meta property="og:description" content="Open this on the computer that needs help."><style>
 :root{--bg:#f6f7f8;--card:#fff;--ink:#14171c;--dim:#59616d;--line:#dde1e6;--acc:#0a7a4b;--on:#fff}@media(prefers-color-scheme:dark){:root{--bg:#0b0d10;--card:#14171c;--ink:#e7eaee;--dim:#9aa3af;--line:#262b34;--acc:#4de0a0;--on:#04130c}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.55 system-ui,"Segoe UI",sans-serif}main{max-width:600px;margin:0 auto;padding:max(6vh,24px) 20px 48px}h1{font-size:30px;line-height:1.2;margin:0 0 12px;text-wrap:balance}p{margin:0 0 20px;color:var(--dim)}
@@ -519,7 +522,7 @@ ol{list-style:none;margin:28px 0;padding:0;counter-reset:s}li{counter-increment:
   if (!row) { await guard.wrong(); return page("This link doesn't work any more", `<h1>This link doesn't work any more</h1><p>It's too old, or a part of it got lost on the way. Ask ${whom} to send you a new one.</p>`, 404); }
   if (row.pc) return page("This link was already used", `<h1>This link was already used</h1><p>If this computer has a small pill icon by the clock, you're all set. Otherwise ask ${whom} to send you a new link: each one works for one computer.</p>`, 410);
   if (file) return installer(dashed(code));
-  const ua = req.headers.get("user-agent") || "", title = `Let ${env.HELPER ? who : "someone you trust"} help with this computer`;
+  const ua = req.headers.get("user-agent") || "", title = `Let ${me ? who : "someone you trust"} help with this computer`;
   if (!/Windows NT/.test(ua) || /Phone|Xbox/.test(ua)) return page(title, `<h1>Open this on the computer that needs help</h1><p>This page sets up a Windows PC, so it has to be opened there. The easiest way is to send yourself the link by email and open that email on the PC.</p><div class="box"><b>Or type this address on that PC</b><span>${html(new URL(req.url).host)}/get/${dashed(code)}</span></div>`);
   return page(title, `<h1>${title}</h1><p>${who} can then see this screen and help from far away. You always see it when someone is connected, and you can stop it at any time.</p><a class="go" href="/get/${dashed(code)}/setup">Download</a><ol><li><b>Open the file you just downloaded</b><span>It's in the top right corner of this window, or in your Downloads folder.</span></li><li><b>If Windows says it protected your PC</b><span>Click <strong>More info</strong>, then <strong>Run anyway</strong>. It says that about files it hasn't seen often.</span></li><li><b>Click Yes when Windows asks</b><span>That's all. A small pill icon shows up by the clock.</span></li></ol><small>This link is only for this computer and works for seven days. Didn't expect it? Close this page, nothing has happened yet.</small>`);
 }
@@ -625,7 +628,7 @@ async function route(req, env, ctx) {
         await guard.wrong();
         return json({ error: "That setup code isn't valid any more. Download a new installer." }, 403);
       }
-      return json({ key: await issuePcKey(db, body.id), name: hit.name, helper: env.HELPER || "" });
+      return json({ key: await issuePcKey(db, body.id), name: hit.name, helper: await helperName(env, db) });
     }
     const host = await hostAuth(req, env, db, p === "/api/host/ws");
     const isHost = !!host;
@@ -643,6 +646,7 @@ async function route(req, env, ctx) {
         for (const h of results) h.info = parseInfo(h.info);
         await markOnline(env, results);
         return json({
+          me: await helperName(env, db),
           hosts: results.map((h) => {
             const age = Math.max(0, now - h.last_seen);
             return { id: h.id, name: (h.alias && h.alias.trim()) || h.name, realName: h.name, info: h.info, online: age < ONLINE_MS, age, chat: h.chat || 0, help: h.help ? Math.max(0, now - h.help) : undefined, watch: !!h.watch, wake: age >= ONLINE_MS && wakers(results, h, now).length > 0 };
@@ -676,6 +680,14 @@ async function route(req, env, ctx) {
         if (!c) return json({ error: "gone" }, 404);
         if (["peek", "programs", "history"].includes(c.cmd) && c.result) await db.prepare("DELETE FROM cmds WHERE id = ?").bind(Number(body.cmdId) || 0).run();
         return json(c);
+      }
+      // The name PCs show for whoever helps. PCs with an open line hear about it right away.
+      if (p === "/api/me") {
+        const name = String(body.name || "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 40);
+        if (!name) return json({ error: "Type a name first." }, 400);
+        await putSetting(db, "me", { name });
+        if (env.HUB) ctx.waitUntil(hubCall(env, "/all", { msgs: [], cmds: [], helper: name }).catch(() => {}));
+        return json({ me: name });
       }
       // Alerts for the device that asks. Its address comes from the browser and is only ever a push service.
       if (p === "/api/alerts") {

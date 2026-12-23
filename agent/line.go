@@ -26,6 +26,8 @@ import (
 type hostMsgs struct {
 	Msgs []signalMsg `json:"msgs"`
 	Cmds []tileCmd   `json:"cmds"`
+
+	Helper string `json:"helper"` // the helper's name, when it's set on the dashboard
 }
 
 const (
@@ -209,6 +211,8 @@ func tradeKey(sig *Signal, cfg *Config) {
 		log.Printf("own key: not available yet (%v)", err)
 		return
 	}
+	configMu.Lock()
+	defer configMu.Unlock()
 	disk, err := loadConfig()
 	if err != nil {
 		return // running without an installed config: nothing to save it in

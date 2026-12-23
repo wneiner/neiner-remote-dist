@@ -239,8 +239,17 @@ func clockSkew(server string) (*float64, error) {
 
 // ---------------------------------------------------------------- fixes
 
+// runFix does it, and takes the problem off the dashboard tile when that worked.
 func runFix(k string, cfg *Config) (string, error) {
 	log.Printf("fix: %s", k)
+	out, err := doFix(k, cfg)
+	if err == nil {
+		clearProblem(map[string]string{"cleanup": "disk-C", "avupdate": "virus", "avon": "virus", "firewall": "firewall", "spooler": "printer", "clock": "clock"}[k])
+	}
+	return out, err
+}
+
+func doFix(k string, cfg *Config) (string, error) {
 	switch k {
 	case "cleanup":
 		return cleanup()
@@ -332,7 +341,7 @@ func cleanup() (string, error) {
 		if out, err := runPS(80*time.Second, `$ErrorActionPreference='Stop'
 if((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')){return}
 $s=Get-Service wuauserv,bits|Where-Object Status -eq 'Running'
-try{Stop-Service wuauserv,bits -Force;Get-ChildItem "$env:windir\SoftwareDistribution\Download" -Force|Remove-Item -Recurse -Force -ErrorAction SilentlyContinue}finally{$s|Start-Service}
+try{Stop-Service wuauserv,bits -Force;Get-ChildItem "$env:windir\SoftwareDistribution\Download" -Force|Remove-Item -Recurse -Force -ErrorAction SilentlyContinue}finally{if($s){$s|Start-Service}}
 try{Delete-DeliveryOptimizationCache -Force|Out-Null}catch{}`); err != nil {
 			log.Printf("cleanup: update downloads: %v (%.200s)", err, out)
 		}
@@ -421,29 +430,55 @@ func setProblems(fs []finding) {
 			ps = append(ps, problem{f.Key, f.Level, f.Title})
 		}
 	}
+	saveProblems(ps)
+}
+
+func saveProblems(ps []problem) {
 	problems.Store(&ps)
 	if b, err := json.Marshal(ps); err == nil {
 		os.WriteFile(filepath.Join(dataDir, "problems.json"), b, 0o600)
 	}
 }
 
-// watchHealth does a checkup once a day while the PC is on, and tells the helper about anything
-// serious, each thing at most once a week.
+func clearProblem(key string) {
+	if ps := problems.Load(); key != "" && ps != nil {
+		if left := slices.DeleteFunc(slices.Clone(*ps), func(p problem) bool { return p.Key == key }); len(left) < len(*ps) {
+			saveProblems(left)
+		}
+	}
+}
+
+// idleFor is how long nobody has touched the mouse or keyboard here.
+func idleFor() time.Duration {
+	li := struct{ size, at uint32 }{size: 8}
+	if r, _, _ := user32.NewProc("GetLastInputInfo").Call(uintptr(unsafe.Pointer(&li))); r == 0 {
+		return 0
+	}
+	now, _, _ := procGetTickCount64.Call()
+	return time.Duration(uint32(now)-li.at) * time.Millisecond
+}
+
+// watchHealth does a checkup once a day while the PC is on, when nobody is using it if that
+// can be had, and tells the helper about anything serious, each thing at most once a week.
 func watchHealth(cfg *Config, sig *Signal) {
 	mark := filepath.Join(dataDir, "problems.json")
-	if b, err := os.ReadFile(mark); err == nil {
+	last := time.Time{}
+	if st, err := os.Stat(mark); err == nil {
+		last = st.ModTime()
 		var ps []problem
-		if json.Unmarshal(b, &ps) == nil {
+		if b, err := os.ReadFile(mark); err == nil && json.Unmarshal(b, &ps) == nil {
 			problems.Store(&ps)
+			if up, _ := systemStats(false)["uptimeH"].(float64); time.Since(last).Hours() > up {
+				clearProblem("restart") // it has restarted since
+			}
 		}
 	}
 	time.Sleep(5 * time.Minute) // signing in is slow enough without us
-	for ; ; time.Sleep(30 * time.Minute) {
-		if st, err := os.Stat(mark); err == nil {
-			if age := time.Since(st.ModTime()); age >= 0 && age < 24*time.Hour {
-				continue
-			}
+	for ; ; time.Sleep(10 * time.Minute) {
+		if age := time.Since(last); age >= 0 && (age < 24*time.Hour || age < 48*time.Hour && idleFor() < 5*time.Minute) {
+			continue
 		}
+		last = time.Now()
 		fs := checkup(cfg)
 		setProblems(fs)
 		tellProblems(fs, cfg, sig)

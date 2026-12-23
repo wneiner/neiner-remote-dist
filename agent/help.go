@@ -126,6 +126,38 @@ func hasHelpIcon() bool {
 	return helpIconSeen
 }
 
+// renameHelper takes over the name set on the dashboard. The name is in a dozen places on
+// screen, so the app starts over with it, unless somebody is connected: then it's used next time.
+func renameHelper(name string, busy func() bool, restart func(string)) {
+	name = strings.TrimSpace(name)
+	if name == "" || len([]rune(name)) > 40 {
+		return
+	}
+	configMu.Lock()
+	defer configMu.Unlock()
+	disk, err := loadConfig()
+	if err != nil || disk.Helper == name {
+		return
+	}
+	disk.Helper = name
+	if err := saveConfig(disk); err != nil {
+		log.Printf("helper name: %v", err)
+		return
+	}
+	log.Printf("helper name: now %q", name)
+	if !busy() {
+		restart("neiner//remote on that PC is starting over with a new name")
+	}
+}
+
+// refreshHelpIcon gives a desktop icon made under an earlier name the current one.
+func refreshHelpIcon(helper string) {
+	if m := helpIcons(); len(m) > 0 && (len(m) > 1 || filepath.Base(m[0]) != helpIconName(helper)) {
+		out, err := setHelpIcon(true, helper)
+		log.Printf("help icon: %s (%v)", out, err)
+	}
+}
+
 func setHelpIcon(on bool, helper string) (string, error) {
 	defer func() { helpIconMu.Lock(); helpIconAt = time.Time{}; helpIconMu.Unlock() }()
 	for _, p := range helpIcons() {

@@ -137,8 +137,12 @@ func programsJSON() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	st := systemStats(true)
-	b, err := json.Marshal(map[string]any{"cpu": st["cpu"], "used": st["memUsedGB"], "total": st["memTotalGB"], "programs": ps[:min(len(ps), 120)]})
+	cpu := 0.0
+	for _, p := range ps {
+		cpu += p.CPU
+	}
+	used, total := memUse() // not systemStats: a new number there would send a heartbeat each time
+	b, err := json.Marshal(map[string]any{"cpu": min(cpu, 100), "used": used, "total": total, "programs": ps[:min(len(ps), 120)]})
 	return string(b), err
 }
 

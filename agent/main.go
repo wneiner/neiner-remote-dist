@@ -82,6 +82,8 @@ func readConfigFile(p string) (*Config, error) {
 	return &c, nil
 }
 
+var configMu sync.Mutex // held while reading, changing and saving the settings file
+
 func loadConfig() (*Config, error) { return readConfigFile(configPath) }
 
 // sideConfigPath is the neiner-remote.json shipped next to the exe in the zip.

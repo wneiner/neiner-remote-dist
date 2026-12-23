@@ -461,8 +461,9 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     </div>
   </details>
   <details class="prefs" id="alerts">
-    <summary>Alerts</summary>
+    <summary>Your name and alerts</summary>
     <div class="prefbody">
+      <form class="set" id="meForm"><label class="lbl" for="meName">Your name, as their PCs show it</label><span class="row" style="margin:0;flex-wrap:nowrap"><input class="text" id="meName" type="text" maxlength="40" placeholder="Wade" autocomplete="given-name" style="min-height:var(--ctl);width:9em"><button class="btn" type="submit" id="meSave">Save</button></span></form>
       <label class="set"><span class="lbl">Alerts on this device</span><input type="checkbox" class="switch" id="alertSw"></label>
       <p class="hint" id="alertState">You hear about it when someone asks for help, writes back in the chat, or a PC has a serious problem, even with this page closed.</p>
       <div class="row"><button class="btn" id="alertTest" type="button" hidden>Send a test</button><button class="btn" id="installApp" type="button" hidden>Install as an app</button></div>
@@ -614,6 +615,9 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     <p class="dmsg">Send a link to whoever sits at that PC, or download the installer here and run it there yourself. Either one works for one PC, for seven days.</p>
     <label class="fld"><span>PC name</span>
       <input id="addpcName" type="text" maxlength="60" placeholder="Mom PC" autocomplete="off" required>
+    </label>
+    <label class="fld" id="addpcMeBox" hidden><span>Your name, as they'll see it on that PC</span>
+      <input id="addpcMe" type="text" maxlength="40" autocomplete="given-name">
     </label>
     <p id="addpcErr" class="dmsg err" hidden></p>
     <div class="dbtns">
@@ -1113,7 +1117,7 @@ $("addpc").addEventListener("click", () => openAddPc(""));
 function openAddPc(name) {
   const d = $("addpcDlg");
   if (d.open) return;
-  $("addpcErr").hidden = true; $("addpcName").value = name;
+  $("addpcErr").hidden = true; $("addpcName").value = name; $("addpcMeBox").hidden = myName !== ""; $("addpcMe").value = "";
   $("addpcGo").disabled = $("addpcLink").disabled = false; $("addpcGo").textContent = "Download installer";
   d.showModal();
   requestAnimationFrame(() => $("addpcName").focus());
@@ -1126,7 +1130,9 @@ $("addpcForm").addEventListener("submit", async (e) => {
   const name = $("addpcName").value.trim();
   const err = $("addpcErr"), go = $("addpcGo"), ac = new AbortController();
   if (!name) { err.textContent = "Give the PC a name first."; err.hidden = false; return; }
-  if (!wantFile) {
+  const mine = $("addpcMe").value.trim(), file = wantFile;
+  if (!$("addpcMeBox").hidden && mine) try { await saveMe(mine); $("addpcMeBox").hidden = true; } catch { /* asked again next time */ }
+  if (!file) {
     const b = $("addpcLink"); err.hidden = true; b.disabled = go.disabled = true;
     try { const r = await api("/api/installer/link", { name }); if ($("addpcDlg").open) { $("addpcDlg").close(); sendLink(name, r.url); } }
     catch (x) { if (x.code !== "auth") { err.textContent = x.message; err.hidden = false; } } finally { b.disabled = go.disabled = false; }
@@ -1188,9 +1194,10 @@ async function loadHosts() {
   if ($("hosts").hidden || document.hidden || !token) return;
   const seq = (loadHosts.seq = (loadHosts.seq || 0) + 1);
   try {
-    const { hosts } = await api("/api/hosts");
+    const { hosts, me } = await api("/api/hosts");
     if (seq !== loadHosts.seq) return;
     if (!Array.isArray(hosts)) throw new Error(ODD_MSG);
+    if (typeof me === "string") { myName = me; if (document.activeElement !== $("meName") && !$("meName").nrNew) $("meName").value = me; }
     $("hostSum").classList.remove("old"); renderHosts(hosts);
   } catch (e) {
     if (e.code === "auth" || seq !== loadHosts.seq) return;
@@ -1231,7 +1238,13 @@ function renderHosts(hosts) {
   if (goNext) { const g = goNext; goNext = null; goTo(g); }
   if (fid && document.activeElement?.dataset?.fid !== fid) $$("[data-fid]").find((x) => x.dataset.fid === fid)?.focus();
 }
-let allHosts = [];
+let allHosts = [], myName = null;
+async function saveMe(name) { const { me } = await api("/api/me", { name }); myName = $("meName").value = me; $("meName").nrNew = false; }
+$("meName").addEventListener("input", () => { $("meName").nrNew = true; });
+$("meForm").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("meSave").disabled = true;
+  try { await saveMe($("meName").value); notify(`Their PCs now say ${myName}. One that is off picks it up when it's back on.`, { ms: 5000 }); } catch (x) { if (x.code !== "auth") notify(x.message, { level: "warn" }); } finally { $("meSave").disabled = false; }
+});
 const uptime = (h) => h < 48 ? Math.round(h) + " h" : Math.round(h / 24) + " days";
 // One short line: who is there and what they're running.
 function hostSub(h) {

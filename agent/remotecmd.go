@@ -285,6 +285,16 @@ func cpuPercent() float64 {
 	return float64(int((1-float64(di)/float64(dt))*1000)) / 10
 }
 
+// memUse is the memory in use and in all, in GB.
+func memUse() (used, total float64) {
+	ms := memStatusEx{}
+	ms.Length = uint32(unsafe.Sizeof(ms))
+	if r, _, _ := procGlobalMemoryStatus.Call(uintptr(unsafe.Pointer(&ms))); r == 0 {
+		return 0, 0
+	}
+	return float64(int(float64(ms.TotalPhys-ms.AvailPhys)/(1<<30)*10)) / 10, float64(int(float64(ms.TotalPhys)/(1<<30)*10)) / 10
+}
+
 // systemStats returns a small stats snapshot; cached for 60 s unless fresh is set.
 func systemStats(fresh bool) map[string]any {
 	statsMu.Lock()
@@ -293,11 +303,8 @@ func systemStats(fresh bool) map[string]any {
 		return statsCache
 	}
 	m := map[string]any{"cpu": cpuPercent()}
-	ms := memStatusEx{}
-	ms.Length = uint32(unsafe.Sizeof(ms))
-	if r, _, _ := procGlobalMemoryStatus.Call(uintptr(unsafe.Pointer(&ms))); r != 0 {
-		m["memUsedGB"] = float64(int(float64(ms.TotalPhys-ms.AvailPhys)/(1<<30)*10)) / 10
-		m["memTotalGB"] = float64(int(float64(ms.TotalPhys)/(1<<30)*10)) / 10
+	if used, total := memUse(); total > 0 {
+		m["memUsedGB"], m["memTotalGB"] = used, total
 	}
 	var free, total, totalFree uint64
 	if windows.GetDiskFreeSpaceEx(windows.StringToUTF16Ptr(`C:\`), &free, &total, &totalFree) == nil && total > 0 {
