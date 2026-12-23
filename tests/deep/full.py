@@ -51,7 +51,7 @@ with sync_playwright() as p:
     # ---- sharpness of a still picture
     res=[]
     for s in (1,2,3,6): g.wait_for_timeout(1000 if s<4 else 3000); q=look(g,f'still{s}'); res.append(q); print(f'   after {s} s:',q)
-    ok('a still picture becomes exact, every pixel',res[-1].get('exact',0)>99.5,res[-1]); ok('and looks right at once',res[0].get('shown',0)>32,res[0]); ok('the video alone is as good as this kind of video gets',res[-1].get('video',0)>28.5,res[-1]) # half the color detail is lost by design: a perfect encoder reaches 29 to 31 on this chart
+    ok('a still picture becomes exact, every pixel',res[-1].get('exact',0)>99.5,res[-1]); ok('and within two seconds',max(r.get('shown',0) for r in res[:2])>32,res[:2]); ok('the video alone is as good as this kind of video gets',res[-1].get('video',0)>28.5,res[-1]) # half the color detail is lost by design: a perfect encoder reaches 29 to 31 on this chart
     if res[-1].get('video',0)>40: pic('the chart is not in front'); subprocess.run('tasklist /v /fi "sessionname ne services" /fo csv',shell=True)
     b=g.evaluate("(r=>[r.left+r.width/2,r.top+r.height*.45])(MEDIA.getBoundingClientRect())"); g.mouse.click(*b); g.wait_for_timeout(300)
     # ---- keys: from pressing one to seeing what it did

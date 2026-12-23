@@ -327,6 +327,7 @@ button.pill{min-height:var(--ctl);color:var(--text)}
 #upd li{display:flex;align-items:center;gap:var(--s2)}#upd li::before{content:"";flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--line-strong)}
 #upd li.now{color:var(--text);font-weight:600}#upd li.now::before{border-color:var(--acc);border-right-color:transparent;animation:spin 1s linear infinite}
 #upd li.done{color:var(--text)}#upd li.done::before{background:var(--acc);border-color:var(--acc)}#upd.bad li.now::before{border-color:var(--bad);animation:none}
+#session:has(#upd:not([hidden])) :is(#xfer,#fab){visibility:hidden}
 #updMsg{margin:var(--s3) 0 0;font-size:var(--fs-13)}#updMsg:empty{display:none}#upd .dbtns{margin-top:var(--s3)}#upd .dbtns:not(:has(button:not([hidden]))){display:none}
 .dotsep{color:var(--dim)}
 .xbar{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--acc);transition:width .25s linear}
@@ -2104,7 +2105,7 @@ function onPcState(st) {
   if (st === "connected") {
     clearTimeout(S.discT); clearTimeout(S.connT); S.pollAbort?.abort(); stopReofferListen();
     S.connected = true; S.wasUp = true; S.upAt ||= now(); hideOverlay(); refocus(); startTick(); scheduleTuck(); acquireWake();
-    if (touchOnly && !Store.get("coach", false)) openCoach();
+    if (touchOnly && !Store.get("coach", false) && $("upd").hidden) openCoach();
   } else if (st === "disconnected") {
     if (!S.connected) return;
     // The host is the offerer, so a browser-side restartIce() does nothing. The
@@ -3567,7 +3568,7 @@ function uploadFiles(files) {
 // Yes when Windows asks. If anything goes wrong, the old version simply keeps running.
 const Upd = {
   STEPS: ["Get the new version", "Connect", "Send it over", "Start it", "Wait for the PC to come back"],
-  h: null, gen: 0, step: 0, path: "",
+  h: null, file: null, gen: 0, step: 0,
   show(step, msg = "", { bad = false, yes = false, again = false, link = false, done = false } = {}) {
     this.step = step; const box = $("upd"); box.hidden = false; box.classList.toggle("bad", bad);
     $("updT").textContent = done ? `${this.name} is up to date` : `Updating ${this.name}`;
@@ -3575,7 +3576,7 @@ const Upd = {
     $("updSteps").hidden = done; if ($("updMsg").textContent !== msg) $("updMsg").textContent = msg;
     $("updYes").hidden = !yes; $("updAgain").hidden = !again; $("updLink").hidden = !link;
   },
-  hide() { this.gen++; this.h = null; $("upd").hidden = true; },
+  hide() { const f = this.file; this.gen++; this.h = this.file = null; $("upd").hidden = true; if (f && Xfer.cur?.file === f) Xfer.cancel(); },
   async ask(h) {
     const name = h.name || h.id;
     if (h.info?.user === "") { notify(`Nobody is signed in on ${name}. Sign in to Windows there first, then update it.`, { level: "warn", ms: 6000 }); return; }
@@ -3602,7 +3603,7 @@ const Upd = {
         if (!(await this.until(gen, () => S.info && !S.info.secure, 600000))) { this.show(1, "It is still locked.", { bad: true, again: true, link: true }); return; }
         await sleep(3000);
       }
-      this.show(2);
+      this.show(2); this.file = file;
       const { path } = await new Promise((saved, fail) => Xfer.add([{ kind: "put", file, saved: (ok) => saved({ path: ok?.put_ok }), fail }]));
       if (gen !== this.gen) return;
       this.show(3); await this.start(/\\/.test(path) ? path : `%USERPROFILE%\\Downloads\\${file.name}`); if (gen !== this.gen) return; // it is where they all put it
@@ -3783,6 +3784,7 @@ const Xfer = {
     const pct = Math.floor(clamp(frac, 0, 1) * 100), count = this.n > 1 ? `${this.idx} of ${this.n}, ` : "";
     $("xferText").textContent = t.kind === "put" ? `Sending ${t.file.name} (${count}${pct}%)` : `Downloading ${t.name} (${count}${pct}%)`;
     $("xferBar").style.width = pct + "%";
+    if (t.file && t.file === Upd.file && Upd.step === 2) $("updSteps").children[2].textContent = `${Upd.STEPS[2]}, ${pct}%`;
   },
 };
 $("xferCancel").addEventListener("click", () => Xfer.cancel());
