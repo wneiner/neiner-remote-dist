@@ -14,7 +14,7 @@ with sync_playwright() as p:
     x=page(p,init="Object.defineProperty(window,'localStorage',{get(){throw new DOMException('no','SecurityError')}})"); login(x); x.wait_for_timeout(300); ok('works with storage blocked',x.locator('.host').count()>2 and not errs(x),errs(x))
     x=page(p,init="Storage.prototype.setItem=()=>{throw new DOMException('full','QuotaExceededError')}"); login(x); x.wait_for_timeout(300); ok('works with storage full',x.locator('.host').count()>2 and not errs(x),errs(x))
     # C3 garbage replies (hotel Wi-Fi sign-in page)
-    x=page(p); x.route('**/api/login',lambda r:r.fulfill(status=200,content_type='text/html',body='<html>Wi-Fi sign in</html>')); x.fill('#pw','pw'); x.keyboard.press('Enter'); x.wait_for_timeout(500)
+    x=page(p); x.evaluate("()=>{window.fetch=async()=>new Response('<html>Wi-Fi sign in</html>',{headers:{'content-type':'text/html'}})}"); x.fill('#pw','pw'); x.keyboard.press('Enter'); x.wait_for_timeout(500)
     ok('C3 login answered by a web page: says so, stays on sign-in',x.is_visible('#login') and x.inner_text('#loginErr')!='',x.inner_text('body')[:120])
     x=page(p); login(x); x.route('**/api/hosts',lambda r:r.fulfill(status=200,content_type='text/html',body='<html>Wi-Fi sign in</html>')); x.evaluate("void loadHosts()"); x.wait_for_timeout(400)
     ok('C3 list answered by a web page: not "No PCs yet"','No PCs yet' not in x.inner_text('#hostlist'),x.inner_text('#hostlist')[:100])
@@ -24,7 +24,7 @@ with sync_playwright() as p:
         x.route('**/api/hosts',(lambda h:(lambda r:r.abort() if h=='abort' else r.fulfill(status=500,body='{"error":"x"}' if h=='500' else '<h1>oops</h1>')))(how)); x.evaluate("void loadHosts()"); x.wait_for_timeout(500)
         ok(f'C5 list stays when one refresh fails ({how})',x.locator('.host').count()==n,x.inner_text('#hostlist')[:80]); x.context.close()
     # C4 a refresh that never answers
-    x=page(p); login(x); seen=[]; x.route('**/api/hosts',lambda r:seen.append(1)); x.evaluate("API_WAIT&&0") if x.evaluate("typeof API_WAIT!=='undefined'") else None; x.evaluate("void loadHosts()"); x.wait_for_timeout(28000); ok('C4 keeps refreshing after one that never answers',len(seen)>1,len(seen)); x.context.close()
+    x=page(p); login(x); x.evaluate("()=>{window.__n=0;const f=window.fetch;window.fetch=(u,o)=>/api.hosts$/.test(u)?(__n++,new Promise((_,no)=>o.signal.addEventListener('abort',()=>no(new DOMException('x','AbortError'))))):f(u,o)}"); x.evaluate("API_WAIT&&0") if x.evaluate("typeof API_WAIT!=='undefined'") else None; x.evaluate("void loadHosts()"); x.wait_for_timeout(28000); ok('C4 keeps refreshing after one that never answers',x.evaluate('__n')>1,x.evaluate('__n')); x.context.close()
     # C6 click during a refresh
     m=g.locator('.host.on button[aria-label^="Manage"]').first; bb=m.bounding_box(); g.mouse.move(bb['x']+10,bb['y']+10); g.mouse.down(); g.evaluate("void loadHosts()"); g.wait_for_timeout(400); g.mouse.up(); g.wait_for_timeout(300)
     ok('C6 a click during a refresh counts',g.evaluate("!!$('mgDlg')?.open")); 

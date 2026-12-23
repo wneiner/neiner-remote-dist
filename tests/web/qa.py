@@ -41,7 +41,8 @@ def until(g,js,ms=8000):
         except Exception as e: last=e
         g.wait_for_timeout(50)
     return False
-def errs(g): return [e for e in g.errs if 'ERR_' not in e and 'Failed to load resource' not in e]
+HARMLESS=('ERR_','Failed to load resource','Viewport argument key','is not focusable') # Safari doesn't know one viewport word and says so; a random Enter on a form that is just closing
+def errs(g): return [e for e in g.errs if not any(h in e for h in HARMLESS)]
 HOST=r'''async(o={})=>{ // plays the PC inside the page: answers through a faked api()
  const real=api; iceGot=null; window.__real=real; window.log=[]; window.mail=[]; window.netDown=false; window.hostUp=true; window.rx={ctl:[],keys:[],input:[],file:[]}; window.H={}; let hpc=null; const every=[];
  const offer=async(restart)=>{const of=await hpc.createOffer(restart?{iceRestart:true}:{});await hpc.setLocalDescription(of);await new Promise(r=>{setTimeout(r,800);if(hpc.iceGatheringState==='complete')r();else hpc.onicegatheringstatechange=()=>hpc.iceGatheringState==='complete'&&r()});let sdp=hpc.localDescription.sdp;if(o.late)sdp=sdp.replace(/a=candidate:.*\r\n/g,'').replace(/a=end-of-candidates\r\n/g,'');mail.push({data:{type:'offer',sdp:o.sdp?o.sdp(sdp):sdp}})};

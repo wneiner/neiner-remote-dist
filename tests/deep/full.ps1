@@ -4,6 +4,9 @@ $ErrorActionPreference = 'Continue'; $fail = 0; function Check($ok, $what) { if 
 $exe = (Resolve-Path b/good/neiner-remote.exe).Path; $env:REL_EXE = $exe; $env:NR_URL = 'http://127.0.0.1:8791/'; $pd = "$env:ProgramData\NeinerRemote"
 Push-Location tests/web; npm install --no-audit --no-fund 2>&1 | Select-Object -Last 1; Pop-Location
 $ip = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress; $env:TURN_ADDR = "${ip}:3478"
+# A new Windows 11 covers the screen with its welcome questions, and asks about the relay server below.
+Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+$null = New-NetFirewallRule -DisplayName turn -Direction Inbound -Program (Resolve-Path b/turn.exe).Path -Action Allow
 Start-Process ./b/turn.exe "-public-ip $ip -users u=p" -RedirectStandardError turn.err -RedirectStandardOutput turn.log -WindowStyle Hidden
 Start-Process node 'tests/web/srv.mjs' -RedirectStandardOutput srv.log -RedirectStandardError srv.err -WindowStyle Hidden
 for ($i = 0; $i -lt 60; $i++) { try { $null = Invoke-WebRequest http://127.0.0.1:8790/ -UseBasicParsing; break } catch { Start-Sleep 1 } }

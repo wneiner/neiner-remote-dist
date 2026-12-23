@@ -1,7 +1,8 @@
 name: deep
 
 # The long way round: real browsers against the real app on real Windows, and the page in Firefox and
-# Safari. Runs when a commit message on a test/** branch says [deep].
+# Safari. Runs when a commit message on a test/** branch says [deep];
+# [win] as well leaves out all but Edge on Windows.
 on:
   push:
     branches: ['test/**']
@@ -43,12 +44,12 @@ jobs:
         if: matrix.os == 'windows-latest'
       - run: ./tests/deep/full.ps1
         shell: pwsh
-        env: { GH_TOKEN: '${{ github.token }}', BROWSERS: '${{ matrix.browsers }}' }
+        env: { GH_TOKEN: '${{ github.token }}', BROWSERS: '${{ contains(github.event.head_commit.message, '[win]') && 'msedge' || matrix.browsers }}' }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'full-${{ matrix.os }}', path: '*-*.png', retention-days: 3 }
   pages:
-    if: contains(github.event.head_commit.message, '[deep]') || github.event_name == 'workflow_dispatch'
+    if: contains(github.event.head_commit.message, '[deep]') && !contains(github.event.head_commit.message, '[win]') || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix: { include: [ { os: ubuntu-latest, browser: firefox }, { os: ubuntu-latest, browser: webkit } ] }
@@ -64,7 +65,7 @@ jobs:
       - run: ./tests/web/run.sh
         env: { BROWSER: '${{ matrix.browser }}' }
   iphone:
-    if: contains(github.event.head_commit.message, '[deep]') || github.event_name == 'workflow_dispatch'
+    if: contains(github.event.head_commit.message, '[deep]') && !contains(github.event.head_commit.message, '[win]') || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 40
     steps:

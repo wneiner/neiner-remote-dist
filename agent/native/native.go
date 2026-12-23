@@ -125,14 +125,15 @@ func Status() string {
 }
 func ForceKeyframe() { C.nr_force_key() }
 
-// Perf tells, since the last call: pictures Windows drew, picked up, encoded, and the milliseconds per encode.
-func Perf() (drawn, got, sent, ms float64) {
-	var o [4]C.double
-	C.nr_perf(&o[0])
-	if o[2] > 0 {
-		ms = float64(o[3] / o[2])
+// Perf tells, since the last call: pictures Windows drew, picked up, encoded, and the milliseconds spent
+// encoding, waiting for the next picture and copying it.
+func Perf() (o [6]float64) {
+	var c [6]C.double
+	C.nr_perf(&c[0])
+	for i := range o {
+		o[i] = float64(c[i])
 	}
-	return float64(o[0]), float64(o[1]), float64(o[2]), ms
+	return
 }
 
 func SetBitrate(kbps int) { C.nr_set_bitrate(C.int(kbps)) }

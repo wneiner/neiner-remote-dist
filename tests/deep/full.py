@@ -63,11 +63,14 @@ with sync_playwright() as p:
     n0=len(log()); g.evaluate("()=>{for(const t of ['keydown','keyup']){const e=new KeyboardEvent(t,{code:'KeyQ',key:'Q',bubbles:true,cancelable:true});Object.defineProperty(e,'getModifierState',{value:k=>k==='CapsLock'});MEDIA.dispatchEvent(e)}}"); g.wait_for_timeout(500); a=typed(n0); typ(g,'q'); g.wait_for_timeout(500); ok('Caps Lock on here turns it on there, and off again',a=='Q' and typed(n0)=='Qq',(a,typed(n0)))
     n0=len(log()); g.evaluate("()=>{for(const k of ['é','Ж','\\ud83d','\\ude00'])MEDIA.dispatchEvent(new KeyboardEvent('keypress',{code:'',key:k,bubbles:true,cancelable:true}))}"); g.wait_for_timeout(500); ok('text from a password manager arrives',typed(n0)[:2]=='éЖ',typed(n0))
     # ---- the mouse lands on the pixel
-    box=g.evaluate("(()=>{const e=MEDIA,r=e.getBoundingClientRect(),k=Math.min(r.width/mediaW(),r.height/mediaH()),w=mediaW()*k,h=mediaH()*k;return [r.left+(r.width-w)/2,r.top+(r.height-h)/2,w,h]})()"); off=[]
+    box=g.evaluate("(()=>{const e=MEDIA,r=e.getBoundingClientRect(),k=Math.min(r.width/mediaW(),r.height/mediaH()),w=mediaW()*k,h=mediaH()*k;return [r.left+(r.width-w)/2,r.top+(r.height-h)/2,w,h]})()"); off=[]; slow=0
     for i in range(25):
-        x,y=random.randrange(20,W-20),random.randrange(20,H-80); n0=len(log()); g.mouse.move(box[0]+(x+.5)/W*box[2],box[1]+(y+.5)/H*box[3]); g.mouse.down(); g.mouse.up(); g.wait_for_timeout(120)
-        b=[l.split() for l in log()[n0-1:] if l.startswith('B ')]; off.append(max(abs(int(b[-1][2])-x),abs(int(b[-1][3])-y)) if b else 999)
-    ok('clicks land where they should, to the pixel',max(off)<=1,off); print('   off by at most',max(off),'px')
+        x,y=random.randrange(20,W-20),random.randrange(20,H-80); n0=len(log()); g.mouse.move(box[0]+(x+.5)/W*box[2],box[1]+(y+.5)/H*box[3]); g.mouse.down(); g.mouse.up()
+        for k in range(40):
+            g.wait_for_timeout(40); b=[l.split() for l in log()[n0-1:] if l.startswith('B ')]
+            if b: break
+        slow=max(slow,k); off.append(max(abs(int(b[-1][2])-x),abs(int(b[-1][3])-y)) if b else 999)
+    ok('clicks land where they should, to the pixel',max(off)<=1,off); print('   off by at most',max(off),'px, the slowest took',(slow+1)*40,'ms')
     n0=len(log()); g.mouse.wheel(0,300); g.wait_for_timeout(300); ok('the wheel turns',any(l.startswith('W -') for l in log()[n0-1:]))
     # ---- movement: smooth, and sharp again right after
     g.evaluate("()=>{(MEDIA===vcanvas?vcanvas:video).focus()}"); g.keyboard.press('F2'); g.wait_for_timeout(2500); fps=[]

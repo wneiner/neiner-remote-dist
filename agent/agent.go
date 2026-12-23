@@ -743,9 +743,10 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 		if now.Sub(lastStats) >= time.Second {
 			el := now.Sub(lastStats).Seconds()
 			lastStats = now
-			drawn, got, _, ms := native.Perf()
+			pf := native.Perf()
 			s.broadcast(map[string]any{"t": "hstats", "fps": float64(s.frames.Swap(0)) / el,
-				"drawn": math.Round(drawn / el), "got": math.Round(got / el), "enc": math.Round(ms*10) / 10,
+				"drawn": math.Round(pf[0] / el), "got": math.Round(pf[1] / el), "enc": math.Round(pf[3]/max(pf[2], 1)*10) / 10,
+				"busy": [3]float64{math.Round(pf[3] / el), math.Round(pf[4] / el), math.Round(pf[5] / el)}, // ms per second: encoding, waiting, copying
 				"kbps": float64(s.bytes.Swap(0)) * 8 / 1000 / el, "target": s.target.Load()})
 		}
 	}
