@@ -4,9 +4,10 @@ $ErrorActionPreference = 'Continue'; $fail = 0; function Check($ok, $what) { if 
 $exe = (Resolve-Path b/good/neiner-remote.exe).Path; $env:REL_EXE = $exe; $env:NR_URL = 'http://127.0.0.1:8791/'; $pd = "$env:ProgramData\NeinerRemote"
 Push-Location tests/web; npm install --no-audit --no-fund 2>&1 | Select-Object -Last 1; Pop-Location
 $ip = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress; $env:TURN_ADDR = "${ip}:3478"
-# A new Windows 11 covers the screen with its welcome questions, and asks about the relay server below.
+# A new Windows 11 covers the screen with its welcome questions, and asks about every server started here.
 Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
-$null = New-NetFirewallRule -DisplayName turn -Direction Inbound -Program (Resolve-Path b/turn.exe).Path -Action Allow
+Set-NetFirewallProfile -All -NotifyOnListen False
+(New-Object -ComObject WScript.Shell).SendKeys('{ESC}') # an open Start menu
 Start-Process ./b/turn.exe "-public-ip $ip -users u=p" -RedirectStandardError turn.err -RedirectStandardOutput turn.log -WindowStyle Hidden
 Start-Process node 'tests/web/srv.mjs' -RedirectStandardOutput srv.log -RedirectStandardError srv.err -WindowStyle Hidden
 for ($i = 0; $i -lt 60; $i++) { try { $null = Invoke-WebRequest http://127.0.0.1:8790/ -UseBasicParsing; break } catch { Start-Sleep 1 } }
@@ -24,6 +25,8 @@ Check (WaitFor 60 { $h = @(Hosts); $h.Count -eq 1 -and $h[0].name -eq 'Real PC' 
 Check (@(Get-Process neiner-remote).Count -le 3 -and (Get-Service NeinerRemote).Status -eq 'Running') "nothing of the old one is left running: $((Get-Process neiner-remote | ForEach-Object Path) -join ', ')"
 "--- browsers"
 pip install -q playwright pillow numpy 2>&1 | Select-Object -Last 1; python -m playwright install firefox 2>&1 | Select-Object -Last 1
+"--- how fast does Windows hand over pictures"
+$c = Start-Process python 'tests/deep/chart.py rate.log move' -PassThru -WindowStyle Hidden; Start-Sleep 5; ./b/dxrate.exe; Stop-Process $c -Force; Start-Sleep 1
 foreach ($b in $env:BROWSERS -split ',') { "== $b"; $env:BROWSER = $b; $env:PYTHONIOENCODING = 'utf-8'; python tests/deep/full.py 2>&1 | ForEach-Object { "$_" }; if ($LASTEXITCODE) { $script:fail++ }; Get-Process python -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2 }
 "--- logs"; Get-Content "$pd\agent.log" | Select-String -NotMatch heartbeat | Select-Object -Last 160 | ForEach-Object Line; Get-Content srv.err, turn.err -Tail 10
 "`n$fail failed"; exit $fail
