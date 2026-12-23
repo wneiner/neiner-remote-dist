@@ -44,7 +44,9 @@ jobs:
         if: matrix.os == 'windows-latest'
       - run: ./tests/deep/full.ps1
         shell: pwsh
-        env: { GH_TOKEN: '${{ github.token }}', BROWSERS: '${{ contains(github.event.head_commit.message, '[win]') && 'msedge' || matrix.browsers }}' }
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BROWSERS: ${{ contains(github.event.head_commit.message, '[win]') && 'msedge' || matrix.browsers }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'full-${{ matrix.os }}', path: '*-*.png', retention-days: 3 }
