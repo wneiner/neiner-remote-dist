@@ -122,7 +122,7 @@ with sync_playwright() as p:
     # ---- again and again: how long from Connect to a picture
     T=[]
     for i in range(5):
-        g.evaluate("window.__t=performance.now()"); g.evaluate("startSession(allHosts.find(h=>h.online&&h.name==='Real PC'))"); until(g,"S.connected&&mediaW()>0&&(MEDIA!==vcanvas||WC.stat.painted>0)",15000); T.append(g.evaluate("Math.round(performance.now()-window.__t)")); g.evaluate("disconnect()"); g.wait_for_timeout(1200)
+        g.evaluate("()=>{window.__t=performance.now();__tl.length=0;if(!window.__sr){window.__sr=1;for(const k of ['setRemoteDescription','createAnswer','setLocalDescription']){const f=RTCPeerConnection.prototype[k];RTCPeerConnection.prototype[k]=async function(...a){const t=performance.now();const x=await f.apply(this,a);__tl.push(k+' '+Math.round(t-__t)+'-'+Math.round(performance.now()-__t));return x}}}}"); g.evaluate("startSession(allHosts.find(h=>h.online&&h.name==='Real PC'))"); until(g,"S.connected&&mediaW()>0&&(MEDIA!==vcanvas||WC.stat.painted>0)",15000); T.append(g.evaluate("Math.round(performance.now()-window.__t)")); T[-1]>700 and print('   slow:',T[-1],g.evaluate("__tl.join(' | ')")); g.evaluate("disconnect()"); g.wait_for_timeout(1200)
     print('   Connect to picture, five times:',T,'ms'); ok('connects in about a second or less, time after time',st.median(T)<1200 and max(T)<4000,T)
     # ---- no direct way at all: through a relay
     if os.environ.get('TURN_ADDR'):

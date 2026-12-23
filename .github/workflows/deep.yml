@@ -2,7 +2,7 @@ name: deep
 
 # The long way round: real browsers against the real app on real Windows, and the page in Firefox and
 # Safari. Runs when a commit message on a test/** branch says [deep];
-# [win] as well leaves out all but Edge on Windows.
+# [win] as well leaves out all but Edge on Windows, [win] [fox] all but Firefox.
 on:
   push:
     branches: ['test/**']
@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          BROWSERS: ${{ contains(github.event.head_commit.message, '[win]') && 'msedge' || matrix.browsers }}
+          BROWSERS: ${{ contains(github.event.head_commit.message, '[fox]') && 'firefox' || contains(github.event.head_commit.message, '[win]') && 'msedge' || matrix.browsers }}
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'full-${{ matrix.os }}', path: '*-*.png', retention-days: 3 }
