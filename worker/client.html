@@ -2413,13 +2413,13 @@ function typeText(str) {
 }
 // diff-based: Gboard/IME rewrite the field while composing; we send only what changed (backspaces + new text)
 function kbdDiff() {
-  const a = Kb.prev, b = kbd.value;
+  const now = kbd.value, a = [...Kb.prev], b = [...now]; // whole characters: an emoji is two halves in a string
   let i = 0;
   while (i < a.length && i < b.length && a[i] === b[i]) i++;
   for (let k = 0; k < a.length - i; k++) tapKey(14);
-  if (b.length > i) typeText(b.slice(i));
-  Kb.prev = b;
-  if (!Kb.composing && (b.length > 40 || !b.startsWith(SENTINEL))) resetKbd();
+  if (b.length > i) typeText(b.slice(i).join(""));
+  Kb.prev = now;
+  if (!Kb.composing && (now.length > 40 || !now.startsWith(SENTINEL))) resetKbd();
 }
 kbd.addEventListener("compositionstart", () => { Kb.composing = true; });
 kbd.addEventListener("compositionend", () => { Kb.composing = false; kbdDiff(); });
