@@ -38,4 +38,4 @@ def move():
     r.after(8,move)
 r.bind('<Key>',key); r.bind('<Motion>',lambda e: log.write(f'M {e.x_root} {e.y_root}\n')); r.bind('<Button>',lambda e: log.write(f'B {e.num} {e.x_root} {e.y_root}\n')); r.bind('<ButtonRelease>',lambda e: log.write(f'U {e.num} {e.x_root} {e.y_root}\n')); r.bind('<MouseWheel>',lambda e: log.write(f'W {e.delta}\n'))
 def front(): r.lift(); r.focus_force(); cv.focus_set()
-r.after(300,front); r.after(1500,front); log.write(f'S {W} {H} {PX+50} {PY+50}\n'); r.mainloop()
+[r.after(t,front) for t in (300,1500,6000)]; log.write(f'S {W} {H} {PX+50} {PY+50}\n'); r.mainloop()

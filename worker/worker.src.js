@@ -411,10 +411,10 @@ async function put(db, box, body) {
 // Query budget per invocation stays under 45 (free plan allows 50).
 const CLAIM = "DELETE FROM msgs WHERE id IN (SELECT id FROM msgs WHERE box = ?1 ORDER BY id LIMIT 50) RETURNING id, body, created";
 const claimed = (rows) => rows.sort((a, b) => a.id - b.id).map((r) => ({ ...JSON.parse(r.body), age: Date.now() - r.created }));
-async function take(db, box, wait, every) {
+// soon: look this often at first, then less and less. Whoever waits for a picture notices half a second.
+async function take(db, box, wait, every, soon = every) {
   const end = Date.now() + wait;
-  const maxLoops = Math.min(40, Math.ceil(wait / every));
-  for (let i = 0; i < maxLoops; i++) {
+  for (let i = 0; i < 40; i++) {
     const peek = await db.prepare("SELECT 1 FROM msgs WHERE box = ? LIMIT 1").bind(box).first();
     if (peek) {
       const { results } = await db
@@ -423,8 +423,8 @@ async function take(db, box, wait, every) {
         .all();
       if (results.length) return claimed(results);
     }
-    if (Date.now() + every > end) break;
-    await sleep(every);
+    if (Date.now() + soon > end) break;
+    await sleep(soon); soon = Math.min(every, soon * 1.35);
   }
   return [];
 }
@@ -824,7 +824,7 @@ async function route(req, env, ctx) {
       }
       if (p === "/api/client/poll") {
         if (!safeEqual(String(body.sidTok || ""), await sidToken(env, String(body.sid || "")))) return json({ error: "bad session" }, 403);
-        return json({ msgs: await take(db, "client:" + body.sid, 8000, 800) }); // same CPU budget as the host poll
+        return json({ msgs: await take(db, "client:" + body.sid, 8000, 800, 120) });
       }
       if (p === "/api/hosts/forget") {
         const id = String(body.id || "");

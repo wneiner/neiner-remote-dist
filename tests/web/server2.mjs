@@ -14,6 +14,9 @@ for(const p of ['/api/host/poll','/api/host/cmdresult','/api/host/chat','/api/ho
 // session tokens
 const a=await call('/api/client/connect',{tok:T,body:{host:'z',opts:{}}}); if(a.s===200){ for(const [n,b] of [['no token',{sid:a.j.sid}],['another session\'s',{sid:a.j.sid,sidTok:'x'.repeat(43)}],['none at all',{}]]) for(const p of ['/api/client/poll','/api/client/send']) ok(p+' with '+n+' refused',(await call(p,{tok:T,body:b})).s===403); }
 ok('two connects get different sessions',new Set((await Promise.all([1,2,3].map(()=>call('/api/client/connect',{tok:T,body:{host:'z',opts:{}}})))).map(r=>r.j.sid)).size===3);
+// what the PC answers reaches the page at once, not at the next look a second later
+{ const x=(await call('/api/client/connect',{tok:T,body:{host:'z',opts:{}}})).j, waits=[]; for(const d of [150,400,700,1100]) { let sent=0; const w=call('/api/client/poll',{tok:T,body:{sid:x.sid,sidTok:x.sidTok}}).then(r=>({t:performance.now()-sent,r})); await sleep(d); sent=performance.now(); await call('/api/host/send',{tok:'hk',body:{id:'z',sid:x.sid,data:{type:'offer',n:d}}}); const {t,r}=await w; if(r.j.msgs?.[0]?.data?.n!==d) waits.push('lost '+d); else waits.push(Math.round(t)); }
+  ok('an answer from the PC is handed on within half a second',waits.every(t=>t<500),waits.join()); }
 // setup code used on two PCs at once: exactly one wins
 const inst=await fetch(B+'/api/installer?name='+encodeURIComponent('A"<b>\r\n'+'x'.repeat(90)),{headers:{authorization:'Bearer '+T}}); const code=inst.headers.get('x-setup-code'); await inst.arrayBuffer(); ok('odd PC name gives a clean file name',/^neiner-remote-setup-[A-Z2-7-]{14}\.exe$/.test(inst.headers.get('content-disposition').match(/filename="([^"]+)"/)[1]));
 const race=await Promise.all(['pcA','pcB','pcC'].map(id=>call('/api/enroll',{body:{code,id}}))); ok('one setup code on three PCs at once: one wins',race.filter(r=>r.s===200).length===1,race.map(r=>r.s));

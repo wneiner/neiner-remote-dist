@@ -18,6 +18,8 @@ def log(): return open(LOG,encoding='utf-8').read().split('\n')
 def psnr(a,b): m=((a.astype(float)-b.astype(float))**2).mean(); return 99.0 if m==0 else round(10*np.log10(255**2/m),1)
 GRAB="""()=>{const c=document.createElement('canvas'),g=c.getContext('2d');c.width=Sharp.w||mediaW();c.height=Sharp.h||mediaH();if(!c.width)return null;g.drawImage(MEDIA,0,0,c.width,c.height);const v=c.toDataURL('image/png');if(Sharp.w)g.drawImage($('sharp'),0,0);return [v,c.toDataURL('image/png')]}"""
 def dec(u): return np.array(Image.open(io.BytesIO(base64.b64decode(u.split(',')[1]))).convert('RGB'))
+def pic(name,im=None): # into the log: the one place it can be looked at from anywhere
+    im=(im or ImageGrab.grab()).convert('RGB'); im.thumbnail((640,640)); b=io.BytesIO(); im.save(b,'JPEG',quality=55); print(f'===JPG {name}\n'+base64.b64encode(b.getvalue()).decode()+'\n===END',flush=True)
 def look(g,name=None):
     t=np.array(ImageGrab.grab().convert('RGB')); x=g.evaluate(GRAB)
     if not x: return None
@@ -39,6 +41,8 @@ with sync_playwright() as p:
     res=[]
     for s in (1,2,3,6): g.wait_for_timeout(1000 if s<4 else 3000); q=look(g,f'still{s}'); res.append(q); print(f'   after {s} s:',q)
     ok('a still picture becomes exact, every pixel',res[-1].get('exact',0)>99.5,res[-1]); ok('and looks right at once',res[0].get('shown',0)>32,res[0]); ok('the video alone is as good as this kind of video gets',res[-1].get('video',0)>28.5,res[-1]) # half the color detail is lost by design: a perfect encoder reaches 29 to 31 on this chart
+    if res[-1].get('video',0)>40: pic('the chart is not in front'); subprocess.run('tasklist /v /fi "sessionname ne services" /fo csv',shell=True)
+    b=g.evaluate("(r=>[r.left+r.width/2,r.top+r.height*.45])(MEDIA.getBoundingClientRect())"); g.mouse.click(*b); g.wait_for_timeout(300)
     # ---- keys: from pressing one to seeing what it did
     g.evaluate("()=>{(MEDIA===vcanvas?vcanvas:video).focus()}"); g.keyboard.press('F3'); g.wait_for_timeout(500)
     g.evaluate("""([x,y])=>{const c=document.createElement('canvas');c.width=c.height=1;const g=c.getContext('2d',{willReadFrequently:true});window.__lat=[];let t0=0,last=null,sh=0;

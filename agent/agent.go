@@ -757,6 +757,13 @@ func (s *Streamer) audioLoop(stop, prev, done chan struct{}) {
 	defer runtime.UnlockOSThread()
 	defer native.AudioClose()
 	buf := make([]byte, 1500)
+	said := ""
+	say := func(m string) { // once: a PC without speakers fails every three seconds, for hours
+		if m != said {
+			said = m
+			log.Print(m)
+		}
+	}
 	for {
 		select {
 		case <-stop:
@@ -764,7 +771,7 @@ func (s *Streamer) audioLoop(stop, prev, done chan struct{}) {
 		default:
 		}
 		if err := native.AudioOpen(128); err != nil {
-			log.Printf("audio: %v", err)
+			say(fmt.Sprintf("audio: %v", err))
 			select {
 			case <-stop:
 				return
@@ -780,7 +787,7 @@ func (s *Streamer) audioLoop(stop, prev, done chan struct{}) {
 			}
 			pkt, err := native.AudioRead(buf, 50)
 			if err != nil {
-				log.Printf("audio: %v (reopening)", err)
+				say(fmt.Sprintf("audio: %v (reopening)", err))
 				time.Sleep(500 * time.Millisecond)
 				break
 			}

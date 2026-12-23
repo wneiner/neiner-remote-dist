@@ -1046,6 +1046,7 @@ function sessionExpired() {
 }
 // Leaves nothing behind: no list, no pictures of screens, no open session.
 function signOut(msg) {
+  iceGot = null;
   token = ""; Store.del("auth");
   if (S.host) { teardown(true); S.host = null; }
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); // or the sign-in screen stays behind a black one
@@ -1200,6 +1201,7 @@ async function loadHosts() {
     if (!Array.isArray(hosts)) throw new Error(ODD_MSG);
     if (typeof me === "string") { myName = me; if (document.activeElement !== $("meName") && !$("meName").nrNew) $("meName").value = me; }
     $("hostSum").classList.remove("old"); renderHosts(hosts);
+    if (!iceGot && hosts.some((h) => h.online)) getIce();
   } catch (e) {
     if (e.code === "auth" || seq !== loadHosts.seq) return;
     // The list on screen is still the best there is, so keep it and say that it's old.
@@ -1961,6 +1963,13 @@ $("ovBack").addEventListener("click", () => disconnect());
 
 function signal(sid, data) { return api("/api/client/send", { host: S.host.id, sid, sidTok: S.sidTok, data }).catch(() => {}); }
 
+// The ways to reach a PC are the same for hours: fetched once while the list is on screen, so Connect doesn't wait for them.
+let iceGot = null, iceAt = 0;
+function getIce() {
+  if (!iceGot || now() - iceAt > 3600e3) { iceAt = now(); const p = (iceGot = api("/api/ice")); p.catch(() => { if (iceGot === p) iceGot = null; }); }
+  return iceGot;
+}
+
 async function connect() {
   teardown(true);
   const gen = ++S.gen, name = S.host.name, hostId = S.host.id, alive = () => gen === S.gen;
@@ -1968,7 +1977,7 @@ async function connect() {
   overlay(S.retries || S.wasUp ? `Reconnecting to ${name}…` : `Asking ${name} to start…`);
   let iceServers, sid, sidTok;
   try {
-    const [ice, c] = await Promise.all([api("/api/ice"), api("/api/client/connect", { host: S.host.id, opts: streamSettings() })]);
+    const [ice, c] = await Promise.all([getIce(), api("/api/client/connect", { host: S.host.id, opts: streamSettings() })]);
     iceServers = ice.iceServers || []; sid = c.sid; sidTok = c.sidTok;
   } catch (e) {
     if (!alive() || e.code === "auth") return;
@@ -2057,15 +2066,25 @@ function onPcState(st) {
 function startReofferListen() {
   if (S.reofferAbort) return;
   const ac = new AbortController(), gen = S.gen, alive = () => gen === S.gen && !ac.signal.aborted; S.reofferAbort = ac;
+  // The PC normally rebuilds the line within a few seconds. If this device is fine and nothing comes, its app
+  // was restarted and knows nothing of this session: start a new one instead of waiting for the old one to time out.
+  let since = now();
+  const look = () => {
+    if (!alive() || S.pc?.connectionState !== "disconnected") return;
+    if (now() - since > 6500 && navigator.onLine && !Xfer.cur) autoRetry("The connection dropped.");
+    else S.discT = setTimeout(look, 500);
+  };
+  clearTimeout(S.discT); S.discT = setTimeout(look, 6600);
   (async () => {
     try {
       while (alive() && S.pc && S.pc.connectionState !== "connected" && S.pc.connectionState !== "closed") {
         let res;
         try { res = await api("/api/client/poll", { sid: S.sid, sidTok: S.sidTok }, ac.signal); }
-        catch (e) { if (!alive() || e.code === "auth") break; await sleep(1000); continue; } // this device is offline for a moment: keep listening
+        catch (e) { if (!alive() || e.code === "auth") break; since = now(); await sleep(1000); continue; } // this device is offline for a moment: keep listening
         if (!alive() || !S.pc) break;
         for (const m of res.msgs || []) {
           if (m.data?.type === "offer") {
+            since = now() + 6000; // it's working on it: give that time
             try {
               await S.pc.setRemoteDescription(m.data); lateCands(S.pc);
               await S.pc.setLocalDescription(await S.pc.createAnswer());

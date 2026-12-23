@@ -43,7 +43,7 @@ def until(g,js,ms=8000):
     return False
 def errs(g): return [e for e in g.errs if 'ERR_' not in e and 'Failed to load resource' not in e]
 HOST=r'''async(o={})=>{ // plays the PC inside the page: answers through a faked api()
- const real=api; window.__real=real; window.log=[]; window.mail=[]; window.netDown=false; window.hostUp=true; window.rx={ctl:[],keys:[],input:[],file:[]}; window.H={}; let hpc=null; const every=[];
+ const real=api; iceGot=null; window.__real=real; window.log=[]; window.mail=[]; window.netDown=false; window.hostUp=true; window.rx={ctl:[],keys:[],input:[],file:[]}; window.H={}; let hpc=null; const every=[];
  const offer=async(restart)=>{const of=await hpc.createOffer(restart?{iceRestart:true}:{});await hpc.setLocalDescription(of);await new Promise(r=>{setTimeout(r,800);if(hpc.iceGatheringState==='complete')r();else hpc.onicegatheringstatechange=()=>hpc.iceGatheringState==='complete'&&r()});let sdp=hpc.localDescription.sdp;if(o.late)sdp=sdp.replace(/a=candidate:.*\r\n/g,'').replace(/a=end-of-candidates\r\n/g,'');mail.push({data:{type:'offer',sdp:o.sdp?o.sdp(sdp):sdp}})};
  window.reoffer=()=>offer(true); window.killHost=()=>{hpc?.close()};
  const INFO=()=>Object.assign({t:'info',name:'PC',version:VERSION,monitors:[{i:0,name:'1',x:0,y:0,w:1920,h:1080,primary:true},{i:1,name:'2',x:1920,y:0,w:1280,h:1024}],monitor:0,settings:{fps:60,kbps:20000,maxw:0,maxh:0,monitor:0,audio:true},w:1920,h:1080,outw:1920,outh:1080,encoder:'x',hw:true,viewers:1,user:'mom',blocked:false,secure:false},window.infoPatch||{}); window.INFO=INFO;
