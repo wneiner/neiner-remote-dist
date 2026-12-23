@@ -1,0 +1,46 @@
+name: deep
+
+# The long way round: real browsers against the real app on real Windows, and the page in Firefox and
+# Safari. Runs when a commit message on a test/** branch says [deep].
+on:
+  push:
+    branches: ['test/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: contains(github.event.head_commit.message, '[deep]') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24', cache-dependency-path: agent/go.sum }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends mingw-w64
+      - run: |
+          mkdir -p b/good; cd agent && ./res.sh && GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
+            go build -trimpath -ldflags '-s -w -extldflags "-static"' -o ../b/good/neiner-remote.exe .
+      - uses: actions/upload-artifact@v4
+        with: { name: deep, path: b }
+  windows:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, windows-11-arm] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: deep, path: b }
+      - run: Install-WindowsFeature Server-Media-Foundation | Format-Table
+        continue-on-error: true
+        if: matrix.os == 'windows-latest'
+      - run: ./tests/deep/full.ps1
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}', BROWSERS: 'chrome,msedge,firefox,webkit' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'full-${{ matrix.os }}', path: '*-*.png', retention-days: 3 }

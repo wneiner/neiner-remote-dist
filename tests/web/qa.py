@@ -10,18 +10,24 @@ def ok(n,c,x=''):
     else: F+=1
     print(('PASS ' if c else 'FAIL ')+n+('' if c else '   '+str(x)[:400]),flush=True)
 def done(): print(f'\n{P} pass, {F} fail'); sys.stdout.flush(); import os; os._exit(1 if F else 0)
-_b={}
+_b={}; BROWSER=os.environ.get('BROWSER','chrome') # chrome, msedge, firefox or webkit
 # A phone has no mouse: without this the styles for fingers would never be tested.
 FINGER='--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1'
+def launch(p,touch=False):
+    if BROWSER=='firefox': return p.firefox.launch(firefox_user_prefs={'media.autoplay.default':0,'media.peerconnection.ice.obfuscate_host_addresses':False,'dom.events.testing.asyncClipboard':True})
+    if BROWSER=='webkit': return p.webkit.launch()
+    where={'executable_path':'/usr/bin/google-chrome'} if os.path.exists('/usr/bin/google-chrome') and BROWSER=='chrome' else {'channel':BROWSER}
+    return p.chromium.launch(**where,args=['--js-flags=--expose-gc','--enable-precise-memory-info','--autoplay-policy=no-user-gesture-required']+([FINGER] if touch else []))
 def ctx(p,w=1100,h=800,touch=False,**k):
-    if touch not in _b: _b[touch]=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--js-flags=--expose-gc','--enable-precise-memory-info','--autoplay-policy=no-user-gesture-required']+([FINGER] if touch else []))
-    return _b[touch].new_context(viewport={'width':w,'height':h},device_scale_factor=2 if touch else 1,has_touch=touch,is_mobile=touch,**k)
-def page(p,w=1100,h=800,touch=False,url=U,init=None,go=True,**k):
+    if touch not in _b: _b[touch]=launch(p,touch)
+    if BROWSER!='firefox': k['is_mobile']=touch
+    return _b[touch].new_context(viewport={'width':w,'height':h},device_scale_factor=2 if touch else 1,has_touch=touch,**k)
+def page(p,w=1100,h=800,touch=False,url=None,init=None,go=True,**k):
     c=ctx(p,w,h,touch,**k)
     if init: c.add_init_script(init)
     g=c.new_page(); g.errs=[]
     g.on('pageerror',lambda e:g.errs.append('PAGEERROR '+str(e))); g.on('console',lambda m:m.type=='error' and g.errs.append(m.text))
-    if go: g.goto(url)
+    if go: g.goto(url or U)
     return g
 def login(g,wait=True):
     g.fill('#pw','pw'); g.keyboard.press('Enter')
