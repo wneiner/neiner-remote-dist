@@ -157,7 +157,7 @@ func (in *Injector) loop() {
 }
 
 // checkBlock notices when Windows lifted the block: Ctrl+Alt+Del always does, it is how the person
-// at the PC gets out. If it was our own Ctrl+Alt+Del, the block goes back on. Injector thread.
+// at the PC gets out. If the viewer sent it, or locked the PC, the block goes back on. Injector thread.
 func (in *Injector) checkBlock() {
 	if on, _ := in.Blocked(); !on {
 		return
@@ -175,13 +175,13 @@ func (in *Injector) checkBlock() {
 		return
 	}
 	procBlockInput.Call(0)
-	log.Printf("input: the person at the PC lifted the block")
+	log.Printf("input: Windows lifted the block")
 	if in.onUnblock != nil {
 		go in.onUnblock()
 	}
 }
 
-// OwnSAS notes that the next Ctrl+Alt+Del comes from the viewer.
+// OwnSAS notes that the viewer just sent Ctrl+Alt+Del or locked the PC.
 func (in *Injector) OwnSAS() { in.mu.Lock(); in.ownSAS = time.Now(); in.mu.Unlock() }
 
 // respawnOK rate-limits fresh-thread restarts to one per 10 s.

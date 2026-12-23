@@ -65,6 +65,7 @@ func consoleUser() string {
 // the signed-in user, so as SYSTEM we start rundll32 with the user's token. Returns a
 // human-readable problem, or "" on success.
 func lockPC(inj *Injector) string {
+	inj.OwnSAS() // locking lifts a block on their mouse and keyboard too, and that wasn't them
 	tok, err := consoleUserToken()
 	if errors.Is(err, errNoUser) {
 		return "Nobody is signed in, the PC is already at the sign-in screen"

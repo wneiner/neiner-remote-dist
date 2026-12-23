@@ -241,7 +241,7 @@ func NewStreamer(cfg *Config) *Streamer {
 	s := &Streamer{video: v, audio: a, peers: map[string]*Peer{}, reopen: make(chan struct{}, 1), name: cfg.Name,
 		settings: Settings{}.norm()}
 	s.inj = NewInjector(func() {
-		s.toastAll("warn", "The person at the PC pressed Ctrl+Alt+Del, so their mouse and keyboard work again")
+		s.toastAll("warn", "Windows gave the person at the PC their mouse and keyboard back (Ctrl+Alt+Del or a locked screen does that)")
 		s.broadcastInfo()
 	})
 	s.sharp = newSharpSender(s)
