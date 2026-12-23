@@ -145,7 +145,15 @@ func (s *Signal) fetchICE() []webrtc.ICEServer {
 				}
 			}
 		}
-		if len(urls) > 0 {
+		good := urls[:0]
+		for _, u := range urls {
+			if usableRoute(u, is.Username, is.Credential) {
+				good = append(good, u)
+			} else {
+				log.Printf("ice: left out %q", u)
+			}
+		}
+		if urls = good; len(urls) > 0 {
 			servers = append(servers, webrtc.ICEServer{URLs: urls, Username: is.Username, Credential: is.Credential})
 		}
 	}
@@ -1205,8 +1213,11 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 		return nil, err
 	}
 	pc, err := api.NewPeerConnection(webrtc.Configuration{ICEServers: ice})
-	if err != nil {
-		return nil, err
+	if err != nil { // better without the list than not at all
+		log.Printf("peer %s: with the server's routes: %v", sid, err)
+		if pc, err = api.NewPeerConnection(webrtc.Configuration{}); err != nil {
+			return nil, err
+		}
 	}
 	p := &Peer{sid: sid, pc: pc, s: s, rttMs: 60, born: born}
 	p.wantAudio.Store(opts.Audio)

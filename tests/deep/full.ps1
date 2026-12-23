@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Continue'; $fail = 0; function Check($ok, $what) { if ($ok) { "PASS  $what" } else { "FAIL  $what"; $script:fail++ } }
 $exe = (Resolve-Path b/good/neiner-remote.exe).Path; $env:REL_EXE = $exe; $env:NR_URL = 'http://127.0.0.1:8791/'; $pd = "$env:ProgramData\NeinerRemote"
 Push-Location tests/web; npm install --no-audit --no-fund 2>&1 | Select-Object -Last 1; Pop-Location
-$ip = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress; $env:TURN_ADDR = "${ip}:3478"
+$ip = @(Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notmatch '^(127|169)\.' } | Sort-Object InterfaceMetric)[0].IPAddress; "relay at $ip"; $env:TURN_ADDR = "${ip}:3478"
 # A new Windows 11 covers the screen with its welcome questions, opens a terminal that takes the keyboard, and asks about every server started here.
 if ((Get-CimInstance Win32_OperatingSystem).ProductType -eq 1) { Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force } # on Server the terminal is the test runner's own
 Set-NetFirewallProfile -All -NotifyOnListen False

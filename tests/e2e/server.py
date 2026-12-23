@@ -15,7 +15,7 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/t/state": return self.out(200, {"polls": ST["polls"][-1:], "count": len(ST["polls"]), "results": ST["results"], "chat": ST["chat"], "help": ST["help"], "alerts": ST["alerts"], "now": time.time()})
         if self.path.startswith("/t/client?"): return self.out(200, ST["client"].pop(self.path.split("?")[1], []))
         if self.headers.get("authorization") != "Bearer testkey-e2e": return self.out(401, {"error": "no"})
-        if self.path == "/api/ice": return self.out(200, {"iceServers": []})
+        if self.path == "/api/ice": return self.out(200, {"iceServers": [{"urls": ["turn::3478", "nonsense"], "username": "u", "credential": "p"}, {"urls": 5}]})
         if self.path == "/api/agent/manifest": return self.out(200, open(ST["rel"] + "/manifest.json", "rb").read()) if ST["rel"] else self.out(404, {})
         if self.path == "/api/agent/bin": return self.out(200, open(ST["rel"] + "/neiner-remote.exe", "rb").read(), "application/octet-stream")
         self.out(404, {})

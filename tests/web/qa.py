@@ -49,7 +49,7 @@ HOST=r'''async(o={})=>{ // plays the PC inside the page: answers through a faked
  window.reoffer=()=>offer(true); window.killHost=()=>{hpc?.close()};
  const INFO=()=>Object.assign({t:'info',name:'PC',version:VERSION,monitors:[{i:0,name:'1',x:0,y:0,w:1920,h:1080,primary:true},{i:1,name:'2',x:1920,y:0,w:1280,h:1024}],monitor:0,settings:{fps:60,kbps:20000,maxw:0,maxh:0,monitor:0,audio:true},w:1920,h:1080,outw:1920,outh:1080,encoder:'x',hw:true,viewers:1,user:'mom',blocked:false,secure:false},window.infoPatch||{}); window.INFO=INFO;
  api=async(p,b,sig)=>{ if(!/ice$|client\//.test(p))return real(p,b,sig); if(netDown)throw Object.assign(new Error(NET_MSG),{code:'net'});
-  if(p==='/api/ice')return{iceServers:[]};
+  if(p==='/api/ice')return{iceServers:o.ice||[]};
   if(p==='/api/client/connect'){log.push('connect');if(!hostUp)throw Object.assign(new Error('offline'),{status:409});hpc=new RTCPeerConnection();window.hpc=hpc;every.push(hpc);if(o.late)hpc.onicecandidate=e=>{if(e.candidate){const c={data:{type:'cand',cs:[e.candidate.toJSON()]}};mail.push(c);setTimeout(()=>mail.push({data:{type:'cand',c:e.candidate.toJSON()}}),1000)}};
    for(const l of ['ctl','input','keys','file','sharp']){const c=hpc.createDataChannel(l,l==='input'?{ordered:false,maxRetransmits:0}:{});c.binaryType='arraybuffer';H[l]=c;c.onmessage=e=>{(rx[l]||(rx[l]=[])).push(typeof e.data==='string'?JSON.parse(e.data):[...new Uint8Array(e.data)]);window.onHost?.(l,e.data)}}
    H.ctl.onopen=()=>H.ctl.send(JSON.stringify(INFO()));

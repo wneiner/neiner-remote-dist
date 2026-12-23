@@ -1979,8 +1979,17 @@ function warmUp() {
   try { const pc = new RTCPeerConnection(); pc.createDataChannel("x"); pc.createOffer().catch(() => {}).finally(() => pc.close()); } catch { /* it says so when you connect */ }
 }
 
+const NO_RTC = "This browser has video connections (WebRTC) turned off, so it can't show a PC. Try Chrome, Edge, Firefox or Safari without add-ons that block them.";
 async function connect() {
+  try { await connectNow(); }
+  catch (e) { // nothing may leave you looking at a spinner forever
+    console.error("neiner//remote:", e);
+    if (inSession && !S.connected) overlayFail(`Something went wrong while connecting. ${e.message}`);
+  }
+}
+async function connectNow() {
   teardown(true);
+  if (!window.RTCPeerConnection) return overlayFail(NO_RTC); // before anyone at the PC sees somebody connect
   const gen = ++S.gen, name = S.host.name, hostId = S.host.id, alive = () => gen === S.gen;
   const fail = (msg, again) => S.wasUp ? autoRetry(again || msg) : overlayFail(msg); // a session that worked before is worth waiting for
   overlay(S.retries || S.wasUp ? `Reconnecting to ${name}…` : `Asking ${name} to start…`);
@@ -1996,7 +2005,12 @@ async function connect() {
   }
   if (!alive()) { api("/api/client/send", { host: hostId, sid, sidTok, bye: true }).catch(() => {}); return; } // left in the meantime: don't leave the PC waiting
   S.sid = sid; S.sidTok = sidTok;
-  const pc = new RTCPeerConnection({ iceServers, bundlePolicy: "max-bundle" });
+  let pc;
+  try { pc = new RTCPeerConnection({ iceServers, bundlePolicy: "max-bundle" }); }
+  catch (e) { // something in the list this browser can't read: better without it than not at all
+    console.warn("neiner//remote: odd list of routes", e); iceGot = null;
+    try { pc = new RTCPeerConnection({ bundlePolicy: "max-bundle" }); } catch { return overlayFail(NO_RTC); }
+  }
   S.pc = pc; S.ms = new MediaStream();
   let answered; const sigReady = new Promise((r) => (answered = r));
   pc.ontrack = (e) => { if (alive()) onTrack(e); };

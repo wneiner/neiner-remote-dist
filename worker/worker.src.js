@@ -459,6 +459,8 @@ async function queueCmd(env, host, cmd, arg) {
 
 // ---------------------------------------------------------------- ICE
 let iceCache = null; // { at, list } per isolate; TURN credentials live 24h, we refresh after 6h
+// One bad entry makes a browser refuse to connect at all.
+const ROUTE = /^(stun|stuns|turn|turns):(\[[0-9a-f:.]+\]|[a-z0-9][a-z0-9._-]*)(:\d{1,5})?(\?transport=(udp|tcp))?$/i;
 async function iceServers(env) {
   if (iceCache && Date.now() - iceCache.at < 6 * 3600e3) return iceCache.list;
   const list = [{ urls: ["stun:stun.cloudflare.com:3478"] }];
@@ -475,7 +477,7 @@ async function iceServers(env) {
         const j = await r.json();
         const servers = Array.isArray(j.iceServers) ? j.iceServers : [j.iceServers];
         for (const s of servers) {
-          const urls = [].concat(s.urls || []).filter((u) => !/:53(\?|$)/.test(u)); // browsers block port 53
+          const urls = [].concat(s.urls || []).filter((u) => ROUTE.test(u) && !/:53(\?|$)/.test(u)); // browsers block port 53
           if (urls.length) { list.push({ ...s, urls }); turnOK = true; }
         }
       }
