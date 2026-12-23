@@ -50,6 +50,7 @@ h1,h2,h3,p{margin:0}
 kbd{font:600 var(--fs-11) var(--mono);color:var(--acc);background:var(--bg);border:1px solid var(--line);border-radius:var(--r1);padding:1px var(--s1)}
 
 /* ---------- buttons, fields */
+button,summary,.btn{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);min-height:var(--ctl);padding:0 var(--s3);background:var(--panel2);border:1px solid var(--line);border-radius:var(--r2);white-space:nowrap;font-size:var(--fs-13);transition:border-color var(--t-fast),background-color var(--t-fast),color var(--t-fast)}
 .btn.pri{background:var(--acc);border-color:var(--acc);color:var(--on-acc);font-weight:600}
 .btn.ghost{background:transparent}
@@ -961,9 +962,9 @@ document.addEventListener("pointermove", (e) => {
 for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, (e) => {
   if (e.pointerType !== "touch") return;
   clearTimeout(Tip.lpT); Tip.lp = null;
-  if (Tip.eat) setTimeout(() => Tip.hide(), 1800);
+  if (Tip.eat) { setTimeout(() => Tip.hide(), 1800); setTimeout(() => { if (!Tip.lp) Tip.eat = false; }, 700); } // iPhones send no click after a long press
 }, true);
-document.addEventListener("click", (e) => { if (Tip.eat) { Tip.eat = false; e.preventDefault(); e.stopPropagation(); } }, true);
+document.addEventListener("click", (e) => { if (Tip.eat && e.detail > 0) { Tip.eat = false; e.preventDefault(); e.stopPropagation(); } }, true);
 document.addEventListener("contextmenu", (e) => { if (e.target.closest?.(TIP_SEL)) e.preventDefault(); });
 // buttons that must not steal focus from the on-screen keyboard
 document.addEventListener("mousedown", (e) => { if (e.target.closest?.("[data-keepkb]")) e.preventDefault(); });

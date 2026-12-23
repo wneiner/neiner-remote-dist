@@ -53,7 +53,7 @@ int main(int n, char** a) {
         void* env = nullptr; CreateEnvironmentBlock(&env, t, FALSE);
         // The desktop itself only runs with the sign-in the machine started with, so it is closed for good, and what is
         // needed of it, the Run box on Windows+R, is opened by this program with the new sign-in.
-        const char *key = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\explorer.exe", none[] = "C:\\Windows\\System32\\rundll32.exe";
+        const char *key = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\explorer.exe", none[] = "C:\\Windows\\System32\\systray.exe"; // does nothing and ends
         RegSetKeyValueA(HKEY_LOCAL_MACHINE, key, "Debugger", REG_SZ, none, sizeof none);
         for (int quiet = 0, i = 0; quiet < 6 && i < 60; i++, Sleep(500)) quiet = endDesktops() ? 0 : quiet + 1;
         char me[MAX_PATH], cmd[400]; GetModuleFileNameA(nullptr, me, MAX_PATH); snprintf(cmd, sizeof cmd, "\"%s\" runbox x", me);
