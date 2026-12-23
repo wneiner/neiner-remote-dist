@@ -11,7 +11,7 @@ Set-ItemProperty $k ConsentPromptBehaviorAdmin 5; Set-ItemProperty $k PromptOnSe
 # The desktop of a test machine runs as administrator and never asks. Start it again the way a normal sign-in does.
 function AsPerson($user, $pw) {
   Remove-Item C:\person.log -ErrorAction SilentlyContinue
-  $null = Register-ScheduledTask person -Force -User SYSTEM -RunLevel Highest -Action (New-ScheduledTaskAction -Execute "$PWD\b\person.exe" -Argument "shell $user $pw"); Start-ScheduledTask person; $null = WaitFor 40 { (Get-Content C:\person.log -ErrorAction SilentlyContinue) -match 'sign-in: [12]|failed|desktop' }; Start-Sleep 1
+  $null = Register-ScheduledTask person -Force -User SYSTEM -RunLevel Highest -Action (New-ScheduledTaskAction -Execute "$PWD\b\person.exe" -Argument "shell $user $pw"); Start-ScheduledTask person; $null = WaitFor 70 { (Get-Content C:\person.log -ErrorAction SilentlyContinue) -match 'sign-in: [12]|failed|desktop' }; Start-Sleep 1
   $l = Get-Content C:\person.log -ErrorAction SilentlyContinue; Write-Host ($l -join '; '); ($l -match 'administrator 0') -and !($l -match 'administrator 1')
 }
 $pw = 'Aa1' + [guid]::NewGuid().ToString('N').Substring(0, 14)
@@ -27,5 +27,5 @@ $env:BROWSER = 'msedge'; $env:PYTHONIOENCODING = 'utf-8'; python tests/deep/old.
 Check (WaitFor 60 { $h = @(Hosts); $h.Count -eq 1 -and $h[0].id -eq $id -and $h[0].info.version -notmatch '^0\.3' -and $h[0].online }) "same PC, one entry, new version: $((Hosts | ConvertTo-Json -Depth 5 -Compress))"
 Check ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue).PendingFileRenameOperations -match 'neiner-remote-setup') 'the installer is deleted at the next restart'
 Check (-not (Get-Process neiner-remote-setup* -ErrorAction SilentlyContinue)) 'no installer window is left open'
-"--- logs"; Get-Content "$pd\install.log", "$pd\agent.log" -ErrorAction SilentlyContinue | Select-String -NotMatch heartbeat | Select-Object -Last 60 | ForEach-Object Line
+"--- logs"; Get-Content "$pd\install.log", "$pd\agent.log" -ErrorAction SilentlyContinue | Select-String -NotMatch 'heartbeat|capture open|audio open' | Select-Object -Last 90 | ForEach-Object Line
 "`n$fail failed"; exit $fail

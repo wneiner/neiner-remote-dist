@@ -528,7 +528,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   </div>
 
   <div id="bar" class="ui" role="toolbar" aria-label="Session controls">
-    <button class="btn ibtn danger" type="button" data-act="disconnect" aria-label="Disconnect" data-tip="Leave this PC"><svg class="icon"><use href="#i-power"/></svg><span class="blbl tiny" aria-hidden="true">Leave</span></button>
+    <button class="btn ibtn danger" type="button" data-act="disconnect" aria-label="Leave this PC" data-tip="Leave this PC"><svg class="icon"><use href="#i-power"/></svg><span class="blbl tiny" aria-hidden="true">Leave</span></button>
     <span class="sep" aria-hidden="true"></span>
     <button class="btn ibtn" type="button" data-act="kbd" data-tip-fn="kbd" data-keepkb aria-label="Keyboard" aria-pressed="false"><svg class="icon"><use href="#i-keyboard"/></svg><span class="blbl">Keyboard</span></button>
     <button class="btn ibtn" type="button" data-act="tools" aria-label="Tools" aria-expanded="false" aria-controls="p-tools" data-tip="Windows key, Ctrl+Alt+Del, lock, games"><svg class="icon"><use href="#i-tools"/></svg><span class="blbl">Tools</span></button>
@@ -1278,7 +1278,7 @@ function hostNotes(h) {
   const i = h.info || {}, t = i.stats || {}, out = [];
   if (!h.online) return out;
   const note = (text, kind, btn) => out.push(el("div", { class: "note" + (kind ? " " + kind : "") }, el("span", { text }), btn || null));
-  if (i.version && verLt(i.version, "0.3.11")) note(i.viewers > 0 ? "Too old to update itself. You can update it when nobody is connected." : "Too old to update itself. This takes about a minute, once.", "", i.viewers > 0 ? null : el("button", { type: "button", class: "linkbtn", text: "Update now", "aria-label": `Update ${h.name || h.id} now`, "data-fid": "upd:" + h.id, on: { click: () => Upd.ask(h) } }));
+  if (i.version && verLt(i.version, "0.3.11")) note(i.viewers > 0 ? "Too old to update itself. You can update it when nobody is connected." : "Too old to update itself. This takes about a minute, once.", "", i.viewers > 0 ? null : el("button", { type: "button", class: "linkbtn", text: "Update now", "aria-label": `Update now: ${h.name || h.id}`, "data-fid": "upd:" + h.id, on: { click: () => Upd.ask(h) } }));
   else if (publishedVer && i.version && verLt(i.version, publishedVer)) note(i.viewers > 0 ? "Update waiting until nobody is connected." : `Updating to v${publishedVer} on its own soon.`, "info");
   if (i.viewers > 0) note(i.viewers === 1 ? "Someone is connected right now." : `${i.viewers} people are connected right now.`, "info");
   if (i.cap === "failed") note("Screen capture isn't working: " + (i.capErr || "no details") + ". Run the screen test under Manage.");
