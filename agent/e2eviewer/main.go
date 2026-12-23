@@ -367,47 +367,51 @@ func shot() image.Image {
 
 func (x *extras) run(c *webrtc.DataChannel, check func(bool, string), say func(string, ...any)) {
 	c.SendText(`{"cmd":"sharp","on":true}`)
-	t0 := time.Now()
-	total := 0
-	for time.Since(t0) < 40*time.Second {
-		time.Sleep(200 * time.Millisecond)
+	total, same, all, tiles := 0, 0, 0, 0
+	// something may move on their screen just as the picture is taken, a window that opens after signing in
+	for try := 0; try < 4 && (total == 0 || tiles < total*85/100); try++ {
+		t0 := time.Now()
+		for time.Since(t0) < 40*time.Second {
+			time.Sleep(200 * time.Millisecond)
+			x.mu.Lock()
+			if x.size > 0 {
+				total = ((x.w + x.size - 1) / x.size) * ((x.h + x.size - 1) / x.size)
+			}
+			n := len(x.have)
+			x.mu.Unlock()
+			if total > 0 && n >= total*97/100 {
+				break
+			}
+		}
 		x.mu.Lock()
-		if x.size > 0 {
-			total = ((x.w + x.size - 1) / x.size) * ((x.h + x.size - 1) / x.size)
-		}
-		n := len(x.have)
+		say("exact pixels: %d of %d tiles, %dx%d, %d KB, in %.1f s", len(x.have), total, x.w, x.h, x.bytes/1024, time.Since(t0).Seconds())
 		x.mu.Unlock()
-		if total > 0 && n >= total*97/100 {
-			break
-		}
-	}
-	x.mu.Lock()
-	say("exact pixels: %d of %d tiles, %dx%d, %d KB, in %.1f s", len(x.have), total, x.w, x.h, x.bytes/1024, time.Since(t0).Seconds())
-	x.mu.Unlock()
-	ref := shot()
-	time.Sleep(1500 * time.Millisecond)
-	x.mu.Lock()
-	same, all, tiles := 0, 0, len(x.have)
-	if ref != nil && x.img != nil {
-		cols := (x.w + x.size - 1) / x.size
-		for i := range x.have {
-			for yy := i / cols * x.size; yy < min(x.h, (i/cols+1)*x.size); yy++ {
-				for xx := i % cols * x.size; xx < min(x.w, (i%cols+1)*x.size); xx++ {
-					all++
-					if color.RGBAModel.Convert(ref.At(xx, yy)) == x.img.RGBAAt(xx, yy) {
-						same++
+		ref := shot()
+		time.Sleep(1500 * time.Millisecond)
+		x.mu.Lock()
+		same, all, tiles = 0, 0, len(x.have)
+		if ref != nil && x.img != nil {
+			cols := (x.w + x.size - 1) / x.size
+			for i := range x.have {
+				for yy := i / cols * x.size; yy < min(x.h, (i/cols+1)*x.size); yy++ {
+					for xx := i % cols * x.size; xx < min(x.w, (i%cols+1)*x.size); xx++ {
+						all++
+						if color.RGBAModel.Convert(ref.At(xx, yy)) == x.img.RGBAAt(xx, yy) {
+							same++
+						}
 					}
 				}
 			}
 		}
-	}
-	if x.img != nil {
-		if f, err := os.Create("exact.png"); err == nil {
-			png.Encode(f, x.img)
-			f.Close()
+		if x.img != nil {
+			if f, err := os.Create("exact.png"); err == nil {
+				png.Encode(f, x.img)
+				f.Close()
+			}
 		}
+		x.mu.Unlock()
+		say("still exact a moment later: %d of %d tiles", tiles, total)
 	}
-	x.mu.Unlock()
 	say("MARK exact")
 	say("compared with a screenshot taken on the PC: %d of %d pixels identical (%.3f%%)", same, all, 100*float64(same)/float64(max(all, 1)))
 	check(total > 0 && tiles >= total*85/100, "exact pixels cover the still screen")
@@ -464,7 +468,7 @@ func (x *extras) run(c *webrtc.DataChannel, check func(bool, string), say func(s
 	x.mu.Lock()
 	x.text = make(chan string, 1)
 	x.mu.Unlock()
-	t0 = time.Now()
+	t0 := time.Now()
 	c.SendText(`{"cmd":"ocr","rect":[30000,20000,65535,65535]}`)
 	select {
 	case t := <-x.text:

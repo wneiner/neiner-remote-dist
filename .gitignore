@@ -3,3 +3,4 @@
 worker/neiner-remote-worker.js
 agent/app.rc
 agent/ratesim/rate.go
+__pycache__/

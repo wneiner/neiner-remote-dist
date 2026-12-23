@@ -1,6 +1,6 @@
 # The whole way: a real browser opens the real page and connects to the real app on this real PC.
 # Measures what a person would notice: is it sharp, how long until a key shows, does every key arrive.
-import sys,os,time,json,io,base64,subprocess,statistics as st,random,threading,ctypes
+import sys,os,time,json,io,base64,subprocess,statistics as st,random,threading,ctypes,platform
 sys.path.insert(0,os.path.join(os.path.dirname(__file__),'..','web')); import qa; from qa import *
 from PIL import Image,ImageGrab; import numpy as np
 qa.U=U=os.environ['NR_URL']; which=os.environ.get('BROWSER','chrome'); LOG=os.path.abspath('chart.log')
@@ -60,6 +60,8 @@ with sync_playwright() as p:
       addEventListener('keydown',()=>{t0=performance.now()},true);
       const px=()=>{const kx=mediaW()/S.info.outw||1;g.drawImage(MEDIA,x*(mediaW()/(S.info.w||mediaW())),y*(mediaH()/(S.info.h||mediaH())),1,1,0,0,1,1);return g.getImageData(0,0,1,1).data[0]>127};
       const f=()=>{if(!S.info){last=null;return requestAnimationFrame(f)}const v=px();if(last!==null&&v!==last&&t0){__lat.push(performance.now()-t0);t0=0}last=v;requestAnimationFrame(f)};f()}""",[PX,PY])
+    if 'Server' not in platform.win32_edition(): # a new Windows 11 opens a terminal of its own at some point, and it takes the keyboard
+        subprocess.run('taskkill /f /im wsl.exe /im WindowsTerminal.exe',shell=True,capture_output=True); g.wait_for_timeout(700)
     n0=len(log()); front=[]
     for i in range(40):
         g.keyboard.press('b'); g.wait_for_timeout(180+random.random()*60); w=name(top()); w in front or front.append(w)
