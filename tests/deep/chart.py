@@ -18,7 +18,7 @@ for x in range(W): d.line((x,y,x,y+40),fill=(x*255//W,)*3)
 for x in range(W): d.line((x,y+44,x,y+84),fill=(x*255//W,120,255-x*255//W))
 y+=95
 for i in range(24): d.rectangle((i*W//24,y,(i+1)*W//24,y+30),fill=(random.randrange(256),random.randrange(256),random.randrange(256)))
-photo=ImageTk.PhotoImage(im); cv=tk.Canvas(r,width=W,height=H,highlightthickness=0,cursor='arrow'); cv.pack(); cv.create_image(0,0,image=photo,anchor='nw')
+im.save('chart.png'); photo=ImageTk.PhotoImage(im); cv=tk.Canvas(r,width=W,height=H,highlightthickness=0,cursor='arrow'); cv.pack(); cv.create_image(0,0,image=photo,anchor='nw')
 PX,PY=W-140,H-140; patch=cv.create_rectangle(PX,PY,PX+100,PY+100,fill='black',outline=''); state=[0,False,False]; bars=[cv.create_rectangle(0,0,0,0,fill=c,outline='') for c in ('#d33','#3a3','#33d')]; T0=[0]
 def key(e):
     log.write(f'K {ord(e.char) if e.char else 0} {e.keysym}\n')

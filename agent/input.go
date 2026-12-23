@@ -308,6 +308,19 @@ func (in *Injector) absCoords(nx, ny uint16) (int32, int32) {
 	return clamp16(ax), clamp16(ay)
 }
 
+// clear makes room at the viewer's spot, or at the pointer's: our own banner may be in the way there.
+func (in *Injector) clear(hasPos bool, nx, ny uint16) {
+	m := in.monitor()
+	if hasPos {
+		theBanner.LetThrough(int32(m.X+int(nx)*m.W>>16), int32(m.Y+int(ny)*m.H>>16))
+		return
+	}
+	var p winPoint
+	if ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&p))); ok != 0 {
+		theBanner.LetThrough(p.X, p.Y)
+	}
+}
+
 func clamp16(v float64) int32 {
 	if v < 0 {
 		return 0
@@ -357,6 +370,7 @@ func (in *Injector) handle(b []byte) {
 	switch b[0] {
 	case 1:
 		if len(b) >= 5 {
+			in.clear(true, le.Uint16(b[1:]), le.Uint16(b[3:]))
 			x, y := in.absCoords(le.Uint16(b[1:]), le.Uint16(b[3:]))
 			in.send(mouseIn(x, y, 0, mMove|mAbsolute|mVirtual))
 		}
@@ -368,7 +382,10 @@ func (in *Injector) handle(b []byte) {
 		if len(b) >= 4 && b[1] < 5 {
 			btn, down := b[1], b[2] == 1
 			var ev []rawInput
-			if b[3] == 1 && len(b) >= 8 {
+			if b[3] != 1 || len(b) < 8 {
+				in.clear(false, 0, 0)
+			} else {
+				in.clear(true, le.Uint16(b[4:]), le.Uint16(b[6:]))
 				x, y := in.absCoords(le.Uint16(b[4:]), le.Uint16(b[6:]))
 				ev = append(ev, mouseIn(x, y, 0, mMove|mAbsolute|mVirtual))
 			}
@@ -388,6 +405,7 @@ func (in *Injector) handle(b []byte) {
 		}
 	case 4:
 		if len(b) >= 5 {
+			in.clear(false, 0, 0)
 			dy, dx := int16(le.Uint16(b[1:])), int16(le.Uint16(b[3:]))
 			if dy != 0 {
 				in.send(mouseIn(0, 0, uint32(int32(dy)), mWheel))

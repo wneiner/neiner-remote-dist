@@ -80,6 +80,14 @@ with sync_playwright() as p:
         if not b: print('   lost at',x,y,'| on top there:',name(at(x,y)),'| in front:',name(top())); pic('lost click')
         off.append(max(abs(int(b[-1][2])-x),abs(int(b[-1][3])-y)) if b else 999)
     ok('clicks land where they should, to the pixel',max(off)<=1,off); print('   off by at most',max(off),'px, the slowest took',(slow+1)*40,'ms')
+    # ---- our own banner is on their screen, not on the viewer's: it must not be in the viewer's way
+    u32.FindWindowW.restype=ctypes.c_void_p; bw=ctypes.c_void_p(u32.FindWindowW('NeinerRemoteBanner',None)); R=(ctypes.c_long*4)(); u32.GetWindowRect(bw,R); R=list(R); print('   banner at',R,'shown',u32.IsWindowVisible(bw))
+    def hit(x,y): g.mouse.move(box[0]+(x+.5)/W*box[2],box[1]+(y+.5)/H*box[3]); g.mouse.down(); g.mouse.up(); g.wait_for_timeout(400)
+    ok('the banner is on their screen',u32.IsWindowVisible(bw) and R[2]-R[0]>150,R); c=np.array(Image.open('chart.png').convert('RGB'))[R[1]:R[3],R[0]:R[2]]; m=dec(g.evaluate(GRAB)[1])[R[1]:R[3],R[0]:R[2]]; ok('the viewer sees what is behind it',(c==m).all(-1).mean()>.99,(c==m).all(-1).mean())
+    for what,x,y in (('text',R[0]+60,(R[1]+R[3])//2),('Disconnect button',R[2]-50,(R[1]+R[3])//2)):
+        for i in range(3):
+            n0=len(log()); hit(x,y); b=[l.split() for l in log()[n0-1:] if l.startswith('B ')]; ok(f"the viewer's click goes through the banner's {what}",len(b)==1 and abs(int(b[0][2])-x)<2,(b,name(at(x,y)))); g.wait_for_timeout((0,900,300)[i])
+    ok('and the session stays',g.evaluate("S.connected&&inSession"))
     n0=len(log()); g.mouse.wheel(0,300); g.wait_for_timeout(300); ok('the wheel turns',any(l.startswith('W -') for l in log()[n0-1:]))
     # ---- movement: smooth, and sharp again right after
     g.evaluate("()=>{(MEDIA===vcanvas?vcanvas:video).focus()}"); g.keyboard.press('F2'); g.wait_for_timeout(2500); fps=[]
@@ -92,6 +100,15 @@ with sync_playwright() as p:
         if q and q.get('exact',0)>99.5: break
         g.wait_for_timeout(150)
     ok('sharp again soon after it stops',q.get('exact',0)>99.5,q); print(f'   exact again {time.time()-t0:.1f} s after, first look',first)
+    # ---- the person at the PC drags the banner away, then ends the session with it
+    def local(fl,x=None,y=None):
+        if x is not None: u32.SetCursorPos(int(x),int(y))
+        u32.mouse_event(fl,0,0,0,0); g.wait_for_timeout(60)
+    g.wait_for_timeout(1000); y0=(R[1]+R[3])//2; local(1,R[0]+60,y0); local(2)
+    for k in range(1,11): local(1,R[0]+60-k*15,y0+k*20)
+    local(4); g.wait_for_timeout(300); Q=(ctypes.c_long*4)(); u32.GetWindowRect(bw,Q); Q=list(Q); ok('the person can drag it out of the way',abs(Q[0]-(R[0]-150))<8 and abs(Q[1]-(R[1]+200))<8,(R,Q))
+    local(1,Q[2]-50,(Q[1]+Q[3])//2); local(2); local(4); ok('and their click on Disconnect still ends the session',until(g,"/The person at Real PC ended the session/.test($('ovText').textContent)",8000),g.inner_text('#overlay')); pic('ended by the person')
+    g.click('#ovRetry'); ok('Retry connects again',until(g,"S.connected&&mediaW()>0&&WC.stat.painted>3",15000)); g.wait_for_timeout(1500)
     # ---- the app dies on the PC, the page finds its way back alone
     subprocess.run('taskkill /f /im neiner-remote.exe',shell=True,capture_output=True); t0=time.time(); until(g,"!S.connected",20000); back=until(g,"S.connected&&S.ctl?.readyState==='open'&&(MEDIA!==vcanvas||WC.stat.painted>3)",60000); ok(f'the app was killed: back by itself after {time.time()-t0:.0f} s',back)
     g.wait_for_timeout(4000); q=look(g,'after'); ok('and just as sharp',(q or {}).get('exact',0)>99.5,q)

@@ -16,7 +16,10 @@ devs.sort(key=lambda x:[int(n) for n in re.findall(r'\d+',x[0])]); rt,dev=devs[-
 sh('xcrun','simctl','boot',UD); print(sh('xcrun','simctl','bootstatus',UD,'-b')[-200:]); subprocess.run(['sudo','safaridriver','--enable'])
 from selenium import webdriver; from selenium.webdriver.safari.options import Options; from selenium.webdriver.common.by import By; from selenium.webdriver.common.actions.action_builder import ActionBuilder; from selenium.webdriver.common.actions.pointer_input import PointerInput; from selenium.webdriver.common.actions import interaction
 o=Options(); o.set_capability('platformName','iOS'); o.set_capability('safari:useSimulator',True); o.set_capability('safari:deviceUDID',UD)
-d=webdriver.Safari(options=o); d.set_script_timeout(30)
+for i in range(4): # the first start of a simulator can take longer than the driver waits
+    try: d=webdriver.Safari(options=o); break
+    except Exception as e: print('   no driver yet:',str(e)[:200],flush=True); time.sleep(20)
+d.set_script_timeout(30)
 def pic(n): # small, and into the log: that's the one place it can be looked at from anywhere
     f=f'ios-{n}.png'; sh('xcrun','simctl','io',UD,'screenshot',f); from PIL import Image; import io,base64
     try: im=Image.open(f).convert('RGB'); im.thumbnail((430,940)); b=io.BytesIO(); im.save(b,'JPEG',quality=70); print(f'===JPG {n}\n'+base64.b64encode(b.getvalue()).decode()+'\n===END',flush=True)

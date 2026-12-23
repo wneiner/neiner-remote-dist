@@ -6,6 +6,7 @@ import (
 	"log"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -14,8 +15,9 @@ import (
 
 // The banner is a small always-on-top strip at the top of the user's screen, shown while
 // somebody is connected: "<helper> is connected to this PC  [Disconnect]". It is excluded from
-// screen capture so the viewer never sees it. The same thread keeps the PC awake while
-// viewers are connected.
+// screen capture so the viewer never sees it, and what they can't see must not be in their way:
+// their clicks go straight through it (LetThrough), only the person at the PC can press it or drag
+// it somewhere else. The same thread keeps the PC awake while viewers are connected.
 
 var (
 	gdi32                    = windows.NewLazySystemDLL("gdi32.dll")
@@ -42,6 +44,11 @@ var (
 	procScreenToClient       = user32.NewProc("ScreenToClient")
 	procSetWindowRgn         = user32.NewProc("SetWindowRgn")
 	procGetDpiForSystem      = user32.NewProc("GetDpiForSystem")
+	procGetWindowLongPtrW    = user32.NewProc("GetWindowLongPtrW")
+	procSetWindowLongPtrW    = user32.NewProc("SetWindowLongPtrW")
+	procGetWindowRect        = user32.NewProc("GetWindowRect")
+	procSendMessageTimeoutW  = user32.NewProc("SendMessageTimeoutW")
+	procKillTimer            = user32.NewProc("KillTimer")
 	procSetDisplayAffinity   = user32.NewProc("SetWindowDisplayAffinity")
 	procMessageBeep          = user32.NewProc("MessageBeep")
 	procOpenDesktopW         = user32.NewProc("OpenDesktopW")
@@ -69,37 +76,43 @@ const (
 	wmTimer         = 0x0113
 	wmLButtonDown   = 0x0201
 	wmDisplayChange = 0x007E
+	wmNcHitTest     = 0x0084
+	wmExitSizeMove  = 0x0232
 	wmDpiChanged    = 0x02E0
 	wmSettingChange = 0x001A
 	wmApp           = 0x8000
 
-	wsPopup         = 0x80000000
-	wsExTopmost     = 0x00000008
-	wsExToolWindow  = 0x00000080
-	wsExNoActivate  = 0x08000000
-	swHide          = 0
-	swShowNoActive  = 4
-	swpNoActivate   = 0x0010
-	swpShowWindow   = 0x0040
-	maNoActivate    = 3
-	esContinuous    = 0x80000000
-	esSystemReq     = 0x00000001
-	esDisplayReq    = 0x00000002
-	wdaExcludeCapt  = 0x11
-	dtCenter        = 0x0001
-	dtVCenter       = 0x0004
-	dtSingleLine    = 0x0020
-	dtNoPrefix      = 0x0800
-	dtEndEllipsis   = 0x8000
-	idcArrow        = 32512
-	idcHand         = 32649
-	spiGetWorkArea  = 0x0030
-	colBackground   = 0x001c1714 // #14171c as COLORREF (0x00BBGGRR)
-	colText         = 0x00eeeae7 // #e7eaee
-	colAccent       = 0x00a0e04d // #4de0a0
-	colButtonText   = 0x001c1714
-	hwndTopmost     = ^uintptr(0) // (HWND)-1
-	bannerUpdateMsg = wmApp + 1
+	wsPopup          = 0x80000000
+	wsExTopmost      = 0x00000008
+	wsExTransparent  = 0x00000020 // with wsExLayered: the mouse goes through to whatever is below
+	wsExLayered      = 0x00080000
+	wsExToolWindow   = 0x00000080
+	wsExNoActivate   = 0x08000000
+	swHide           = 0
+	swShowNoActive   = 4
+	swpNoActivate    = 0x0010
+	swpShowWindow    = 0x0040
+	maNoActivate     = 3
+	esContinuous     = 0x80000000
+	esSystemReq      = 0x00000001
+	esDisplayReq     = 0x00000002
+	wdaExcludeCapt   = 0x11
+	dtCenter         = 0x0001
+	dtVCenter        = 0x0004
+	dtSingleLine     = 0x0020
+	dtNoPrefix       = 0x0800
+	dtEndEllipsis    = 0x8000
+	idcArrow         = 32512
+	idcHand          = 32649
+	spiGetWorkArea   = 0x0030
+	colBackground    = 0x001c1714 // #14171c as COLORREF (0x00BBGGRR)
+	colText          = 0x00eeeae7 // #e7eaee
+	colAccent        = 0x00a0e04d // #4de0a0
+	colButtonText    = 0x001c1714
+	hwndTopmost      = ^uintptr(0) // (HWND)-1
+	bannerUpdateMsg  = wmApp + 1
+	bannerThroughMsg = wmApp + 2
+	bannerThroughFor = 700 * time.Millisecond
 )
 
 type wndClassEx struct {
@@ -151,6 +164,11 @@ type Banner struct {
 	btn          winRect // client coords of the Disconnect button
 	rgnW, rgnH   int32   // size the current window region was built for
 	onDisconnect func()
+
+	through      atomic.Bool  // the mouse goes through it right now
+	throughUntil atomic.Int64 // unix nanoseconds
+	moved        bool         // the person dragged it, to at
+	at           winPoint
 }
 
 var theBanner *Banner // the window procedure has no context pointer; there is only one banner
@@ -176,6 +194,43 @@ func (b *Banner) SetViewers(n int) {
 	}
 }
 
+// LetThrough is told where the viewer's mouse is about to act, in screen pixels. If the banner is
+// there, it steps aside for a moment, before the click is sent.
+func (b *Banner) LetThrough(x, y int32) {
+	if b == nil {
+		return
+	}
+	b.mu.Lock()
+	h, shown := b.hwnd, b.shown
+	b.mu.Unlock()
+	if h == 0 || !shown {
+		return
+	}
+	var r winRect
+	if ok, _, _ := procGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r))); ok == 0 || x < r.Left || x >= r.Right || y < r.Top || y >= r.Bottom {
+		return
+	}
+	b.throughUntil.Store(time.Now().Add(bannerThroughFor).UnixNano())
+	if !b.through.Load() {
+		procSendMessageTimeoutW.Call(h, bannerThroughMsg, 0, 0, 2 /*SMTO_ABORTIFHUNG*/, 200, 0)
+	}
+}
+
+// setThrough runs on the banner's own thread.
+func (b *Banner) setThrough(on bool) {
+	const exStyle = ^uintptr(19) // GWL_EXSTYLE, -20
+	ex, _, _ := procGetWindowLongPtrW.Call(b.hwnd, exStyle)
+	if on {
+		ex |= wsExTransparent
+		procSetTimer.Call(b.hwnd, 2, 150, 0)
+	} else {
+		ex &^= wsExTransparent
+		procKillTimer.Call(b.hwnd, 2)
+	}
+	procSetWindowLongPtrW.Call(b.hwnd, exStyle, ex)
+	b.through.Store(on)
+}
+
 func (b *Banner) loop(ready chan struct{}) {
 	runtime.LockOSThread() // window + message loop + execution state all belong to this thread
 	// Make sure the window lands on the user's normal desktop, not the secure one.
@@ -193,7 +248,7 @@ func (b *Banner) loop(ready chan struct{}) {
 	wc := wndClassEx{WndProc: windows.NewCallback(bannerProc), Instance: hinst, ClassName: cls, Cursor: arrow}
 	wc.Size = uint32(unsafe.Sizeof(wc))
 	procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
-	hwnd, _, err := procCreateWindowExW.Call(wsExTopmost|wsExToolWindow|wsExNoActivate,
+	hwnd, _, err := procCreateWindowExW.Call(wsExTopmost|wsExToolWindow|wsExNoActivate|wsExLayered,
 		uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("neiner//remote"))),
 		wsPopup, 0, 0, 10, 10, 0, 0, hinst, 0)
 	if hwnd == 0 {
@@ -202,6 +257,7 @@ func (b *Banner) loop(ready chan struct{}) {
 		b.messageLoopless()
 		return
 	}
+	procSetLayeredAttr.Call(hwnd, 0, 255, 2 /*LWA_ALPHA*/)
 	if r, _, e := procSetDisplayAffinity.Call(hwnd, wdaExcludeCapt); r == 0 {
 		log.Printf("banner: SetWindowDisplayAffinity: %v (banner may be visible to the viewer)", e)
 	}
@@ -289,6 +345,10 @@ func (b *Banner) layout() {
 	}
 	x := wa.Left + (wa.Right-wa.Left-w)/2
 	y := wa.Top + b.scale(8)
+	if b.moved { // where the person put it, as long as that is still on a screen
+		vx, vy, vw, vh := metric(76), metric(77), metric(78), metric(79)
+		x, y = max(vx, min(b.at.X, vx+vw-w)), max(vy, min(b.at.Y, vy+vh-h))
+	}
 	b.btn = winRect{w - b.scale(6) - btnW, b.scale(7), w - b.scale(6), h - b.scale(7)}
 	procSetWindowPos.Call(b.hwnd, hwndTopmost, uintptr(x), uintptr(y), uintptr(w), uintptr(h), swpNoActivate)
 	// Only rebuild the rounded-corner region when the size actually changed: SetWindowRgn hands
@@ -386,6 +446,19 @@ func bannerProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 	case bannerUpdateMsg:
 		b.update()
 		return 0
+	case bannerThroughMsg:
+		b.setThrough(true)
+		return 0
+	case wmNcHitTest:
+		if !b.inButton(hwnd) {
+			return 2 // HTCAPTION: Windows lets you drag it
+		}
+	case wmExitSizeMove:
+		var r winRect
+		if ok, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r))); ok != 0 {
+			b.moved, b.at = true, winPoint{r.Left, r.Top}
+		}
+		return 0
 	case wmPaint:
 		b.paint(hwnd)
 		return 0
@@ -406,6 +479,12 @@ func bannerProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 		}
 		return 0
 	case wmTimer:
+		if wparam == 2 {
+			if time.Now().UnixNano() > b.throughUntil.Load() {
+				b.setThrough(false)
+			}
+			return 0
+		}
 		// re-assert topmost (other topmost windows can cover us)
 		b.mu.Lock()
 		shown := b.shown
