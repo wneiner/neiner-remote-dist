@@ -353,6 +353,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 .dtitle{font-size:var(--fs-18);font-weight:600}
 .dmsg{font-size:var(--fs-15);line-height:1.5}
 .dbtns{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s5)}
+@media (max-width:479px){.dbtns .btn{flex:1 1 auto}}
 .fld{display:flex;flex-direction:column;gap:var(--s2);margin-top:var(--s4)}
 .fld>span{font-size:var(--fs-14);color:var(--dim)}
 .fld>input{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:var(--r2);padding:var(--s3)}
@@ -610,15 +611,15 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 <dialog id="addpcDlg" class="sheet" aria-labelledby="addpcTitle">
   <form id="addpcForm">
     <h2 id="addpcTitle" class="dtitle">Add a PC</h2>
-    <p class="dmsg">Name the computer, then run the file you get on that PC. It works on one PC, for seven days.</p>
-    <p class="hint">Windows may say it protected the PC, because the file isn't from a big company. Choose <b>More info</b>, then <b>Run anyway</b>, then <b>Yes</b>.</p>
+    <p class="dmsg">Send a link to whoever sits at that PC, or download the installer here and run it there yourself. Either one works for one PC, for seven days.</p>
     <label class="fld"><span>PC name</span>
       <input id="addpcName" type="text" maxlength="60" placeholder="Mom PC" autocomplete="off" required>
     </label>
     <p id="addpcErr" class="dmsg err" hidden></p>
     <div class="dbtns">
-      <button class="btn" type="button" id="addpcCancel">Cancel</button>
-      <button class="btn pri" type="submit" id="addpcGo">Download installer</button>
+      <button class="btn ghost" type="button" id="addpcCancel">Cancel</button>
+      <button class="btn" type="button" id="addpcGo">Download installer</button>
+      <button class="btn pri" type="submit" id="addpcLink">Get a link to send</button>
     </div>
   </form>
 </dialog>
@@ -1113,17 +1114,25 @@ function openAddPc(name) {
   const d = $("addpcDlg");
   if (d.open) return;
   $("addpcErr").hidden = true; $("addpcName").value = name;
-  $("addpcGo").disabled = false; $("addpcGo").textContent = "Download installer";
+  $("addpcGo").disabled = $("addpcLink").disabled = false; $("addpcGo").textContent = "Download installer";
   d.showModal();
   requestAnimationFrame(() => $("addpcName").focus());
 }
 $("addpcCancel").addEventListener("click", () => $("addpcDlg").close());
+let wantFile = false; // Enter gets the link; the file only comes when its own button is pressed
+$("addpcGo").addEventListener("click", () => { wantFile = true; $("addpcForm").requestSubmit(); wantFile = false; });
 $("addpcForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = $("addpcName").value.trim();
   const err = $("addpcErr"), go = $("addpcGo"), ac = new AbortController();
   if (!name) { err.textContent = "Give the PC a name first."; err.hidden = false; return; }
-  err.hidden = true; go.disabled = true; go.textContent = "Downloading…";
+  if (!wantFile) {
+    const b = $("addpcLink"); err.hidden = true; b.disabled = go.disabled = true;
+    try { const r = await api("/api/installer/link", { name }); if ($("addpcDlg").open) { $("addpcDlg").close(); sendLink(name, r.url); } }
+    catch (x) { if (x.code !== "auth") { err.textContent = x.message; err.hidden = false; } } finally { b.disabled = go.disabled = false; }
+    return;
+  }
+  err.hidden = true; go.disabled = $("addpcLink").disabled = true; go.textContent = "Downloading…";
   const quit = () => { if (!$("addpcDlg").open) ac.abort(); }; $("addpcDlg").addEventListener("close", quit);
   try {
     const r = await fetch("/api/installer?name=" + encodeURIComponent(name), { headers: { authorization: "Bearer " + token }, signal: ac.signal });
@@ -1139,14 +1148,26 @@ $("addpcForm").addEventListener("submit", async (e) => {
   } catch (x) {
     if (ac.signal.aborted) return; // they closed the window
     err.textContent = NET_MSG; err.hidden = false;
-  } finally { $("addpcDlg").removeEventListener("close", quit); go.disabled = false; go.textContent = "Download installer"; }
+  } finally { $("addpcDlg").removeEventListener("close", quit); go.disabled = $("addpcLink").disabled = false; go.textContent = "Download installer"; }
 });
+// The link opens a page with one button and three steps. Whoever has it can set up one PC, once.
+function sendLink(name, url) {
+  const d = $("gen"), copy = async () => { try { await navigator.clipboard.writeText(url); notify("Link copied"); } catch { notify("Couldn't copy. Select the link instead.", { level: "warn" }); } };
+  const share = () => navigator.share({ title: "Remote help", text: "Open this on your computer so I can help you with it:", url }).catch((e) => { if (e.name !== "AbortError") copy(); });
+  d.replaceChildren(el("h2", { class: "dtitle", id: "genT", text: `Link for ${name}` }),
+    el("p", { class: "dmsg", text: "Send it to whoever sits at that PC. They open it there, press Download and follow three short steps. No sign-in needed." }), el("div", { class: "secret", text: url }),
+    el("p", { class: "hint", style: "margin-top:12px", text: `The link sets up one PC and works for seven days. ${name} shows up in your list a few seconds after setup.` }),
+    el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn ghost", text: "Done", on: { click: () => d.close() } }), el("button", { type: "button", class: "btn" + (navigator.share ? "" : " pri"), autofocus: !navigator.share, text: "Copy link", on: { click: copy } }),
+      navigator.share ? el("button", { type: "button", class: "btn pri", autofocus: true, text: "Share…", on: { click: share } }) : null));
+  showGen();
+}
 
 function addedPc(name, code) {
   const d = $("gen");
   d.replaceChildren(el("h2", { class: "dtitle", id: "genT", text: `Now run it on ${name}` }),
     el("p", { class: "dmsg", text: "Keep the file name as it is: it holds this PC's setup code. If setup ever asks for the code, it's:" }), el("div", { class: "secret", text: code }),
-    el("p", { class: "hint", style: "margin-top:12px", text: `${name} shows up in your list a few seconds after setup finishes.` }),
+    el("p", { class: "hint", style: "margin-top:12px", text: "If Windows says it protected the PC, choose More info, then Run anyway. It says that about files it hasn't seen often." }),
+    el("p", { class: "hint", style: "margin-top:8px", text: `${name} shows up in your list a few seconds after setup finishes.` }),
     el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn pri", text: "Done", on: { click: () => d.close() } })));
   showGen();
 }

@@ -49,7 +49,7 @@ foreach ($k in 'avupdate', 'wuscan', 'avon') { $r = Cmd 'fix' $k 185; "  $k ok=$
 $r = Cmd 'fix' 'format-c' 30; Check (-not $r.ok) 'a made-up fix is refused'
 # the clock: the stand-in server pretends it is two hours later, so this PC looks wrong
 Stop-Service vmictimesync, w32time -Force -ErrorAction SilentlyContinue; Post '/t/skew' @{s = 7200} | Out-Null; $real = Get-Date; $sw = [Diagnostics.Stopwatch]::StartNew()
-$c = Json (Cmd 'checkup' '' 100); Check ((Item $c 'clock').s -eq 'warn' -and (Item $c 'clock').d -match '2 hours behind') "notices a wrong clock: $((Item $c 'clock').d)"
+$r = Cmd 'checkup' '' 110; $c = Json $r; "took $([int]$sw.Elapsed.TotalSeconds) s"; if (-not $c) { "answer: $($r | ConvertTo-Json -Compress)" }; Show $c; Get-Content "$pd\agent.log" | Where-Object { $_ -match 'checkup|fix:|tile cmd|cleanup' } | Select-Object -Last 25; Check ((Item $c 'clock').s -eq 'warn' -and (Item $c 'clock').d -match '2 hours behind') "notices a wrong clock: $((Item $c 'clock').d)"
 $r = Cmd 'fix' 'clock' 100; $ahead = ((Get-Date) - $real - $sw.Elapsed).TotalMinutes; Check ($r.ok -and [math]::Abs($ahead - 120) -lt 3) "sets it by the server when no time server helps: $([int]$ahead) min on, $($r.out)"
 Post '/t/skew' @{s = 0} | Out-Null; Set-Date ($real + $sw.Elapsed) | Out-Null; Start-Service w32time, vmictimesync -ErrorAction SilentlyContinue; Check (WaitFor 60 { (Cmd 'stats' '' 20).ok }) 'and the PC is still reachable after all that'
 

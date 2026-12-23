@@ -96,6 +96,12 @@ func TestJudge(t *testing.T) {
 	want("dropping", facts{NetTry: 5, NetFail: 2, NetMs: 40}, "internet", "warn", "drops out", "")
 	want("good", facts{NetTry: 5, NetMs: 28}, "internet", "ok", "good", "")
 
+	want("a part that never answered", hw(`{"n":1}`), "missed", "warn", "couldn't be checked", "")
+	all := win(`{}`)
+	json.Unmarshal([]byte(`{"n":1}`), &all.Hw)
+	json.Unmarshal([]byte(`{}`), &all.Prn)
+	want("all parts answered", all, "missed", "", "", "")
+
 	fs := judge(win(`{"wu":400,"reboot":true,"bsod":0}`))
 	if fs[0].Level != "bad" || fs[1].Level != "warn" || fs[len(fs)-1].Level != "ok" {
 		t.Errorf("worst first: %+v", fs)

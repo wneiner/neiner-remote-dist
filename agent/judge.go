@@ -274,6 +274,19 @@ func judge(f facts) []finding {
 		}
 	}
 
+	var missed []string // said out loud, so silence never looks like good news
+	for _, m := range []struct {
+		gone bool
+		what string
+	}{{f.Win == nil, "updates, virus protection, crashes"}, {f.Hw == nil, "drive health"}, {f.Prn == nil, "printer"}} {
+		if m.gone {
+			missed = append(missed, m.what)
+		}
+	}
+	if len(missed) > 0 {
+		add("missed", "warn", "Some things couldn't be checked", "Windows didn't answer in time about: "+strings.Join(missed, ", ")+". Try again in a few minutes.", "")
+	}
+
 	rank := map[string]int{"bad": 0, "warn": 1, "ok": 2}
 	sort.SliceStable(out, func(i, j int) bool { return rank[out[i].Level] < rank[out[j].Level] })
 	return out

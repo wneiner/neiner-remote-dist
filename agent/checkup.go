@@ -320,11 +320,13 @@ func cleanup() (string, error) {
 	old := time.Now().Add(-48 * time.Hour)
 	// The person's own temporary files, with their rights: a planted link in there can't lead
 	// anywhere they couldn't delete from themselves.
-	asUser(func() {
-		if d := userTemp(); d != "" && notMyself() {
-			sweep(d, old, true)
-		}
-	})
+	if d := userTemp(); d != "" { // asked first: acting as somebody else, we may not ask
+		asUser(func() {
+			if notMyself() {
+				sweep(d, old, true)
+			}
+		})
+	}
 	sweep(filepath.Join(windowsDir(), "Temp"), old, false) // anyone may put things there, so nothing is followed
 	if _, err := os.Stat(filepath.Join(windowsDir(), "SoftwareDistribution", "Download")); err == nil {
 		if out, err := runPS(80*time.Second, `$ErrorActionPreference='Stop'
@@ -415,7 +417,7 @@ var problems atomic.Pointer[[]problem] // what the last checkup didn't like, for
 func setProblems(fs []finding) {
 	ps := []problem{}
 	for _, f := range fs {
-		if f.Level != "ok" && len(ps) < 6 {
+		if f.Level != "ok" && f.Key != "missed" && len(ps) < 6 {
 			ps = append(ps, problem{f.Key, f.Level, f.Title})
 		}
 	}

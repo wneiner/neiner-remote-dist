@@ -484,6 +484,46 @@ async function iceServers(env) {
   return list;
 }
 
+// ---------------------------------------------------------------- setting up a PC
+const dashed = (code) => code.match(/.{4}/g).join("-");
+async function newCode(env, db, name) {
+  const code = randB32(12);
+  await db.batch([db.prepare("DELETE FROM enroll WHERE exp < ?").bind(Date.now()),
+    db.prepare("INSERT INTO enroll (code, name, exp) VALUES (?, ?, ?)").bind(await codeHash(env, code), String(name || "").trim().slice(0, 60) || "My PC", Date.now() + 7 * 864e5)]);
+  return dashed(code);
+}
+async function installer(code) {
+  let up; try { up = await fetch(RELEASE + "/neiner-remote.exe", { redirect: "follow" }); } catch { up = { ok: false, status: "no answer" }; }
+  if (!up.ok || !up.body) return new Response("Couldn't get the installer from GitHub (" + up.status + "). Try again in a minute.", { status: 502 });
+  return new Response(up.body, { headers: { "content-type": "application/octet-stream", "x-setup-code": code, "content-disposition": `attachment; filename="neiner-remote-setup-${code}.exe"`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
+}
+// Counts wrong setup codes from one address: ten, then ten minutes' pause.
+async function codeGuard(db, req) {
+  const ip = "enroll " + (req.headers.get("cf-connecting-ip") || "?"), now = Date.now(), row = await db.prepare("SELECT n, until FROM authfail WHERE ip = ?").bind(ip).first();
+  return { stop: !!row && row.n >= 10 && row.until > now - 600000, wrong: () => db.prepare("INSERT INTO authfail (ip, n, until) VALUES (?1, 1, ?2) ON CONFLICT(ip) DO UPDATE SET n = n + 1, until = ?2").bind(ip, now).run() };
+}
+const cleanCode = (t) => String(t || "").toUpperCase().replace(/[018]/g, (c) => ({ 0: "O", 1: "I", 8: "B" })[c]).replace(/[^A-Z2-7]/g, ""); // codes have no 0, 1 or 8, so those are misread letters
+const html = (t) => String(t).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+// /get/CODE is what gets sent to a parent: one button and three steps, no sign-in, no script.
+async function getPage(req, env, db, path) {
+  const [, , raw, file] = path.split("/"), code = cleanCode(raw), who = html(env.HELPER || "The person who sent you this link"), whom = html(env.HELPER || "the person who sent you this link");
+  const page = (title, body, status = 200) => new Response(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="color-scheme" content="light dark"><title>${title}</title><link rel="icon" href="/icon-192.png"><meta property="og:title" content="${title}"><meta property="og:description" content="Open this on the computer that needs help."><style>
+:root{--bg:#f6f7f8;--card:#fff;--ink:#14171c;--dim:#59616d;--line:#dde1e6;--acc:#0a7a4b;--on:#fff}@media(prefers-color-scheme:dark){:root{--bg:#0b0d10;--card:#14171c;--ink:#e7eaee;--dim:#9aa3af;--line:#262b34;--acc:#4de0a0;--on:#04130c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.55 system-ui,"Segoe UI",sans-serif}main{max-width:600px;margin:0 auto;padding:max(6vh,24px) 20px 48px}h1{font-size:30px;line-height:1.2;margin:0 0 12px;text-wrap:balance}p{margin:0 0 20px;color:var(--dim)}
+.go{display:block;padding:18px 24px;border-radius:12px;background:var(--acc);color:var(--on);font-size:21px;font-weight:650;text-align:center;text-decoration:none}.go:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+ol{list-style:none;margin:28px 0;padding:0;counter-reset:s}li{counter-increment:s;position:relative;padding:18px 20px 18px 68px;margin-bottom:12px;background:var(--card);border:1px solid var(--line);border-radius:12px}li::before{content:counter(s);position:absolute;left:18px;top:17px;width:32px;height:32px;border-radius:50%;background:var(--ink);color:var(--bg);font-weight:650;line-height:32px;text-align:center}li b,.box b{display:block}li span{color:var(--dim)}.box{padding:18px 20px;background:var(--card);border:1px solid var(--line);border-radius:12px}.box span{font:600 19px/1.6 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}small{display:block;color:var(--dim);font-size:15px}</style></head><body><main>${body}</main></body></html>`,
+    { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "x-frame-options": "DENY", "strict-transport-security": "max-age=31536000", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" } });
+  const guard = await codeGuard(db, req);
+  if (guard.stop) return page("Try again in a few minutes", `<h1>Try again in a few minutes</h1><p>Too many links from here didn't work.</p>`, 429);
+  const row = code.length === 12 && (await db.prepare("SELECT pc FROM enroll WHERE code = ? AND exp > ?").bind(await codeHash(env, code), Date.now()).first());
+  if (!row) { await guard.wrong(); return page("This link doesn't work any more", `<h1>This link doesn't work any more</h1><p>It's too old, or a part of it got lost on the way. Ask ${whom} to send you a new one.</p>`, 404); }
+  if (row.pc) return page("This link was already used", `<h1>This link was already used</h1><p>If this computer has a small pill icon by the clock, you're all set. Otherwise ask ${whom} to send you a new link: each one works for one computer.</p>`, 410);
+  if (file) return installer(dashed(code));
+  const ua = req.headers.get("user-agent") || "", title = `Let ${env.HELPER ? who : "someone you trust"} help with this computer`;
+  if (!/Windows NT/.test(ua) || /Phone|Xbox/.test(ua)) return page(title, `<h1>Open this on the computer that needs help</h1><p>This page sets up a Windows PC, so it has to be opened there. The easiest way is to send yourself the link by email and open that email on the PC.</p><div class="box"><b>Or type this address on that PC</b><span>${html(new URL(req.url).host)}/get/${dashed(code)}</span></div>`);
+  return page(title, `<h1>${title}</h1><p>${who} can then see this screen and help from far away. You always see it when someone is connected, and you can stop it at any time.</p><a class="go" href="/get/${dashed(code)}/setup">Download</a><ol><li><b>Open the file you just downloaded</b><span>It's in the top right corner of this window, or in your Downloads folder.</span></li><li><b>If Windows says it protected your PC</b><span>Click <strong>More info</strong>, then <strong>Run anyway</strong>. It says that about files it hasn't seen often.</span></li><li><b>Click Yes when Windows asks</b><span>That's all. A small pill icon shows up by the clock.</span></li></ol><small>This link is only for this computer and works for seven days. Didn't expect it? Close this page, nothing has happened yet.</small>`);
+}
+
 // ---------------------------------------------------------------- routes
 // Reads a request body, but never more than max bytes of it, whoever sends it.
 async function readBody(req, max) {
@@ -535,6 +575,7 @@ async function route(req, env, ctx) {
     if (ICONS[p]) return new Response(unb64u(ICONS[p]), { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
     if (p === "/app.webmanifest") return new Response(APP, { headers: { "content-type": "application/manifest+json", "cache-control": "public, max-age=86400" } });
     if (p === "/sw.js") return new Response(SW, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" } });
+    if (p.startsWith("/get/") && env.DB && (req.method === "GET" || req.method === "HEAD")) { await ensureSchema(env.DB); return getPage(req, env, env.DB, p); }
     if (!p.startsWith("/api/")) return new Response("not found", { status: 404 });
     if (!env.DB) return json({ error: "D1 binding DB is missing" }, 500);
     if (!env.ADMIN_PASSWORD || !env.HOST_KEY) return json({ error: "ADMIN_PASSWORD and HOST_KEY must be set" }, 500);
@@ -574,15 +615,14 @@ async function route(req, env, ctx) {
     }
     // A new PC trades the setup code from its installer's file name for its own key.
     if (p === "/api/enroll" && req.method === "POST") {
-      const ip = "enroll " + (req.headers.get("cf-connecting-ip") || "?"), now = Date.now();
-      const row = await db.prepare("SELECT n, until FROM authfail WHERE ip = ?").bind(ip).first();
-      if (row && row.n >= 10 && row.until > now - 600000) return json({ error: "Too many tries. Wait ten minutes." }, 429);
-      const code = String(body.code || "").toUpperCase().replace(/[^A-Z2-7]/g, "");
+      const guard = await codeGuard(db, req), now = Date.now();
+      if (guard.stop) return json({ error: "Too many tries. Wait ten minutes." }, 429);
+      const code = cleanCode(body.code);
       // The same PC may use its code again (setup was interrupted); another PC may not.
       const hit = code.length === 12 && validId(body.id) && (await db.prepare("UPDATE enroll SET pc = ?2 WHERE code = ?1 AND exp > ?3 AND (pc IS NULL OR pc = ?2) RETURNING name")
         .bind(await codeHash(env, code), body.id, now).first());
       if (!hit) {
-        await db.prepare("INSERT INTO authfail (ip, n, until) VALUES (?1, 1, ?2) ON CONFLICT(ip) DO UPDATE SET n = n + 1, until = ?2").bind(ip, now).run();
+        await guard.wrong();
         return json({ error: "That setup code isn't valid any more. Download a new installer." }, 403);
       }
       return json({ key: await issuePcKey(db, body.id), name: hit.name, helper: env.HELPER || "" });
@@ -784,21 +824,9 @@ async function route(req, env, ctx) {
       // Installer download. The file is the same signed-off release for every PC (Windows judges a
       // download by its fingerprint, so a unique file each time would always look suspicious). What
       // makes it this PC's is a one-time setup code in the file name; no key is in the download.
-      if (p === "/api/installer" && req.method === "GET") {
-        let up; try { up = await fetch(RELEASE + "/neiner-remote.exe", { redirect: "follow" }); } catch { up = { ok: false, status: "no answer" }; }
-        if (!up.ok || !up.body) return new Response("Couldn't get the installer from GitHub (" + up.status + "). Try again in a minute.", { status: 502 });
-        const name = (url.searchParams.get("name") || "My PC").trim().slice(0, 60) || "My PC", code = randB32(12);
-        await db.batch([db.prepare("DELETE FROM enroll WHERE exp < ?").bind(Date.now()),
-          db.prepare("INSERT INTO enroll (code, name, exp) VALUES (?, ?, ?)").bind(await codeHash(env, code), name, Date.now() + 7 * 864e5)]);
-        const shown = code.match(/.{4}/g).join("-");
-        return new Response(up.body, {
-          headers: {
-            "content-type": "application/octet-stream", "x-setup-code": shown,
-            "content-disposition": `attachment; filename="neiner-remote-setup-${shown}.exe"`,
-            "cache-control": "no-store",
-          },
-        });
-      }
+      if (p === "/api/installer" && req.method === "GET") return installer(await newCode(env, db, url.searchParams.get("name")));
+      // The same thing as a link to send to whoever sits at that PC.
+      if (p === "/api/installer/link") { const code = await newCode(env, db, body.name); return json({ code, url: url.origin + "/get/" + code }); }
     }
 
     if (isHost) {
