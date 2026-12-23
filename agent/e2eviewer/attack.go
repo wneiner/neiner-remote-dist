@@ -53,6 +53,7 @@ type attack struct {
 	watching int
 	infos    int
 	shape    map[string]any
+	shapes   string // every size seen
 }
 
 func newAttack() *attack {
@@ -86,6 +87,7 @@ func (a *attack) onCtl(b []byte) {
 	case "shape":
 		a.shape = nil
 		json.Unmarshal(b, &a.shape)
+		a.shapes += fmt.Sprintf(" %vx%v", a.shape["w"], a.shape["h"])
 	case "clip":
 		a.clipMax = max(a.clipMax, len(b))
 		a.clipBuf.WriteString(m.Text)
@@ -418,7 +420,9 @@ func (a *attack) run(ctl, keys, inp *webrtc.DataChannel, frames func() int64, de
 	check(st&0x8000 == 0, "Shift isn't stuck after 200 presses in a flood of mouse moves")
 
 	// ---- an enlarged pointer, as some people set it to find it again
-	big2 := exec.Command("powershell", "-NoProfile", "-STA", "-Command", "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=New-Object Drawing.Bitmap 240,240; $g=[Drawing.Graphics]::FromImage($b); $g.Clear('Red'); $g.FillEllipse([Drawing.Brushes]::Lime,20,20,200,200); $f=New-Object Windows.Forms.Form; $f.TopMost=$true; $f.StartPosition='Manual'; $f.Location='100,100'; $f.Size='600,500'; $f.Cursor=New-Object Windows.Forms.Cursor $b.GetHicon(); $t=New-Object Windows.Forms.Timer; $t.Interval=9000; $t.Add_Tick({$f.Close()}); $t.Start(); $null=$f.ShowDialog()")
+	big2 := exec.Command("powershell", "-NoProfile", "-STA", "-Command", "Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=New-Object Drawing.Bitmap 240,240; $g=[Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::Red); $g.FillEllipse([Drawing.Brushes]::Lime,20,20,200,200); $f=New-Object Windows.Forms.Form; $f.TopMost=$true; $f.StartPosition='Manual'; $f.Location='100,100'; $f.Size='600,500'; $f.Cursor=New-Object Windows.Forms.Cursor $b.GetHicon(); $t=New-Object Windows.Forms.Timer; $t.Interval=9000; $t.Add_Tick({$f.Close()}); $t.Start(); $f.Add_Shown({$f.Activate(); 'shown ' + $f.Bounds + ' cursor ' + $f.Cursor.Size | Out-Host}); $f.Add_MouseMove({if(!$script:m){$script:m=1; 'mouse over it, ' + [Windows.Forms.Cursor]::Current.Size | Out-Host}}); $null=$f.ShowDialog()")
+	var big2out bytes.Buffer
+	big2.Stdout, big2.Stderr = &big2out, &big2out
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(e), "PSMODULEPATH=") {
 			big2.Env = append(big2.Env, e)
@@ -433,12 +437,13 @@ func (a *attack) run(ctl, keys, inp *webrtc.DataChannel, frames func() int64, de
 		return w > 110
 	})
 	a.mu.Lock()
-	say("big pointer: arrived=%v %vx%v png=%v", ok, a.shape["w"], a.shape["h"], a.shape["png"] != nil)
+	say("big pointer: arrived=%v %vx%v png=%v, sizes seen:%s", ok, a.shape["w"], a.shape["h"], a.shape["png"] != nil, a.shapes)
 	pb, _ := base64.StdEncoding.DecodeString(fmt.Sprint(a.shape["png"]))
 	pic, perr := png.Decode(bytes.NewReader(pb))
 	a.mu.Unlock()
 	check(ok && perr == nil && pic.Bounds().Dx() == 240 && fmt.Sprint(pic.At(120, 120)) == "{0 255 0 255}", fmt.Sprintf("a pointer of 240 pixels comes over right (%v)", perr))
 	big2.Wait()
+	say("the window with the big pointer: %s", strings.Join(strings.Fields(big2out.String()), " "))
 
 	// ---- blocking their mouse and keyboard
 	ctl.SendText(`{"cmd":"block","on":true}`)

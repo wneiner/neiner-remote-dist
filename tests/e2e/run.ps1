@@ -102,7 +102,7 @@ Set-ItemProperty $pol ConsentPromptBehaviorAdmin 2; Set-ItemProperty $pol Prompt
 # asked for by a standard user, like a parent's account: Windows wants an administrator's password
 Set-Content C:\ask.ps1 "Start-Process cmd.exe '/c whoami /groups > C:\uac.txt' -Verb RunAs"
 Set-Content C:\asker.ps1 "Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\ask.ps1' -WorkingDirectory C:\ -Credential (New-Object PSCredential 'planter', (ConvertTo-SecureString '$evil' -AsPlainText -Force))"
-"create vdisk file=C:\small.vhd maximum=24`nselect vdisk file=C:\small.vhd`nattach vdisk`ncreate partition primary`nformat fs=fat32 quick`nassign letter=V" | Set-Content C:\dp.txt; diskpart /s C:\dp.txt | Select-Object -Last 2
+"create vdisk file=C:\small.vhd maximum=30`nselect vdisk file=C:\small.vhd`nattach vdisk`ncreate partition primary`nformat fs=ntfs quick`nassign letter=V" | Set-Content C:\dp.txt; (diskpart /s C:\dp.txt | Where-Object { $_ -match "DiskPart|rror" }) -join " | "; Test-Path V:\
 & .\b\e2eviewer.exe http://127.0.0.1:8099 $pw session.h264
 Check ($LASTEXITCODE -eq 0) 'remote session through the lock screen'
 Get-Content "$pd\agent.log", "$pd\service.log" -Tail 25
