@@ -1084,6 +1084,10 @@ func newAPI() (*webrtc.API, error) {
 	se := webrtc.SettingEngine{}
 	se.SetICETimeouts(5*time.Second, 15*time.Second, 1*time.Second)
 	se.SetSTUNGatherTimeout(1500 * time.Millisecond)
+	// Browsers hide their local address, so their best path always counts as "reflexive", and by
+	// default the library sits on such a path for a full second in case a nicer one turns up.
+	se.SetSrflxAcceptanceMinWait(150 * time.Millisecond)
+	se.SetPrflxAcceptanceMinWait(150 * time.Millisecond)
 	// Our own rate control sets the pace (rate.go); without a floor, one lost packet makes the
 	// data channel crawl. Measured with agent/ratesim.
 	se.SetSCTPMinCwnd(192 << 10)
@@ -1265,21 +1269,61 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 		p.Close("setup failed")
 		return nil, err
 	}
-	gathered := webrtc.GatheringCompletePromise(pc)
-	if err := pc.SetLocalDescription(offer); err != nil {
+	if err := p.sendOffer(sig, offer); err != nil {
 		p.Close("setup failed")
 		return nil, err
 	}
+	return p, nil
+}
+
+// sendOffer sends the offer as soon as the PC knows its public address. Network adapters that lead
+// nowhere (VPNs, virtual machines) would hold it up for seconds; what they still find goes after it.
+func (p *Peer) sendOffer(sig *Signal, offer webrtc.SessionDescription) error {
+	var mu sync.Mutex
+	sent, known := false, make(chan struct{}, 1)
+	p.pc.OnICECandidate(func(c *webrtc.ICECandidate) {
+		if c == nil {
+			return
+		}
+		if c.Typ != webrtc.ICECandidateTypeHost {
+			select {
+			case known <- struct{}{}:
+			default:
+			}
+		}
+		mu.Lock()
+		late := sent
+		mu.Unlock()
+		if late && p.pc.ConnectionState() != webrtc.PeerConnectionStateConnected && !p.closed.Load() {
+			go sig.Send(p.sid, map[string]any{"type": "cand", "c": c.ToJSON()})
+		}
+	})
+	gathered := webrtc.GatheringCompletePromise(p.pc)
+	if err := p.pc.SetLocalDescription(offer); err != nil {
+		return err
+	}
+	most := time.After(2500 * time.Millisecond)
 	select {
 	case <-gathered:
-	case <-time.After(2500 * time.Millisecond):
+	case <-most:
+	case <-known:
+		select {
+		case <-gathered:
+		case <-time.After(150 * time.Millisecond):
+		}
 	}
 	if p.closed.Load() {
-		return nil, errors.New("closed while gathering")
+		return errors.New("closed while gathering")
 	}
-	ld := pc.LocalDescription()
-	sig.Send(sid, map[string]any{"type": "offer", "sdp": ld.SDP})
-	return p, nil
+	p.sigMu.Lock()
+	p.remoteSet = false // the answer to this one is still to come
+	p.sigMu.Unlock()
+	mu.Lock()
+	sent = true
+	sdp := p.pc.LocalDescription().SDP
+	mu.Unlock()
+	sig.Send(p.sid, map[string]any{"type": "offer", "sdp": sdp})
+	return nil
 }
 
 // restartICE rebuilds the ICE path after a disconnect by sending a fresh offer
@@ -1299,23 +1343,10 @@ func (p *Peer) restartICE(sig *Signal) {
 		log.Printf("peer %s: ice-restart offer: %v", p.sid, err)
 		return
 	}
-	gathered := webrtc.GatheringCompletePromise(p.pc)
-	if err := p.pc.SetLocalDescription(offer); err != nil {
-		log.Printf("peer %s: ice-restart set-local: %v", p.sid, err)
+	if err := p.sendOffer(sig, offer); err != nil {
+		log.Printf("peer %s: ice-restart offer: %v", p.sid, err)
 		return
 	}
-	select {
-	case <-gathered:
-	case <-time.After(2500 * time.Millisecond):
-	}
-	if p.closed.Load() {
-		return
-	}
-	p.sigMu.Lock()
-	p.remoteSet = false // a fresh answer is coming for this restart
-	p.sigMu.Unlock()
-	ld := p.pc.LocalDescription()
-	sig.Send(p.sid, map[string]any{"type": "offer", "sdp": ld.SDP})
 	log.Printf("peer %s: ICE restart offer sent", p.sid)
 }
 

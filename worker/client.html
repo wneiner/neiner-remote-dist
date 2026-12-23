@@ -99,7 +99,7 @@ header.top{display:flex;align-items:center;justify-content:space-between;gap:var
 .resume{display:flex;align-items:center;gap:var(--s4);background:linear-gradient(var(--acc-soft),var(--acc-soft)),var(--panel);border:1px solid var(--acc);border-radius:var(--r3);padding:var(--s4)}
 .resume .meta{flex:1;min-width:0}
 .acts{display:flex;gap:var(--s2);flex:none}
-@media (max-width:520px){.resume{flex-wrap:wrap}.resume .acts{width:100%}.resume .acts .btn{flex:1}}
+@media (max-width:520px){.resume{flex-wrap:wrap}.resume .acts{width:100%}.resume .acts .btn{flex:1 1 auto;padding-inline:var(--s2)}}
 .hostlist{grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));align-items:start}
 .host{position:relative;display:flex;flex-direction:column;gap:var(--s3);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:var(--s4);transition:border-color var(--t-med)}
 .host.on{background:linear-gradient(180deg,rgba(77,224,160,.05),transparent 96px),var(--panel)}
@@ -141,6 +141,7 @@ header.top{display:flex;align-items:center;justify-content:space-between;gap:var
 .tabs button{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:var(--s2);min-height:var(--ctl);padding:0 var(--s2);background:none;border:0;border-radius:var(--r2);color:var(--dim);font-size:var(--fs-13);font-weight:600;transition:background-color var(--t-fast),color var(--t-fast)}
 .tabs button:is([aria-selected="true"],[aria-checked="true"]){background:var(--panel2);color:var(--text)}.tabs button[aria-selected="true"] .icon{color:var(--acc)}
 @media (hover:hover){.tabs button:hover{color:var(--text)}}
+@media (max-width:420px){.tabs button{flex:1 1 auto;gap:6px;padding:0 4px}}
 @media (max-width:359px){.tabs .icon{display:none}}
 .tabs.sm{display:inline-flex;margin:0}.tabs.sm button{min-height:28px;padding:0 var(--s3);flex:none;font-size:var(--fs-12)}
 @media (pointer:coarse){.tabs.sm button{min-height:36px}}
@@ -1996,6 +1997,7 @@ async function connect() {
       try { res = await api("/api/client/poll", { sid, sidTok }, ac.signal); } finally { clearTimeout(t); }
       for (const m of res.msgs || []) {
         if (m.data?.type === "offer") offer = m.data;
+        else if (m.data?.type === "cand") lateCand(pc, m.data.c);
         else if (m.data?.type === "error") throw Object.assign(new Error(m.data.msg), { host: true });
       }
     }
@@ -2009,6 +2011,7 @@ async function connect() {
   overlay(`${name} answered, setting up video…`);
   try {
     await pc.setRemoteDescription(offer);
+    lateCands(pc);
     await pc.setLocalDescription(await pc.createAnswer());
   } catch (e) { if (alive()) overlayFail(`Couldn't set up the video. ${e.message}`); return; }
   if (!alive()) return;
@@ -2021,10 +2024,20 @@ async function connect() {
     let res;
     try { res = await api("/api/client/poll", { sid, sidTok }, ac2.signal); } catch { return; }
     if (!alive()) return;
-    const err = (res.msgs || []).find((m) => m.data?.type === "error");
-    if (err) return overlayFail(err.data.msg);
+    for (const m of res.msgs || []) {
+      if (m.data?.type === "cand") lateCand(pc, m.data.c);
+      else if (m.data?.type === "error") return overlayFail(m.data.msg);
+    }
   }
 }
+// The PC sends its offer as soon as it can and the slower ways to reach it afterwards.
+// They may even overtake the offer, so they wait until it's in.
+function lateCand(pc, c) {
+  if (!c || typeof c.candidate !== "string") return;
+  (pc.nrLate ||= []).push(c);
+  if (pc.remoteDescription) lateCands(pc);
+}
+function lateCands(pc) { for (const c of pc.nrLate?.splice(0) || []) pc.addIceCandidate(c).catch(() => { /* of an earlier offer, or not for this browser */ }); }
 
 function onPcState(st) {
   if (st === "connected") {
@@ -2054,11 +2067,12 @@ function startReofferListen() {
         for (const m of res.msgs || []) {
           if (m.data?.type === "offer") {
             try {
-              await S.pc.setRemoteDescription(m.data);
+              await S.pc.setRemoteDescription(m.data); lateCands(S.pc);
               await S.pc.setLocalDescription(await S.pc.createAnswer());
               signal(S.sid, { type: "answer", sdp: S.pc.localDescription.sdp });
             } catch { /* renegotiation failed; the failed-state path will retry */ }
-          } else if (m.data?.type === "error") { overlayFail(m.data.msg); ac.abort(); break; }
+          } else if (m.data?.type === "cand") lateCand(S.pc, m.data.c);
+          else if (m.data?.type === "error") { overlayFail(m.data.msg); ac.abort(); break; }
         }
       }
     } finally { if (S.reofferAbort === ac) S.reofferAbort = null; }
@@ -2677,14 +2691,30 @@ const SC_WIN = 0xE05B;
 const down = new Set();   // scancodes we sent key-down for
 let gate = null;          // holds key events while a Ctrl+V clipboard push is in flight
 let inputEpoch = 0;       // bumped on every release so queued sends from before it are dropped
-function keyOut(sc, isDown) {
-  if (gate) { const g = gate, ep = inputEpoch; g.then(() => { if (ep === inputEpoch) sendKey(sc, isDown); }); }
-  else sendKey(sc, isDown);
+function inOrder(f) {
+  if (gate) { const g = gate, ep = inputEpoch; g.then(() => { if (ep === inputEpoch) f(); }); }
+  else f();
 }
+const keyOut = (sc, isDown) => inOrder(() => sendKey(sc, isDown));
+// Caps Lock and Num Lock over there follow this keyboard. Otherwise a password typed while the two
+// differ comes out wrong, and nobody can see why. Told once, and again after anything may have changed it.
+const Locks = { 1: null, 2: null };
+function setLock(bit, on) { if (Locks[bit] === on) return; Locks[bit] = on; inOrder(() => sendKeys(pack(8, "BB", bit, on ? bit : 0))); }
+function syncLocks(e) {
+  if (!e.getModifierState || e.key?.length !== 1) { if (/^Numpad\d|^NumpadDec/.test(e.code) && !e.shiftKey && e.key !== "Unidentified") setLock(2, false); return; }
+  if (/^Numpad\d|^NumpadDec/.test(e.code)) setLock(2, true); // it typed a digit, whatever kind of computer this is
+  else if (!e.code.startsWith("Numpad")) setLock(1, e.getModifierState("CapsLock"));
+}
+// Keys that no real keyboard sent (touch keyboards, password managers, dictation, text expanders) have no place
+// on a keyboard to go by, only what they mean. Plain characters among them arrive as "keypress", see below.
+const KEY_SC = { Enter: 28, Tab: 15, Escape: 1, Backspace: 14, ArrowUp: 0xE048, ArrowDown: 0xE050, ArrowLeft: 0xE04B, ArrowRight: 0xE04D, Delete: 0xE053, Insert: 0xE052,
+  Home: 0xE047, End: 0xE04F, PageUp: 0xE049, PageDown: 0xE051, Shift: 42, Control: 29, Alt: 56, Meta: SC_WIN };
+const scOf = (e) => SC[e.code] || (e.code && e.code !== "Unidentified" ? 0 : KEY_SC[e.key] || ((e.ctrlKey || e.altKey || e.metaKey) && e.key?.length === 1 ? CHAR_SC(e.key) : 0));
 function gateOn(p) { const g = p.finally(() => { if (gate === g) gate = null; }); gate = g; }
 function releaseSent() { for (const sc of down) keyOut(sc, false); down.clear(); }
 function releaseInputs() {
   inputEpoch++; gate = null; // any key queued behind the old gate must not fire after release
+  Locks[1] = Locks[2] = null;
   for (const sc of down) sendKey(sc, false); down.clear();
   for (const b of S.btnDown) sendButton(b, false); S.btnDown.clear();
   if (S.keys?.readyState === "open") sendKeys(pack(7, ""));
@@ -2709,9 +2739,11 @@ addEventListener("keydown", (e) => {
   }
   if (e.target === kbd || (!isSurface(e.target) && e.target.closest?.(LOCAL_SEL))) return;
   if (!active()) return;
-  const sc = SC[e.code]; if (!sc) return;
+  const sc = scOf(e); if (!sc) return;
   e.preventDefault();
   if (e.repeat) { if (down.has(sc)) keyOut(sc, true); return; }
+  if (sc === 58) { Locks[1] = null; if (isMac) { macCaps(true); return; } }
+  else syncLocks(e);
   if (e.code === "KeyV" && (e.ctrlKey || e.metaKey) && Prefs.get("clipAuto") && !S.info?.secure) {
     if (navigator.clipboard?.readText && !isFirefox) {
       let late = false;
@@ -2726,10 +2758,23 @@ addEventListener("keydown", (e) => {
 }, true);
 addEventListener("keyup", (e) => {
   if (!inSession || e.target === kbd) return;
-  const sc = SC[e.code];
+  const sc = scOf(e);
+  if (sc === 58 && isMac && active()) macCaps(false);
   if (sc && down.has(sc)) { e.preventDefault(); down.delete(sc); keyOut(sc, false); }
   // macOS does not send keyup for keys released while Cmd is held
   if (isMac && (e.code === "MetaLeft" || e.code === "MetaRight")) releaseSent();
+}, true);
+// A Mac reports Caps Lock as a key that stays down while it's on, so pressing it once would hold it down over there.
+function macCaps(on) {
+  if (S.info?.version && !verLt(S.info.version, "0.4.0")) setLock(1, on);
+  else { keyOut(58, true); keyOut(58, false); }
+}
+let halfChar = "";
+addEventListener("keypress", (e) => {
+  if (!active() || e.target === kbd || (!isSurface(e.target) && e.target.closest?.(LOCAL_SEL)) || scOf(e) || !e.key || e.key === "Unidentified" || [...e.key].length !== 1) return;
+  e.preventDefault();
+  if (/^[\uD800-\uDBFF]$/.test(e.key)) { halfChar = e.key; return; } // the first half of an emoji
+  const t = halfChar + e.key; halfChar = ""; inOrder(() => sendText(t));
 }, true);
 addEventListener("blur", () => { if (inSession) releaseInputs(); });
 
@@ -2811,9 +2856,8 @@ kbd.addEventListener("input", (e) => {
 });
 kbd.addEventListener("keydown", (e) => {
   if (e.isComposing || e.keyCode === 229 || !active()) return;
-  const special = { Enter: 28, Tab: 15, Escape: 1, ArrowUp: 0xE048, ArrowDown: 0xE050, ArrowLeft: 0xE04B, ArrowRight: 0xE04D, Delete: 0xE053, Home: 0xE047, End: 0xE04F, PageUp: 0xE049, PageDown: 0xE051 };
-  const sc = special[e.key];
-  if (sc) { e.preventDefault(); tapKey(sc); }
+  const sc = KEY_SC[e.key];
+  if (sc && sc !== 14 && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) { e.preventDefault(); tapKey(sc); }
 });
 kbd.addEventListener("focus", () => {
   S.kbOpen = true; setToggle("kbd", true); $("xkeys").hidden = false; session.classList.add("kb-open"); $("fab").hidden = true; updateKbOffset();

@@ -29,9 +29,11 @@ def key(e):
         return
     if e.keysym=='F3': state[2]=not state[2]; return
     if state[2]: state[0]^=1; cv.itemconfig(patch,fill='white' if state[0] else 'black'); r.update_idletasks()
+n=[0,0]
 def move():
     if not state[1]: return
-    t=time.time()-T0[0]
+    t=time.time()-T0[0]; n[0]+=1
+    if int(t)!=n[1]: log.write(f'R {n[0]}\n'); n[0]=0; n[1]=int(t)
     for i,b in enumerate(bars): x=int((t*(300+i*170))%(W+80))-80; cv.coords(b,x,H-330+i*50,x+80,H-290+i*50)
     r.after(8,move)
 r.bind('<Key>',key); r.bind('<Motion>',lambda e: log.write(f'M {e.x_root} {e.y_root}\n')); r.bind('<Button>',lambda e: log.write(f'B {e.num} {e.x_root} {e.y_root}\n')); r.bind('<ButtonRelease>',lambda e: log.write(f'U {e.num} {e.x_root} {e.y_root}\n')); r.bind('<MouseWheel>',lambda e: log.write(f'W {e.delta}\n'))

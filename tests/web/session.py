@@ -28,6 +28,28 @@ with sync_playwright() as p:
         g.evaluate("()=>{window.__shot=0;const o=screenshot;screenshot=()=>{window.__shot++};}")
         g.evaluate("()=>MEDIA.dispatchEvent(Object.defineProperty(new KeyboardEvent('keydown',{code:'KeyS',key:'\u015a',ctrlKey:true,altKey:true,shiftKey:true,bubbles:true,cancelable:true}),'getModifierState',{value:k=>k==='AltGraph'}))"); ok('C15 AltGr+Shift+S types a letter instead of taking a screenshot',g.evaluate("window.__shot")==0)
         g.evaluate("rx.keys.length=0"); g.keyboard.down('a'); g.evaluate("dispatchEvent(new Event('blur'))"); g.wait_for_timeout(100); ok('leaving the window lets go of keys',g.evaluate("rx.keys.some(m=>m[0]===5&&m[1]===0&&m[2]===30)&&rx.keys.some(m=>m[0]===7)"),g.evaluate("rx.keys")); g.keyboard.up('a')
+    if T('locks'):
+        KEY="([t,o,m])=>{const e=new KeyboardEvent(t,{bubbles:true,cancelable:true,...o});Object.defineProperty(e,'getModifierState',{value:k=>(m||[]).includes(k)});MEDIA.dispatchEvent(e);return e.defaultPrevented}"
+        def key(o,m=(),t=('keydown','keyup')): [g.evaluate(KEY,[x,o,list(m)]) for x in t]
+        def got(): g.wait_for_timeout(80); return g.evaluate("()=>{const r=rx.keys.concat();rx.keys.length=0;return r}")
+        A=dict(code='KeyA',key='a'); dn,up=[5,1,30,0],[5,0,30,0]
+        g.evaluate("dispatchEvent(new Event('blur'))"); got(); key(A); r=got(); ok('the first letter tells the PC how Caps Lock is here',r==[[8,1,0],dn,up],r)
+        key(A); r=got(); ok('   once, not with every key',r==[dn,up],r)
+        key(dict(code='KeyA',key='A'),['CapsLock']); r=got(); ok('   Caps Lock turned on here while looking elsewhere: follows',r==[[8,1,1],dn,up],r)
+        key(dict(code='CapsLock',key='CapsLock'),['CapsLock']); key(A); r=got(); ok('   pressing Caps Lock goes through, then is made sure of',r==[[5,1,58,0],[5,0,58,0],[8,1,0],dn,up],r)
+        key(dict(code='Numpad7',key='7')); r=got(); ok('a number pad digit turns Num Lock on over there',r[0]==[8,2,2] and len(r)==3,r); key(dict(code='Numpad7',key='Home')); r=got(); ok('   and Home on the pad turns it off',r[0]==[8,2,0],r)
+        key(dict(code='Numpad7',key='Home',shiftKey=True)); r=got(); ok('   but not Shift with a digit',[x[0] for x in r]==[5,5],r)
+        g.evaluate("dispatchEvent(new Event('blur'))"); got(); key(A); r=got(); ok('coming back to the window: told again',r[0]==[8,1,0],r)
+        TXT="()=>{const d=new TextDecoder();const r=rx.keys.filter(m=>m[0]===6).map(m=>d.decode(new Uint8Array(m.slice(1))));rx.keys.length=0;return r}"
+        for ch in ('é','A','\U0001F600'[0]): key(dict(code='',key=ch),(),('keydown','keypress','keyup'))
+        g.evaluate("()=>{for(const k of ['\\ud83d','\\ude00'])MEDIA.dispatchEvent(new KeyboardEvent('keypress',{code:'',key:k,bubbles:true,cancelable:true}))}"); g.wait_for_timeout(80); r=g.evaluate(TXT); ok('text from a password manager or a touch keyboard arrives, emoji too',r==['é','A','\U0001F600','\U0001F600'],r)
+        for k in ('Enter','Tab','Backspace'): key(dict(code='',key=k))
+        r=got(); ok('   and its Enter, Tab and Backspace',[x[2] for x in r]==[28,28,15,15,14,14],r)
+        key(dict(code='',key='Control'),(),('keydown',)); key(dict(code='',key='v',ctrlKey=True)); key(dict(code='',key='Control'),(),('keyup',)); r=[x[1:3] for x in got() if x[0]==5]; ok('   and its Ctrl+V',r==[[1,29],[1,47],[0,47],[0,29]],r)
+        ok('nothing left held down',g.evaluate("down.size")==0)
+    if T('late'):
+        x=page(p); login(x); t0=time.time(); ok('addresses that come after (and before) the offer: connects',session(x,'{"late":true}')); ok('   quickly',time.time()-t0<4,time.time()-t0)
+        x.evaluate("()=>{log.length=0;Object.defineProperty(S.pc,'connectionState',{get:()=>'disconnected',configurable:true});onPcState('disconnected');reoffer()}"); ok('   and after a dropped line too',until(x,"log.includes('answer')",6000)); x.evaluate("()=>{delete S.pc.connectionState}"); x.wait_for_timeout(500); ok('   no script errors',not errs(x),errs(x)); x.context.browser.close()
     if T('junk'):
         g.evaluate(r"""()=>{for(const m of ['','{','null','[]','5','"x"','{}','{"t":5}','{"t":"info"}','{"t":"info","monitors":5,"settings":7}','{"t":"info","monitors":[null,{"i":0}]}','{"t":"tiles"}','{"t":"tiles","w":1e9,"h":1e9,"size":0,"g":1}','{"t":"tiles","w":-1,"h":"x","size":128,"g":1}','{"t":"stale"}','{"t":"stale","i":5,"g":1}','{"t":"stale","i":[99999,-1,"x"],"g":1}','{"t":"shape"}','{"t":"shape","id":1,"w":32,"h":32,"rgba":"!!!"}','{"t":"shape","id":{},"w":1e9,"h":1,"rgba":"AAAA"}','{"t":"hstats"}','{"t":"hstats","fps":"x","target":"y"}','{"t":"pong","ts":"x"}','{"t":"log"}','{"t":"log","which":"__proto__","data":5}','{"t":"ocr"}','{"t":"clip"}','{"t":"clip","text":5}','{"t":"toast"}','{"t":"chat"}'])H.ctl.send(m);
           for(const b of [new ArrayBuffer(0),new ArrayBuffer(3),new Uint8Array([1,0,0,0,0,0,1,2,3]).buffer])H.sharp.send(b);H.sharp.send('text');

@@ -23,6 +23,7 @@ var (
 	procCloseDesktop      = user32.NewProc("CloseDesktop")
 	procGetUserObjectInfo = user32.NewProc("GetUserObjectInformationW")
 	procGetSystemMetrics  = user32.NewProc("GetSystemMetrics")
+	procGetKeyState       = user32.NewProc("GetKeyState")
 	procSetProcessDpiCtx  = user32.NewProc("SetProcessDpiAwarenessContext")
 	procLockWorkStation   = user32.NewProc("LockWorkStation")
 	procBlockInput        = user32.NewProc("BlockInput")
@@ -328,6 +329,7 @@ var buttonFlags = [5][2]uint32{{mLeftUp, mLeftDown}, {mMiddleUp, mMiddleDown}, {
 //	5 key        u8 down, u16 scancode (0xE0xx = extended)
 //	6 text       utf8
 //	7 release all
+//	8 locks      u8 which (1 caps, 2 num), u8 how they should be
 func (in *Injector) Handle(b []byte) {
 	if len(b) == 0 {
 		return
@@ -408,7 +410,44 @@ func (in *Injector) handle(b []byte) {
 		in.text(s)
 	case 7:
 		in.releaseAll()
+	case 8:
+		if len(b) >= 3 {
+			in.lock(0x14, 58, b[1]&1 != 0, b[2]&1 != 0)
+			in.lock(0x90, 0xE045, b[1]&2 != 0, b[2]&2 != 0)
+		}
 	}
+}
+
+// lock puts Caps Lock or Num Lock the way the viewer's keyboard has it. Otherwise a password typed
+// with a different Caps Lock on each side comes out wrong and nobody can see why.
+func (in *Injector) lock(vk uintptr, sc uint16, ask, want bool) {
+	if !ask || lockOn(in.desk, vk) == want {
+		return
+	}
+	in.key(sc, true)
+	in.key(sc, false)
+	ok := lockOn(in.desk, vk) == want
+	if !ok && !want { // Windows can be set so that Shift, not Caps Lock, turns it off
+		in.key(42, true)
+		in.key(42, false)
+		ok = lockOn(in.desk, vk) == want
+	}
+	log.Printf("input: lock key %#x set to %v to match the viewer: %v", vk, want, ok)
+}
+
+// lockOn reads a lock key. A thread that never reads window messages keeps an old copy of the
+// keyboard's state, so a new thread looks each time.
+func lockOn(desk, vk uintptr) bool {
+	ch := make(chan bool, 1)
+	go func() {
+		runtime.LockOSThread() // never unlocked: Go ends the thread with the goroutine
+		if desk != 0 {
+			procSetThreadDesktop.Call(desk)
+		}
+		r, _, _ := procGetKeyState.Call(vk)
+		ch <- r&1 != 0
+	}()
+	return <-ch
 }
 
 func (in *Injector) key(sc uint16, down bool) {

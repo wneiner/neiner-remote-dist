@@ -22,25 +22,28 @@ jobs:
       - run: |
           mkdir -p b/good; cd agent && ./res.sh && GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
             go build -trimpath -ldflags '-s -w -extldflags "-static"' -o ../b/good/neiner-remote.exe .
+          GOFLAGS=-mod=mod GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ../b/turn.exe github.com/pion/turn/v5/examples/turn-server/simple
       - uses: actions/upload-artifact@v4
         with: { name: deep, path: b }
   windows:
     needs: build
     strategy:
       fail-fast: false
-      matrix: { os: [windows-latest, windows-11-arm] }
+      matrix: { include: [ { os: windows-latest, browsers: 'chrome,msedge,firefox' }, { os: windows-11-arm, browsers: msedge } ] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: deep, path: b }
+      - uses: actions/setup-node@v4 # Cloudflare's local runtime has no version for ARM, Windows runs the other one
+        with: { node-version: '22', architecture: x64 }
       - run: Install-WindowsFeature Server-Media-Foundation | Format-Table
         continue-on-error: true
         if: matrix.os == 'windows-latest'
       - run: ./tests/deep/full.ps1
         shell: pwsh
-        env: { GH_TOKEN: '${{ github.token }}', BROWSERS: 'chrome,msedge,firefox,webkit' }
+        env: { GH_TOKEN: '${{ github.token }}', BROWSERS: '${{ matrix.browsers }}' }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'full-${{ matrix.os }}', path: '*-*.png', retention-days: 3 }

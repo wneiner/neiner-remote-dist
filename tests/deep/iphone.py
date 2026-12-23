@@ -17,7 +17,10 @@ sh('xcrun','simctl','boot',UD); print(sh('xcrun','simctl','bootstatus',UD,'-b')[
 from selenium import webdriver; from selenium.webdriver.safari.options import Options; from selenium.webdriver.common.by import By; from selenium.webdriver.common.actions.action_builder import ActionBuilder; from selenium.webdriver.common.actions.pointer_input import PointerInput; from selenium.webdriver.common.actions import interaction
 o=Options(); o.set_capability('platformName','iOS'); o.set_capability('safari:useSimulator',True); o.set_capability('safari:deviceUDID',UD)
 d=webdriver.Safari(options=o); d.set_script_timeout(30)
-pic=lambda n: sh('xcrun','simctl','io',UD,'screenshot',f'ios-{n}.png')
+def pic(n): # small, and into the log: that's the one place it can be looked at from anywhere
+    f=f'ios-{n}.png'; sh('xcrun','simctl','io',UD,'screenshot',f); from PIL import Image; import io,base64
+    try: im=Image.open(f).convert('RGB'); im.thumbnail((430,940)); b=io.BytesIO(); im.save(b,'JPEG',quality=70); print(f'===JPG {n}\n'+base64.b64encode(b.getvalue()).decode()+'\n===END',flush=True)
+    except Exception as e: print('   no picture',n,e)
 js=lambda s,*a: d.execute_script('return ('+s+')',*a)
 def run(s): return d.execute_async_script("const cb=arguments[arguments.length-1];(async()=>{"+s+"})().then(x=>cb(x??null),e=>cb('ERR '+(e.stack||e)))")
 def until(s,ms=10000):
@@ -34,7 +37,7 @@ def tap(css=None,xy=None):
 try:
     seed.seed(); pc=fakepc.PC(); time.sleep(1); print(d.capabilities.get('browserVersion'),js('navigator.userAgent'))
     d.get('http://localhost:8790/'); run("window.errs=[];addEventListener('error',e=>errs.push(e.message));addEventListener('unhandledrejection',e=>errs.push(String(e.reason)))"); time.sleep(1); pic('1signin')
-    d.find_element(By.ID,'pw').send_keys('pw'); js("document.querySelector('#login form, form').requestSubmit()"); ok('signs in',until("!!document.querySelector('.host')")); time.sleep(1); pic('2list')
+    d.find_element(By.ID,'pw').send_keys('pw'); js("$('pw').form.requestSubmit()"); ok('signs in',until("!!document.querySelector('.host')"),js("document.body.innerText.slice(0,300)")); time.sleep(1); pic('2list')
     ok('nothing sticks out sideways',js('document.documentElement.scrollWidth<=innerWidth+1'),js('[document.documentElement.scrollWidth,innerWidth]')); ok('knows it is a phone',js('touchOnly'))
     tap("[data-fid='m:a1']"); ok('a tap opens Manage',until("$('mgDlg')?.open")); until("!!document.querySelector('.graph')"); pic('3checkup'); ok('the dialog fits',js("(r=>r.left>=0&&r.right<=innerWidth+1)($('mgDlg').getBoundingClientRect())"))
     tap('#mgt-programs'); ok('the program list shows',until("!!document.querySelector('.progs tbody tr')")); pic('4programs'); js("closeAllDialogs()")
@@ -47,7 +50,7 @@ try:
     for n in ('tools','share','settings'): js(f"Panels.open('{n}')"); time.sleep(.5); pic('p-'+n); ok(n+' fits',js("[...document.querySelectorAll('.panel,.sheet[open]')].filter(e=>e.offsetWidth).every(e=>{const r=e.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1})"))
     js("Panels.closeAll()"); ok('no script errors',js('errs')==[],js('errs')); js("disconnect()"); ok('and back to the list',until("!inSession"))
 except Exception as e:
-    ok('the run itself',False,repr(e)); pic('error')
+    import traceback; ok('the run itself',False,repr(e)+str(getattr(e,'msg',''))+traceback.format_exc()[-500:]); pic('error')
 print(f'\n{P} pass, {F} fail'); 
 try: d.quit()
 except Exception: pass
