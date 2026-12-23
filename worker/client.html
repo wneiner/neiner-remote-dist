@@ -1201,7 +1201,7 @@ async function loadHosts() {
     if (!Array.isArray(hosts)) throw new Error(ODD_MSG);
     if (typeof me === "string") { myName = me; if (document.activeElement !== $("meName") && !$("meName").nrNew) $("meName").value = me; }
     $("hostSum").classList.remove("old"); renderHosts(hosts);
-    if (!getIce.tried && hosts.some((h) => h.online)) getIce();
+    if (!getIce.tried && hosts.some((h) => h.online)) { getIce(); (window.requestIdleCallback || setTimeout)(warmUp); }
   } catch (e) {
     if (e.code === "auth" || seq !== loadHosts.seq) return;
     // The list on screen is still the best there is, so keep it and say that it's old.
@@ -1971,6 +1971,12 @@ function getIce() {
   // A list without the relay (Cloudflare didn't answer the server just then) is asked for again soon.
   p.then((r) => { if (iceGot === p && !/"turns?:/.test(JSON.stringify(r))) iceEnd = now() + 30000; }, () => { if (iceGot === p) iceGot = null; });
   return p;
+}
+
+// The first connection makes the browser start its video machinery, which can take a second. It does that
+// while you look at the list, with a connection that goes nowhere.
+function warmUp() {
+  try { const pc = new RTCPeerConnection(); pc.createDataChannel("x"); pc.createOffer().catch(() => {}).finally(() => pc.close()); } catch { /* it says so when you connect */ }
 }
 
 async function connect() {
