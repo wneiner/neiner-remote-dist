@@ -67,5 +67,6 @@ Set-Content C:\help.ps1 "Start-Process '$pf\neiner-remote.exe' help -WindowStyle
 Start-Process $s.TargetPath $s.Arguments -Credential (New-Object PSCredential 'planter', (ConvertTo-SecureString $evil -AsPlainText -Force)) -WorkingDirectory C:\
 Check (WaitFor 20 { (State).help -eq $n0 + 1 }) 'a standard user, with no special rights, can ask for help'
 $r = Cmd 'run' $read 60; Check ($r.out -match 'I need some help' -and $r.out -match 'Support has been told') "the window says it got through: $(($r.out -split "`n" | Select-Object -Last 2) -join ' / ')"
+Peek 'help'
 Start-Process $s.TargetPath $s.Arguments; Start-Sleep 6; Check ((State).help -eq $n0 + 1) 'clicking again right away does not ask twice'
 $r = Cmd 'helpicon' 'off' 60; Check ($r.ok -and -not (Test-Path "$env:PUBLIC\Desktop\Get help*.lnk")) 'the icon can be taken away'; $null = Cmd 'helpicon' 'on' 60

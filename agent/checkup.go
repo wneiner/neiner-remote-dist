@@ -217,7 +217,17 @@ func windowsAdapters() (map[string]uint32, error) {
 }
 
 // clockSkew compares this PC's clock with the server's, in seconds. Positive: it runs ahead.
-func clockSkew(server string) (*float64, error) {
+func clockSkew(server string) (s *float64, err error) {
+	for i := 0; i < 3; i++ { // one lost request says nothing about the clock
+		if s, err = askClock(server); err == nil {
+			return s, nil
+		}
+		time.Sleep(time.Second)
+	}
+	return nil, err
+}
+
+func askClock(server string) (*float64, error) {
 	req, err := http.NewRequest("HEAD", server, nil)
 	if err != nil {
 		return nil, err

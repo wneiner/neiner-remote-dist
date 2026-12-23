@@ -40,4 +40,5 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/api/host/send": ST["client"].setdefault(b["sid"], []).append(b["data"]); return self.out(200, {})
         if self.path == "/api/host/cmdresult": ST["results"][str(b["cmdId"])] = {"ok": b["ok"], "out": b["out"]}; return self.out(200, {})
         self.out(200, {})
-ThreadingHTTPServer(("127.0.0.1", 8099), H).serve_forever()
+class S(ThreadingHTTPServer): request_queue_size = 128 # five, the usual, turns people away
+S(("127.0.0.1", 8099), H).serve_forever()
