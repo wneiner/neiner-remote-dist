@@ -21,7 +21,7 @@ static void allow(HANDLE h, PSID who, DWORD mask) { // lets that sign-in draw on
 static int run(HANDLE d, char* cmd, DWORD wait, DWORD flags, void* env) {
     STARTUPINFOA si{}; si.cb = sizeof si; si.lpDesktop = (LPSTR)"winsta0\\default"; PROCESS_INFORMATION pi;
     if (!CreateProcessAsUserA(d, nullptr, cmd, nullptr, nullptr, FALSE, flags, env, nullptr, &si, &pi)) { printf("start failed %lu\n", GetLastError()); return 3; }
-    WaitForSingleObject(pi.hProcess, wait); return 0;
+    WaitForSingleObject(pi.hProcess, wait); DWORD c = 0; GetExitCodeProcess(pi.hProcess, &c); printf("%s: %lu exit 0x%lx\n", cmd, pi.dwProcessId, c); return 0;
 }
 enum { SAY, END, END_ADMIN };
 static int desktops(int what) { // counts the running desktops, says which kind they are, or ends them
@@ -61,6 +61,7 @@ int main(int n, char** a) {
         RegSetKeyValueA(HKEY_LOCAL_MACHINE, key, "Debugger", REG_SZ, none, sizeof none);
         for (int quiet = 0, i = 0; quiet < 8 && i < 60; i++, Sleep(500)) quiet = desktops(END) ? 0 : quiet + 1;
         RegDeleteTreeA(HKEY_LOCAL_MACHINE, key);
+        char who[] = "C:\\Windows\\System32\\cmd.exe /c whoami /groups > %TEMP%\\w.txt & copy %TEMP%\\w.txt C:\\Users\\Public\\person.who.txt"; run(t, who, 5000, CREATE_UNICODE_ENVIRONMENT, env);
         int r = run(t, cmd, 5000, CREATE_UNICODE_ENVIRONMENT, env); desktops(END_ADMIN); Sleep(3000); desktops(SAY); return r;
     }
     SetProcessDPIAware();

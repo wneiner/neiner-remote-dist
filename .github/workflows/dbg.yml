@@ -1,0 +1,12 @@
+name: dbg
+on: { push: { branches: [test/debug-name] } }
+permissions: { contents: read }
+jobs:
+  d:
+    strategy: { fail-fast: false, matrix: { os: [windows-latest, windows-11-arm] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./dbg.ps1
+        shell: pwsh
