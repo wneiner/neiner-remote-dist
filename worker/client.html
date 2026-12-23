@@ -3588,7 +3588,7 @@ const Upd = {
       this.show(3, "Windows asks for permission there. If you can't see the question, someone at that PC may have to press Yes.", { yes: true });
       // The question can take a few seconds to appear. Pressing Yes when there is none does nothing.
       for (const wait of [3500, 4000, 5000, 7000]) { if (await this.until(gen, gone, wait)) break; this.yes(); }
-      if (!(await this.until(gen, gone, 100000))) { this.show(3, `It hasn't started. Look at the screen for a question from Windows and press Yes, or try once more.`, { bad: true, yes: true, again: true, link: true }); await this.until(gen, gone, 1800000); }
+      if (!(await this.until(gen, gone, 100000))) { this.show(3, `It hasn't started. Look at the screen for a question from Windows and press Yes. If it wants a password, someone who knows it has to type it.`, { bad: true, yes: true, again: true, link: true }); await this.until(gen, gone, 1800000); }
       this.show(4);
       if (await this.until(gen, () => S.connected && S.info && !old(S.info.version), 120000)) this.finish();
       else if (S.connected) this.show(3, "The old version is still running there. Look at the screen for a question from Windows, or try once more.", { bad: true, yes: true, again: true, link: true });

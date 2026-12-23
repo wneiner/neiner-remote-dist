@@ -1,19 +1,49 @@
-// Plays the person at the PC: moves the real pointer and clicks with it. Windows only lets a program
-// click on a window of the system if it runs as the system too, on the person's screen, hence the detour.
-//   person.exe go C:\\person.txt     (as SYSTEM, for example from a scheduled task), with a line like m 400 30;d;m 380 60;u
+// Plays the person at the PC. Windows only lets a program click on a window of the system if it runs as
+// the system too, on the person's screen, hence the detour. All of it is started as SYSTEM, from a scheduled task.
+//   person.exe go C:\\person.txt     moves the real pointer and clicks with it: a line like m 400 30;d;m 380 60;u
+//   person.exe shell USER PASSWORD   signs USER in the way Windows does at the sign-in screen and starts the desktop
+//                                    with that sign-in: an administrator then has to be asked before anything runs as one
+//                                    (the test machine's own desktop runs as administrator, so it never asks)
 #include <windows.h>
 #include <wtsapi32.h>
+#include <userenv.h>
+#include <aclapi.h>
 #include <stdio.h>
 #include <string.h>
+static void allow(HANDLE h, PSID who, DWORD mask) { // lets that sign-in draw on the screen
+    PACL old = nullptr, acl = nullptr; PSECURITY_DESCRIPTOR sd = nullptr; EXPLICIT_ACCESSA e{};
+    GetSecurityInfo(h, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &old, nullptr, &sd);
+    e.grfAccessPermissions = mask; e.grfAccessMode = GRANT_ACCESS; e.grfInheritance = NO_INHERITANCE; e.Trustee.TrusteeForm = TRUSTEE_IS_SID; e.Trustee.ptstrName = (LPSTR)who;
+    DWORD a = SetEntriesInAclA(1, &e, old, &acl), b = SetSecurityInfo(h, SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, acl, nullptr);
+    printf("allow %lu %lu\n", a, b);
+}
+static int run(HANDLE d, char* cmd, DWORD wait, DWORD flags, void* env) {
+    STARTUPINFOA si{}; si.cb = sizeof si; si.lpDesktop = (LPSTR)"winsta0\\default"; PROCESS_INFORMATION pi;
+    if (!CreateProcessAsUserA(d, nullptr, cmd, nullptr, nullptr, FALSE, flags, env, nullptr, &si, &pi)) { printf("start failed %lu\n", GetLastError()); return 3; }
+    WaitForSingleObject(pi.hProcess, wait); return 0;
+}
+static int asSystemOnScreen(const char* args) {
+    HANDLE t, d; DWORD s = WTSGetActiveConsoleSessionId(); OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &t);
+    if (!DuplicateTokenEx(t, MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenPrimary, &d) || !SetTokenInformation(d, TokenSessionId, &s, sizeof s)) return 2;
+    char me[MAX_PATH], cmd[4000]; GetModuleFileNameA(nullptr, me, MAX_PATH); snprintf(cmd, sizeof cmd, "\"%s\" %s", me, args);
+    return run(d, cmd, 30000, CREATE_NO_WINDOW, nullptr);
+}
 int main(int n, char** a) {
     if (n < 3) return 1;
-    if (!strcmp(a[1], "go")) {
-        HANDLE t, d; DWORD s = WTSGetActiveConsoleSessionId(); OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &t);
-        if (!DuplicateTokenEx(t, MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenPrimary, &d) || !SetTokenInformation(d, TokenSessionId, &s, sizeof s)) return 2;
-        char me[MAX_PATH], cmd[4000]; GetModuleFileNameA(nullptr, me, MAX_PATH); snprintf(cmd, sizeof cmd, "\"%s\" do \"%s\"", me, a[2]);
-        STARTUPINFOA si{}; si.cb = sizeof si; si.lpDesktop = (LPSTR)"winsta0\\default"; PROCESS_INFORMATION pi;
-        if (!CreateProcessAsUserA(d, nullptr, cmd, nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) return 3;
-        WaitForSingleObject(pi.hProcess, 20000); return 0;
+    char args[1000];
+    if (!strcmp(a[1], "go")) { snprintf(args, sizeof args, "do \"%s\"", a[2]); return asSystemOnScreen(args); }
+    if (!strcmp(a[1], "shell")) { snprintf(args, sizeof args, "shell2 %s %s", a[2], a[3]); return asSystemOnScreen(args); }
+    if (!strcmp(a[1], "shell2")) {
+        freopen("C:\\person.log", "w", stdout); setvbuf(stdout, nullptr, _IONBF, 0);
+        HANDLE t; if (!LogonUserA(a[2], ".", a[3], LOGON32_LOGON_INTERACTIVE, LOGON32_PROVIDER_DEFAULT, &t)) { printf("sign-in failed %lu\n", GetLastError()); return 5; }
+        DWORD k = 0, got = 0, s = WTSGetActiveConsoleSessionId(); GetTokenInformation(t, TokenElevationType, &k, sizeof k, &got);
+        printf("kind of sign-in: %lu (3 = has to ask first)\n", k); if (k != TokenElevationTypeLimited) return 6;
+        TOKEN_LINKED_TOKEN full{}; if (GetTokenInformation(t, TokenLinkedToken, &full, sizeof full, &got)) printf("session of the full one %d\n", SetTokenInformation(full.LinkedToken, TokenSessionId, &s, sizeof s));
+        printf("session %d\n", SetTokenInformation(t, TokenSessionId, &s, sizeof s));
+        BYTE u[256]; GetTokenInformation(t, TokenUser, u, sizeof u, &got); PSID sid = ((TOKEN_USER*)u)->User.Sid;
+        allow(GetProcessWindowStation(), sid, WINSTA_ALL_ACCESS | READ_CONTROL); allow(GetThreadDesktop(GetCurrentThreadId()), sid, 0x1ff | READ_CONTROL);
+        void* env = nullptr; CreateEnvironmentBlock(&env, t, FALSE); char cmd[] = "C:\\Windows\\explorer.exe";
+        return run(t, cmd, 0, CREATE_UNICODE_ENVIRONMENT, env);
     }
     SetProcessDPIAware();
     char buf[4000]{}; FILE* f = fopen(a[2], "r"); if (!f) return 4; fread(buf, 1, sizeof buf - 1, f); fclose(f);
