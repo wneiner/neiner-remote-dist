@@ -4,8 +4,8 @@ $ErrorActionPreference = 'Continue'; $fail = 0; function Check($ok, $what) { if 
 $exe = (Resolve-Path b/good/neiner-remote.exe).Path; $env:REL_EXE = $exe; $env:NR_URL = 'http://127.0.0.1:8791/'; $pd = "$env:ProgramData\NeinerRemote"
 Push-Location tests/web; npm install --no-audit --no-fund 2>&1 | Select-Object -Last 1; Pop-Location
 $ip = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress; $env:TURN_ADDR = "${ip}:3478"
-# A new Windows 11 covers the screen with its welcome questions, and asks about every server started here.
-Get-Process WWAHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force
+# A new Windows 11 covers the screen with its welcome questions, opens a terminal that takes the keyboard, and asks about every server started here.
+Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
 Set-NetFirewallProfile -All -NotifyOnListen False
 (New-Object -ComObject WScript.Shell).SendKeys('{ESC}') # an open Start menu
 Start-Process ./b/turn.exe "-public-ip $ip -users u=p" -RedirectStandardError turn.err -RedirectStandardOutput turn.log -WindowStyle Hidden

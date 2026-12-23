@@ -102,6 +102,7 @@ with sync_playwright() as p:
         if first is None: first=q
         if q and q.get('exact',0)>99.5: break
         g.wait_for_timeout(150)
+    if q.get('exact',0)<=99.5: print('   in front:',name(top()),'| keys:',[l for l in log() if l.startswith('K ')][-3:]); pic('still moving'); b=g.evaluate("(r=>[r.left+r.width/2,r.top+r.height*.45])(MEDIA.getBoundingClientRect())"); g.mouse.click(*b); g.wait_for_timeout(300); g.keyboard.press('F2'); g.wait_for_timeout(2500)
     ok('sharp again soon after it stops',q.get('exact',0)>99.5,q); print(f'   exact again {time.time()-t0:.1f} s after, first look',first)
     # ---- the person at the PC drags the banner away, then ends the session with it
     def person(what): # with system rights, see person.cpp
