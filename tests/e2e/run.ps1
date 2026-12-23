@@ -109,6 +109,7 @@ Get-Content "$pd\agent.log", "$pd\service.log" -Tail 25
 "--- the app is killed"
 $old = (Get-CimInstance Win32_Process -Filter "Name='neiner-remote.exe'" | Where-Object CommandLine -like '*agent*').ProcessId; Stop-Process -Id $old -Force
 Check (WaitFor 30 { $n = (Get-CimInstance Win32_Process -Filter "Name='neiner-remote.exe'" | Where-Object CommandLine -like '*agent*').ProcessId; $n -and $n -ne $old }) 'it is running again within seconds'
+Start-Sleep 5 # the stand-in server may still hand work to the check-in that died with the app
 Check ((Cmd 'stats' '' 40).ok) 'and answers'
 "--- waking another PC"
 $mac = (State).polls[0].info.mac; Check ($mac -match '^([0-9a-f]{2}:){5}[0-9a-f]{2}$') "knows its own hardware address"
