@@ -1201,7 +1201,7 @@ async function loadHosts() {
     if (!Array.isArray(hosts)) throw new Error(ODD_MSG);
     if (typeof me === "string") { myName = me; if (document.activeElement !== $("meName") && !$("meName").nrNew) $("meName").value = me; }
     $("hostSum").classList.remove("old"); renderHosts(hosts);
-    if (!iceGot && hosts.some((h) => h.online)) getIce();
+    if (!getIce.tried && hosts.some((h) => h.online)) getIce();
   } catch (e) {
     if (e.code === "auth" || seq !== loadHosts.seq) return;
     // The list on screen is still the best there is, so keep it and say that it's old.
@@ -1964,10 +1964,13 @@ $("ovBack").addEventListener("click", () => disconnect());
 function signal(sid, data) { return api("/api/client/send", { host: S.host.id, sid, sidTok: S.sidTok, data }).catch(() => {}); }
 
 // The ways to reach a PC are the same for hours: fetched once while the list is on screen, so Connect doesn't wait for them.
-let iceGot = null, iceAt = 0;
+let iceGot = null, iceEnd = 0;
 function getIce() {
-  if (!iceGot || now() - iceAt > 3600e3) { iceAt = now(); const p = (iceGot = api("/api/ice")); p.catch(() => { if (iceGot === p) iceGot = null; }); }
-  return iceGot;
+  if (iceGot && now() < iceEnd) return iceGot;
+  const p = (iceGot = api("/api/ice")); iceEnd = now() + 3600e3; getIce.tried = true;
+  // A list without the relay (Cloudflare didn't answer the server just then) is asked for again soon.
+  p.then((r) => { if (iceGot === p && !/"turns?:/.test(JSON.stringify(r))) iceEnd = now() + 30000; }, () => { if (iceGot === p) iceGot = null; });
+  return p;
 }
 
 async function connect() {
@@ -1976,6 +1979,7 @@ async function connect() {
   const fail = (msg, again) => S.wasUp ? autoRetry(again || msg) : overlayFail(msg); // a session that worked before is worth waiting for
   overlay(S.retries || S.wasUp ? `Reconnecting to ${name}…` : `Asking ${name} to start…`);
   let iceServers, sid, sidTok;
+  if (S.retries > 1) iceGot = null; // it keeps failing: maybe the list is what's wrong
   try {
     const [ice, c] = await Promise.all([getIce(), api("/api/client/connect", { host: S.host.id, opts: streamSettings() })]);
     iceServers = ice.iceServers || []; sid = c.sid; sidTok = c.sidTok;
@@ -2046,7 +2050,7 @@ function lateCand(pc, c) {
   (pc.nrLate ||= []).push(c);
   if (pc.remoteDescription) lateCands(pc);
 }
-function lateCands(pc) { for (const c of pc.nrLate?.splice(0) || []) pc.addIceCandidate(c).catch(() => { /* of an earlier offer, or not for this browser */ }); }
+function lateCands(pc) { for (const c of pc.nrLate?.splice(0) || []) pc.addIceCandidate({ candidate: c.candidate, sdpMid: c.sdpMid || null, sdpMLineIndex: c.sdpMLineIndex ?? 0 }).catch(() => { /* of an earlier offer, or not for this browser */ }); }
 
 function onPcState(st) {
   if (st === "connected") {
