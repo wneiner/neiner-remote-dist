@@ -112,6 +112,7 @@ static struct State {
     LONGLONG wantTs = -1;           // sample time of the frame we are waiting to come out
     LONGLONG lastOutTs = -1;        // sample time of the newest output
     LONGLONG lastEncHns = 0, lastNewFrameHns = 0;
+    LONGLONG slotHns = 0;           // when the next picture is due, see due()
     double perf[6] = {};            // see nr_perf
     bool dirty = false;             // bgra holds a frame that has not been encoded yet
 
@@ -927,10 +928,19 @@ static void release_video() {
     S.cpu = false;
 }
 
+// Windows 11 slows down programs without a visible window: slow cores, and timers that fire up to
+// 15 ms late. Not while somebody is watching.
+static void full_speed(bool on) {
+    typedef BOOL (WINAPI *SPI)(HANDLE, int, LPVOID, DWORD);
+    static SPI spi = (SPI)(void*)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetProcessInformation");
+    struct { ULONG version, control, state; } t = { 1, on ? 5u : 0u, 0 }; // 1: speed, 4: timers; state 0: never throttle
+    if (spi) spi(GetCurrentProcess(), 4 /*ProcessPowerThrottling*/, &t, sizeof t);
+}
+
 extern "C" void nr_close(void) {
     release_video();
     if (S.mmTask) { AvRevertMmThreadCharacteristics(S.mmTask); S.mmTask = nullptr; }
-    if (S.timerPeriod) { timeEndPeriod(1); S.timerPeriod = false; }
+    if (S.timerPeriod) { timeEndPeriod(1); full_speed(false); S.timerPeriod = false; }
 }
 
 // For 90/270 rotation we assume the duplicated texture is the transpose of the desktop size.
@@ -1016,7 +1026,7 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
     bool attached = attach_input_desktop();
     static thread_local bool comInit = false;
     if (!comInit) { CoInitializeEx(nullptr, COINIT_MULTITHREADED); comInit = true; }
-    if (!S.timerPeriod) { timeBeginPeriod(1); S.timerPeriod = true; }
+    if (!S.timerPeriod) { timeBeginPeriod(1); full_speed(true); S.timerPeriod = true; }
     if (!S.mmTask) { DWORD ti = 0; S.mmTask = AvSetMmThreadCharacteristicsW(L"Capture", &ti); }
     if (!S.mf) { if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET))) { seterr("MFStartup", E_FAIL); return -1; } S.mf = true; }
 
@@ -1207,7 +1217,7 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
 
     set_stat("%s on %s%s, dup hr=0x%08lx", S.gdi ? "gdi" : "dxgi", S.openDesk, S.nomon ? " (no monitor)" : "", (unsigned long)dupHr);
     S.open = true;
-    S.lastEncHns = 0;
+    S.lastEncHns = S.slotHns = 0;
     S.lastNewFrameHns = now_hns();
     S.dirty = false;
     g_forceKey = 1;
@@ -1272,9 +1282,17 @@ static void bgra_to_nv12(const uint8_t* src, int sw, int sh, int pitch, uint8_t*
 }
 
 // Converts the pending desktop copy (S.bgra) into a fresh NV12 ring slot and encodes it.
+// Keeps to S.fps pictures a second on average. The clock runs on from slot to slot, not from the
+// moment the last picture was ready: converting one takes a while, and counting from there made
+// every other picture of a 60 Hz screen come "too early", which halved the speed. A quarter of a
+// slot of slack swallows the unevenness of real screens.
+static LONGLONG slot_len() { return 10000000LL / S.fps; }
+static LONGLONG due() { return S.slotHns - slot_len() / 4; }
+
 static HRESULT encode_dirty_now();
 static HRESULT encode_dirty() {
     LONGLONG t0 = now_hns();
+    S.slotHns = (S.slotHns > t0 - slot_len() ? S.slotHns : t0) + slot_len(); // after a pause the count starts anew
     HRESULT hr = encode_dirty_now();
     S.perf[2]++; S.perf[3] += (double)(now_hns() - t0) / HNS_PER_MS;
     return hr;
@@ -1422,10 +1440,7 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
         }
     }
 
-    // Frame pacing: encode at most once per 1/fps (minus 1 ms of slack).
-    LONGLONG interval = 10000000LL / S.fps - HNS_PER_MS;
-    if (interval < 0) interval = 0;
-    LONGLONG nextSlot = S.lastEncHns + interval;
+    LONGLONG nextSlot = due();
     LONGLONG now = now_hns();
     if (S.dirty) {
         LONGLONG waitMs = (nextSlot - now + HNS_PER_MS - 1) / HNS_PER_MS;
