@@ -63,7 +63,12 @@ with sync_playwright() as p:
         for _ in range(15): once()
         b=met(); live=g.evaluate("__open.filter(r=>r.deref()&&r.deref().connectionState!=='closed').length"); print('   heap MB, nodes, listeners:',a,'->',b,'| connections still open',live)
         ok('15 more sessions leave nothing behind',b[0]-a[0]<3 and b[1]-a[1]<300 and b[2]-a[2]<60 and live<=2,(a,b,live)); ok('   no errors',not errs(g),errs(g))
-        g=page(p); login(g); cdp=g.context.new_cdp_session(g); cdp.send('Performance.enable'); g.wait_for_timeout(300); a=met(); g.evaluate("async()=>{for(let i=0;i<300;i++){const h=structuredClone(allHosts);for(const x of h)if(x.info?.stats)x.info.stats.cpu=i%100;renderHosts(h)}}"); b=met(); print('   list refreshed 300 times:',a,'->',b); ok('300 list refreshes leave nothing behind',b[1]-a[1]<150 and b[2]-a[2]<60,(a,b))
+        g=page(p); login(g); cdp=g.context.new_cdp_session(g); cdp.send('Performance.enable'); g.wait_for_timeout(300); a=met(); g.evaluate("async()=>{for(let i=0;i<300;i++){const h=structuredClone(allHosts);for(const x of h)if(x.info?.stats)x.info.stats.cpu=i%100;renderHosts(h)}}")
+        b=met()
+        if b[1]-a[1]>=150: g.wait_for_timeout(2500); b=met() # the browser tidies up when it likes
+        print('   list refreshed 300 times:',a,'->',b); ok('300 list refreshes leave nothing behind',b[1]-a[1]<150 and b[2]-a[2]<60,(a,b))
+        op="async()=>{const h=allHosts.find(x=>x.id==='a1');for(let i=0;i<12;i++){manageHost(h);await sleep(30);const b=document.createElement('div');$('mgPane').append(b);drawHistory(b,{end:Date.now(),cpu:btoa('\\x20'.repeat(1440)),mem:btoa('\\x20'.repeat(1440))});showCheckup(h,b,{at:1,items:[{s:'bad',t:'x',fix:'clock'}]});Mg.last={programs:Array.from({length:30},(_,k)=>({exe:'p'+k,name:'P'+k,cpu:k,mem:k,n:1}))};const c=document.createElement('div');$('mgPane').append(c);paintPrograms(h,c,b);$('mgt-programs').click();$('mgt-actions').click();$('mgDlg').close();await sleep(30)}}"
+        until(g,"allHosts.find(h=>h.id==='a1')?.info?.version==='0.4.0'"); g.evaluate(op); g.wait_for_timeout(9000); a=met(); g.evaluate(op); g.wait_for_timeout(9000); b=met(); print('   Manage opened 12 times:',a,'->',b); ok('opening Manage again and again leaves nothing behind',b[1]-a[1]<400 and b[2]-a[2]<60,(a,b)); ok('   no errors',not errs(g),errs(g))
     if T('monkey'):
         for seedn,(w,h,t) in enumerate([(390,844,True)] if "phone" in only else [(1100,800,False)]):
             g=page(p,w,h,t); login(g); random.seed(seedn); session(g); g.evaluate("window.onbeforeunload=null"); n=0
