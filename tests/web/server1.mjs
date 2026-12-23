@@ -74,5 +74,5 @@ await sql("DELETE FROM authfail");
   const lk=await call('/api/login',{body:{password:'pw',code:code()}}); ok('then even the right code waits',lk.s===429,lk.s+lk.t);
   await sql("DELETE FROM authfail"); const r2=await call('/api/login',{body:{password:'pw',code:code()}}); ok('and works after the wait',r2.s===200&&r2.j.token,r2.t);
   ok('count cleared after signing in',!(await sql("SELECT * FROM authfail")).length); await sql("DELETE FROM settings WHERE k='totp'"); }
-{ const g=await fetch(B+'/'); const csp=g.headers.get('content-security-policy'); ok('page policy has the script fingerprint, no unsafe-inline script',/script-src 'sha256-/.test(csp)&&!/script-src[^;]*unsafe-inline/.test(csp),csp); }
+{ const seen=new Set(); let good=true; for(let i=0;i<3;i++){ const g=await fetch(B+'/'), n=g.headers.get('content-security-policy').match(/script-src 'nonce-([0-9a-f-]{36})';/)?.[1], h=await g.text(); good&&=!!n&&h.split('<script').length===2&&h.includes('<script nonce="'+n+'">'); seen.add(n); } ok('only the page\'s own script may run, with a new token every load',good&&seen.size===3); }
 done();

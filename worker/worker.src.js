@@ -187,11 +187,14 @@ export class Hub {
     let m; try { m = JSON.parse(data); } catch { return; }
     const { id, ip, own } = ws.deserializeAttachment();
     if (m?.t !== "hb") return;
-    await saveHost(this.env.DB, id, m.name, m.info, ip, own).run();
-    if (m.first) { // just connected: hand over whatever was waiting
-      const { msgs, cmds } = await waiting(this.env.DB, id);
-      if (msgs.length || cmds.length) ws.send(JSON.stringify({ msgs, cmds }));
-    }
+    try { // a hiccup in the database must not cost the PC its line; the next heartbeat makes up for it
+      await saveHost(this.env.DB, id, m.name, m.info, ip, own).run();
+      for (let more = m.first ? 6 : 0; more > 0; more--) { // just connected: hand over whatever was waiting
+        const { msgs, cmds } = await waiting(this.env.DB, id);
+        if (msgs.length || cmds.length) ws.send(JSON.stringify({ msgs, cmds }));
+        if (cmds.length < 5 && msgs.length < 50) break;
+      }
+    } catch (e) { console.error("heartbeat", id, e?.stack || e); }
   }
   async webSocketClose(ws, code) {
     const { id } = ws.deserializeAttachment();
@@ -385,15 +388,9 @@ async function readBody(req, max) {
   }
   return new TextDecoder().decode(parts.length === 1 ? parts[0] : await new Blob(parts).arrayBuffer());
 }
-// Only the page's own script may run: its fingerprint goes in the page's security policy.
-let scriptHash = null;
-async function pageScript() {
-  if (!scriptHash) {
-    const a = CLIENT_HTML.lastIndexOf("<script>") + 8, d = await crypto.subtle.digest("SHA-256", enc.encode(CLIENT_HTML.slice(a, CLIENT_HTML.lastIndexOf("</script>"))));
-    scriptHash = "'sha256-" + btoa(String.fromCharCode(...new Uint8Array(d))) + "'";
-  }
-  return scriptHash;
-}
+// Only the page's own script may run. It carries a token made fresh for every load, which the page's
+// security policy names. (Not a fingerprint: Cloudflare may add scripts of its own to the page.)
+const cut = CLIENT_HTML.lastIndexOf("<script>"), PAGE = [CLIENT_HTML.slice(0, Math.max(cut, 0)), CLIENT_HTML.slice(cut < 0 ? 0 : cut + 8)];
 export default {
   async fetch(req, env, ctx) {
     try { return await route(req, env, ctx); } catch (e) {
@@ -405,8 +402,9 @@ export default {
 async function route(req, env, ctx) {
     const url = new URL(req.url);
     const p = url.pathname;
-    if ((req.method === "GET" || req.method === "HEAD") && (p === "/" || p === "/index.html"))
-      return new Response(req.method === "HEAD" ? null : CLIENT_HTML, {
+    if ((req.method === "GET" || req.method === "HEAD") && (p === "/" || p === "/index.html")) {
+      const nonce = crypto.randomUUID();
+      return new Response(req.method === "HEAD" ? null : PAGE[0] + `<script nonce="${nonce}">` + PAGE[1], {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-store",
@@ -418,11 +416,12 @@ async function route(req, env, ctx) {
           // The page is one inline script and inline styles; it talks only to this origin
           // (WebRTC isn't covered by connect-src). Only this page may frame itself (two PCs side by side).
           "content-security-policy":
-            "default-src 'none'; script-src " + (await pageScript()) + "; style-src 'unsafe-inline'; " +
+            "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; " +
             "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; " +
             "font-src 'self'; form-action 'none'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'",
         },
       });
+    }
     if (!p.startsWith("/api/")) return new Response("not found", { status: 404 });
     if (!env.DB) return json({ error: "D1 binding DB is missing" }, 500);
     if (!env.ADMIN_PASSWORD || !env.HOST_KEY) return json({ error: "ADMIN_PASSWORD and HOST_KEY must be set" }, 500);

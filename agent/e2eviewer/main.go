@@ -316,7 +316,10 @@ func (x *extras) onCtl(b []byte) {
 		}
 	case "ocr":
 		if x.text != nil {
-			x.text <- m.Text + m.Err
+			select {
+			case x.text <- m.Text + m.Err:
+			default: // nobody is waiting for it
+			}
 		}
 	}
 }
