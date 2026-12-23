@@ -1,0 +1,1 @@
+{ "private": true, "type": "module", "dependencies": { "miniflare": "^4", "ws": "^8", "axe-core": "^4" } }

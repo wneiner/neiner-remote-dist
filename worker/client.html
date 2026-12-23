@@ -962,6 +962,7 @@ function sessionExpired() {
 function signOut(msg) {
   token = ""; Store.del("auth");
   if (S.host) { teardown(true); S.host = null; }
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); // or the sign-in screen stays behind a black one
   closeAllDialogs(); closeChat(); $("split").replaceChildren();
   loadHosts.seq = (loadHosts.seq || 0) + 1; // an answer still on its way must not bring the list back
   Peeks.clear(); allHosts = []; renderHosts.next = null; $("hostlist").replaceChildren(el("p", { class: "empty", text: "Loading…" })); $("hostSum").textContent = ""; $("resume").hidden = true;
@@ -971,7 +972,7 @@ function signOut(msg) {
 addEventListener("storage", (e) => {
   if (e.key !== "nr.v1.auth" && e.key !== null) return;
   const t = Store.get("auth", "");
-  if (!t && token) signOut("You signed out in another tab.");
+  if (!t && token) signOut("You're signed out. Sign in to go on.");
   else if (t && !token) { token = t; if (!$("login").hidden) signedIn(); } else token = t;
 });
 function closeAllDialogs() { for (const d of $$("dialog")) if (d.open) d.close(); }
@@ -1387,7 +1388,9 @@ function tfaCodes(codes) {
     el("div", { class: "secret codes" }, ...codes.map((c) => el("span", { text: c }))),
     el("p", { class: "hint", style: "margin-top:12px", text: "Devices that are already signed in stay signed in for up to 7 days." }),
     el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn", text: "Copy all", on: { click: () => navigator.clipboard.writeText(codes.join("\n")).then(() => notify("Recovery codes copied"), () => notify("Couldn't copy. Select them instead.", { level: "warn" })) } }),
-      el("button", { type: "button", class: "btn pri", text: "I saved them", on: { click: () => { d.close(); loadTfa(); } } })));
+      el("button", { type: "button", class: "btn pri", text: "I saved them", on: { click: () => d.close() } })));
+  d.setAttribute("closedby", "none"); d.oncancel = (e) => e.preventDefault(); // one stray Escape shouldn't lose them for good
+  d.addEventListener("close", () => { d.oncancel = null; d.removeAttribute("closedby"); loadTfa(); }, { once: true });
 }
 async function tfaOff() {
   const code = await askText({ title: "Turn off sign-in codes", label: "Code from your app, or a recovery code", ok: "Turn off" });

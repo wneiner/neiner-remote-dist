@@ -1,0 +1,32 @@
+// second look at the server: races, replays, odd orders, and PCs without a line
+import {call,login,sql,ok,done,line,hb,sleep,B,D} from './lib.mjs';
+const T=await login(), hub=!process.env.NOHUB;
+// one-time picture handed out once even when asked twice at once
+await call('/api/host/poll',{tok:'hk',body:{id:'z',name:'Z',info:{version:'0.3.16'}}}).catch(()=>{});
+const id=(await call('/api/hosts/cmd',{tok:T,body:{id:'z',cmd:'peek'}})).j.cmdId; await call('/api/host/cmdresult',{tok:'hk',body:{id:'z',cmdId:id,ok:true,out:'PIC'}});
+const two=await Promise.all([1,2].map(()=>call('/api/hosts/cmdget',{tok:T,body:{cmdId:id}}))); ok('a picture asked for twice at once: no crash, someone gets it',two.some(r=>r.j.result==='PIC')&&two.every(r=>r.s<500),two.map(r=>r.s)); ok('and it is gone after',(await call('/api/hosts/cmdget',{tok:T,body:{cmdId:id}})).s===404);
+// result for another PC's command
+const c2=(await call('/api/hosts/cmd',{tok:T,body:{id:'z',cmd:'stats'}})).j.cmdId; const k=(await call('/api/host/rekey',{tok:'hk',body:{id:'other'}})).j.key;
+await call('/api/host/cmdresult',{tok:k,body:{id:'other',cmdId:c2,ok:true,out:'fake'}}); ok('a PC can\'t answer another PC\'s command',(await call('/api/hosts/cmdget',{tok:T,body:{cmdId:c2}})).j.result!=='fake'); ok('nor by naming it',(await call('/api/host/cmdresult',{tok:k,body:{id:'z',cmdId:c2,ok:true,out:'fake'}})).s===403);
+// PC keys are not client tokens and the other way round
+for(const p of ['/api/hosts','/api/hosts/cmd','/api/2fa','/api/installer','/api/client/connect','/api/hosts/forget','/api/release','/api/sharedkey']) for(const [n,t] of [['pc key',k],['shared key','hk'],['nothing',''],['token with a bad signature',T.slice(0,-2)+'xx'],['old token','1.'+T.split('.')[1]],['token plus junk',T+'.x']]) { const r=await call(p,{tok:t,body:{id:'z',cmd:'stats',act:'off'}}); if(![401,403,404].includes(r.s)) ok(p+' refuses '+n,false,r.s+r.t.slice(0,80)); } ok('dashboard routes refuse every wrong kind of key',true);
+for(const p of ['/api/host/poll','/api/host/cmdresult','/api/host/chat','/api/host/send','/api/host/rekey']) { const r=await call(p,{tok:T,body:{id:'z',text:'x'}}); if(r.s!==404&&r.s!==401) ok(p+' refuses a dashboard token',false,r.s); } ok('PC routes refuse the dashboard token',true);
+// session tokens
+const a=await call('/api/client/connect',{tok:T,body:{host:'z',opts:{}}}); if(a.s===200){ for(const [n,b] of [['no token',{sid:a.j.sid}],['another session\'s',{sid:a.j.sid,sidTok:'x'.repeat(43)}],['none at all',{}]]) for(const p of ['/api/client/poll','/api/client/send']) ok(p+' with '+n+' refused',(await call(p,{tok:T,body:b})).s===403); }
+ok('two connects get different sessions',new Set((await Promise.all([1,2,3].map(()=>call('/api/client/connect',{tok:T,body:{host:'z',opts:{}}})))).map(r=>r.j.sid)).size===3);
+// setup code used on two PCs at once: exactly one wins
+const inst=await fetch(B+'/api/installer?name='+encodeURIComponent('A"<b>\r\n'+'x'.repeat(90)),{headers:{authorization:'Bearer '+T}}); const code=inst.headers.get('x-setup-code'); await inst.arrayBuffer(); ok('odd PC name gives a clean file name',/^neiner-remote-setup-[A-Z2-7-]{14}\.exe$/.test(inst.headers.get('content-disposition').match(/filename="([^"]+)"/)[1]));
+const race=await Promise.all(['pcA','pcB','pcC'].map(id=>call('/api/enroll',{body:{code,id}}))); ok('one setup code on three PCs at once: one wins',race.filter(r=>r.s===200).length===1,race.map(r=>r.s));
+await sql("UPDATE enroll SET exp=1"); ok('an old setup code is worthless',(await call('/api/enroll',{body:{code,id:'pcA'}})).s===403);
+// hostile names from a PC
+await call('/api/host/poll',{tok:'hk',body:{id:'evil',name:'<img src=x onerror=alert(1)>',info:{user:'<script>1</script>',version:'<b>'}}}); const ev=(await call('/api/hosts',{tok:T})).j.hosts.find(h=>h.id==='evil'); ok('names are passed on as plain data',ev?.name.startsWith('<img')); 
+// chat limits
+const L=await line('z').catch(()=>null); if(L){hb(L,{version:'0.3.16'});await sleep(200)}
+const ch=await call('/api/hosts/chat',{tok:T,body:{id:'z',text:'x'.repeat(5000)}}); ok('chat text is limited',ch.s===200&&ch.j.msgs.at(-1).body.length===1000,ch.t.slice(0,80)); await Promise.all(Array.from({length:30},(_,i)=>call('/api/hosts/chat',{tok:T,body:{id:'z',text:'m'+i}}))); const m=(await call('/api/hosts/chat',{tok:T,body:{id:'z',after:0}})).j.msgs; ok('30 chat messages at once are all kept',m.filter(x=>/^m\d/.test(x.body)).length===30,m.length);
+if(hub){ await sleep(300); const got=L.msgs.flatMap(x=>x.cmds||[]).filter(c=>/^m\d/.test(c.arg||'')); ok('and all reach the PC, none twice',got.length===30&&new Set(got.map(c=>c.arg)).size===30,got.length);
+ // a line that is replaced twenty times in a row
+ const ls=[]; for(let i=0;i<20;i++) ls.push(line('z')); const w=await Promise.all(ls); await sleep(500); await call('/api/hosts/cmd',{tok:T,body:{id:'z',cmd:'services'}}); await sleep(300); const got1=w.filter(x=>x.msgs.some(m=>m.cmds?.some(c=>c.cmd==='services'))).length; ok('20 lines at once for one PC: only one is in use',got1===1,got1); w.filter(x=>x.dead===undefined).forEach(x=>hb(x)); await sleep(200); ok('and it counts as online',(await call('/api/hosts',{tok:T})).j.hosts.find(h=>h.id==='z').online);
+ const big=w.find(x=>x.dead===undefined); big.send('x'.repeat(900000)); await sleep(300); ok('a 900 KB message doesn\'t bring the line down',big.dead===undefined||big.dead!==1011,big.dead); }
+// the list with many PCs
+await sql("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<300) INSERT INTO hosts(id,name,info,last_seen) SELECT 'm'||i,'PC '||i,'{\"version\":\"0.3.15\",\"user\":\"u\"}',1 FROM n"); const t0=Date.now(); const many=await call('/api/hosts',{tok:T}); ok('300 PCs listed in '+(Date.now()-t0)+' ms',many.j.hosts.length>300); await sql("DELETE FROM hosts WHERE id LIKE 'm%'");
+done();
