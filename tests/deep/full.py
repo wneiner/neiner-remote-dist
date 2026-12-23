@@ -41,9 +41,11 @@ with sync_playwright() as p:
     chart=subprocess.Popen([sys.executable,os.path.join(os.path.dirname(__file__),'chart.py'),LOG],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL); time.sleep(4)
     S0=[l for l in log() if l.startswith('S ')][0].split(); W,H,PX,PY=map(int,S0[1:]); print('screen',W,H,'browser',which)
     g=page(p,1500,1000,url=U); login(g); ok('the PC is in the list, online',until(g,"allHosts.some(h=>h.online&&h.name==='Real PC')",40000),g.evaluate("JSON.stringify(allHosts)"))
+    g.evaluate("()=>{const a=api;window.__tl=[];api=async(p,...r)=>{const t=performance.now();const x=await a(p,...r);if(/ice|client/.test(p))__tl.push(p.slice(5)+' '+Math.round(t-__t)+'-'+Math.round(performance.now()-__t)+(x.msgs?' '+x.msgs.map(m=>m.data?.type):''));return x}}")
     g.evaluate("window.__t=performance.now()"); g.evaluate("startSession(allHosts.find(h=>h.online&&h.name==='Real PC'))")
     okc=until(g,"S.connected&&mediaW()>0&&(MEDIA!==vcanvas||WC.stat.painted>0)",30000); ms=g.evaluate("Math.round(performance.now()-window.__t)"); ok(f'a picture {ms} ms after Connect',okc and ms<4000,g.evaluate("[S.connected,mediaW(),document.body.innerText.slice(0,300)]"))
     if not okc: g.screenshot(path=f'fail-{which}.png'); chart.kill(); done()
+    print('   steps:',g.evaluate("__tl.join(' | ')"))
     print('   path:',g.evaluate("({canvas:MEDIA===vcanvas,codec:WC.codec,forced:S.forceTrack,enc:S.info.encoder,hw:S.info.hw,out:[S.info.outw,S.info.outh]})"))
     # ---- sharpness of a still picture
     res=[]
@@ -61,7 +63,7 @@ with sync_playwright() as p:
     L=sorted(g.evaluate("__lat")); med=round(st.median(L)) if L else None; print('   key to picture:',len(L),'of 40, median',med,'ms, slowest tenth',L and round(L[int(len(L)*.9)]),'ms'); ok('a key shows up right away',len(L)>=38 and med<140,L)
     g.keyboard.press('F3'); g.wait_for_timeout(200)
     # ---- every key arrives, in order
-    n0=len(log()); txt=''.join(random.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,;:-_!?@#$%&()=+/') for _ in range(300)); t0=time.time(); typ(g,txt); g.wait_for_timeout(1200)
+    g.mouse.click(*b); g.wait_for_timeout(300); n0=len(log()); txt=''.join(random.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,;:-_!?@#$%&()=+/') for _ in range(300)); t0=time.time(); typ(g,txt); g.wait_for_timeout(1200)
     got=typed(n0); ok('300 characters typed fast arrive exactly',got==txt,(len(got),got[:80],txt[:80]))
     if got!=txt: print('   in front:',name(top())); pic('typing went elsewhere')
     # ---- Caps Lock differs between the two PCs
@@ -126,7 +128,7 @@ with sync_playwright() as p:
     if os.environ.get('TURN_ADDR'):
         g=page(p,1500,1000,url=U,init="const R=RTCPeerConnection;window.RTCPeerConnection=function(c){return new R({...c,iceTransportPolicy:'relay'})};RTCPeerConnection.prototype=R.prototype"); login(g); until(g,"allHosts.some(h=>h.online&&h.name==='Real PC')",20000); t0=time.time(); g.evaluate("startSession(allHosts.find(h=>h.online&&h.name==='Real PC'))")
         ok('connects through a relay when nothing else works',until(g,"S.connected&&mediaW()>0&&(MEDIA!==vcanvas||WC.stat.painted>0)",20000),g.evaluate("[S.connected,document.body.innerText.slice(0,200),S.pc?.iceConnectionState]")); print(f'   after {time.time()-t0:.1f} s')
-        g.wait_for_timeout(4000); q=look(g,'relay'); ok('   and is just as sharp',(q or {}).get('exact',0)>99.5,q); ok('   and says so',until(g,"S.stats.route==='relay'",5000),g.evaluate("S.stats.route")); n0=len(log()); g.evaluate("MEDIA.focus()"); typ(g,'Relay 42'); g.wait_for_timeout(600); good=typed(n0)=='Relay 42'
+        g.wait_for_timeout(4000); q=look(g,'relay'); ok('   and is just as sharp',(q or {}).get('exact',0)>99.5,q); ok('   and says so',until(g,"S.stats.route==='relay'",5000),g.evaluate("S.stats.route")); n0=len(log()); g.evaluate("MEDIA.focus()"); b=g.evaluate("(r=>[r.left+r.width/2,r.top+r.height*.45])(MEDIA.getBoundingClientRect())"); g.mouse.click(*b); g.wait_for_timeout(400); n0=len(log()); typ(g,'Relay 42'); g.wait_for_timeout(600); good=typed(n0)=='Relay 42'
         if not good: print('   in front:',name(top()),'| keys line:',g.evaluate("[S.keys?.readyState,S.keys?.bufferedAmount,document.activeElement?.id]"),'| log:',log()[-6:]); g.wait_for_timeout(3000); print('   3 s later:',typed(n0)); pic('relay typing')
         ok('   and typing works',good,typed(n0)); ok('   no script errors',not errs(g),errs(g)); g.evaluate("disconnect()"); g.wait_for_timeout(500)
     chart.kill(); done()

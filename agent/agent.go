@@ -1083,6 +1083,7 @@ type Peer struct {
 	sid        string
 	pc         *webrtc.PeerConnection
 	ctl, inp   *webrtc.DataChannel
+	born       time.Time
 	late       bool                // the viewer takes addresses that come after the offer
 	vs         *webrtc.DataChannel // WebCodecs video stream (nil unless opts.vmode == "wc")
 	wc         bool
@@ -1196,6 +1197,7 @@ func logSelectedPair(sid string, pc *webrtc.PeerConnection) {
 }
 
 func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, sig *Signal) (*Peer, error) {
+	born := time.Now()
 	s.apply(opts)
 	n := opts.norm()
 	api, err := newAPI()
@@ -1206,7 +1208,7 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 	if err != nil {
 		return nil, err
 	}
-	p := &Peer{sid: sid, pc: pc, s: s, rttMs: 60}
+	p := &Peer{sid: sid, pc: pc, s: s, rttMs: 60, born: born}
 	p.wantAudio.Store(opts.Audio)
 	p.late = opts.Late
 	// Never keep a half-open peer around: if it isn't connected in 30 s, drop it.
@@ -1382,6 +1384,7 @@ func (p *Peer) sendOffer(sig *Signal, offer webrtc.SessionDescription) error {
 	sent = true
 	sdp := p.pc.LocalDescription().SDP
 	mu.Unlock()
+	log.Printf("peer %s: offer after %d ms, %d addresses", p.sid, time.Since(p.born).Milliseconds(), strings.Count(sdp, "a=candidate:"))
 	sig.Send(p.sid, map[string]any{"type": "offer", "sdp": sdp})
 	return nil
 }
@@ -1403,6 +1406,7 @@ func (p *Peer) restartICE(sig *Signal) {
 		log.Printf("peer %s: ice-restart offer: %v", p.sid, err)
 		return
 	}
+	p.born = time.Now()
 	if err := p.sendOffer(sig, offer); err != nil {
 		log.Printf("peer %s: ice-restart offer: %v", p.sid, err)
 		return

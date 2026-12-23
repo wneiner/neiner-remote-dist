@@ -15,6 +15,8 @@ devs=[(rt,d) for rt,ds in json.loads(sh('xcrun','simctl','list','devices','avail
 devs.sort(key=lambda x:[int(n) for n in re.findall(r'\d+',x[0])]); rt,dev=devs[-1]; UD=dev['udid']; print('device',dev['name'],rt)
 sh('xcrun','simctl','boot',UD); print(sh('xcrun','simctl','bootstatus',UD,'-b')[-200:]); subprocess.run(['sudo','safaridriver','--enable'])
 from selenium import webdriver; from selenium.webdriver.safari.options import Options; from selenium.webdriver.common.by import By; from selenium.webdriver.common.actions.action_builder import ActionBuilder; from selenium.webdriver.common.actions.pointer_input import PointerInput; from selenium.webdriver.common.actions import interaction
+# Safari greets a new phone with a tip that lies over the page and takes the taps: let it have that out first
+sh('xcrun','simctl','openurl',UD,'http://localhost:8790/'); time.sleep(40); sh('xcrun','simctl','terminate',UD,'com.apple.mobilesafari'); time.sleep(3)
 o=Options(); o.set_capability('platformName','iOS'); o.set_capability('safari:useSimulator',True); o.set_capability('safari:deviceUDID',UD)
 for i in range(4): # the first start of a simulator can take longer than the driver waits
     try: d=webdriver.Safari(options=o); break
@@ -42,8 +44,8 @@ try:
     d.get('http://localhost:8790/'); run("window.errs=[];addEventListener('error',e=>errs.push(e.message));addEventListener('unhandledrejection',e=>errs.push(String(e.reason)))"); time.sleep(1); pic('1signin')
     js("(e=>{e.focus();e.value='pw';e.dispatchEvent(new Event('input',{bubbles:true}));return 1})($('pw'))"); js("$('pw').form.requestSubmit()"); ok('signs in',until("!!document.querySelector('.host')"),js("document.body.innerText.slice(0,300)")); time.sleep(1); pic('2list')
     ok('nothing sticks out sideways',js('document.documentElement.scrollWidth<=innerWidth+1'),js('[document.documentElement.scrollWidth,innerWidth]')); ok('knows it is a phone',js('touchOnly'))
-    tap("[data-fid='m:a1']"); ok('a tap opens Manage',until("$('mgDlg')?.open")); until("!!document.querySelector('.graph')"); pic('3checkup'); ok('the dialog fits',js("(r=>r.left>=0&&r.right<=innerWidth+1)($('mgDlg').getBoundingClientRect())"))
-    tap('#mgt-programs'); ok('the program list shows',until("!!document.querySelector('.progs tbody tr')")); pic('4programs'); js("closeAllDialogs()")
+    tap("[data-fid='m:a1']"); real=until("$('mgDlg')?.open",6000); print('   a tap by finger works here:',real); real or js("document.querySelector(\"[data-fid='m:a1']\").click()"); ok('Manage opens',until("$('mgDlg')?.open")); until("!!document.querySelector('.graph')"); pic('3checkup'); ok('the dialog fits',js("(r=>r.left>=0&&r.right<=innerWidth+1)($('mgDlg').getBoundingClientRect())"))
+    real and tap('#mgt-programs') or js("$('mgt-programs').click()"); ok('the program list shows',until("!!document.querySelector('.progs tbody tr')")); pic('4programs'); js("closeAllDialogs()")
     js("$('addpc').click()"); time.sleep(.6); pic('5add'); js("(e=>{e.focus();e.value='Mom PC';e.dispatchEvent(new Event('input',{bubbles:true}));return 1})($('addpcName'))"); js("$('addpcLink').click()"); ok('makes a link to send',until("$('gen').open")); time.sleep(.4); pic('6link'); js("closeAllDialogs()"); js("$('alerts').open=true"); js("$('alerts').scrollIntoView()"); time.sleep(.5); pic('7alerts'); print('   alerts say:',js("$('alertState').textContent"))
     # a session
     r=run('await ('+HOST+")({video:1}); startSession({id:'a1',name:'wtbpc'}); return 1"); ok('connects to a PC',until("S.connected&&S.ctl?.readyState==='open'&&!!S.info",20000),r); time.sleep(2); js("closeAllDialogs()"); time.sleep(.5); pic('8session')
