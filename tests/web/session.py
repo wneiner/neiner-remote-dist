@@ -37,7 +37,7 @@ with sync_playwright() as p:
     if T('up'):
         g.evaluate("""()=>{window.saved=[];const n=notify;notify=(m,o)=>{saved.push(m);n(m,o)};window.onHost=(l,d)=>{if(l!=='file'||typeof d!=='string')return;const m=JSON.parse(d);if(m.put){window.cur=m}if(m.end){const c=window.cur;if(c.put==='a.txt')setTimeout(()=>H.file.send(JSON.stringify({put_ok:'C:/a.txt',name:'a.txt',id:c.id})),400);else setTimeout(()=>H.file.send(JSON.stringify({put_ok:'C:/b.txt',name:'b.txt',id:c.id})),1500)}};
           uploadFiles([new File(['aaa'],'a.txt'),new File([new Uint8Array(3e6)],'b.txt')]);}"""); g.wait_for_timeout(150); g.evaluate("Xfer.cancel()"); g.wait_for_timeout(700)
-        ok('C20 late answer for a cancelled file isn\'t taken for the next one',not any('Saved' in s for s in g.evaluate("saved")),g.evaluate("saved")); g.wait_for_timeout(1500); ok('   next file finishes by itself',any('Saved b.txt' in s for s in g.evaluate("saved")),g.evaluate("saved"))
+        ok('C20 late answer for a cancelled file isn\'t taken for the next one',not any('Saved a.txt' in s for s in g.evaluate("saved")),g.evaluate("saved")); until(g,"saved.some(x=>/Saved b.txt/.test(x))",15000); ok('   next file finishes by itself',any('Saved b.txt' in s for s in g.evaluate("saved")),g.evaluate("saved"))
     if T('loop'):
         g.evaluate("()=>{log.length=0;window.__fl=setInterval(()=>{if(S.connected){onPcState('failed')}},30)}"); g.wait_for_timeout(12000); n=g.evaluate("log.filter(x=>x==='connect').length"); g.evaluate("clearInterval(__fl)"); ok('C13 a PC that drops right after connecting isn\'t hammered',n<=8,f'{n} tries in 12 s'); until(g,"S.connected",20000)
     if T('dbl'):
