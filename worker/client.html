@@ -3770,6 +3770,7 @@ function renderMore() {
     ["Route", ROUTE_NAME[st.route] || "-"],
     ["Round trip", st.rtt != null ? st.rtt + " ms" : "-"],
     ["Frame rate", st.fps != null ? `${Math.round(st.fps)} here${hs ? ` · ${Math.round(hs.fps || 0)} sent` : ""}${i?.settings?.fps ? ` · ${i.settings.fps} max` : ""}` : "-"],
+    ["Their screen", hs?.drawn != null ? `${hs.drawn} changes/s · ${(+hs.enc || 0).toFixed(1)} ms each to send` : null],
     ["Bitrate", st.mbps != null ? `${st.mbps.toFixed(1)} Mbps${hs?.target ? ` · aiming ${fmtMbps(hs.target)}` : ""}` : "-"],
     ["Decoder", st.wc ? "WebCodecs (fast)" : st.fps != null ? "Video player" : "-"],
     [st.wc ? "In-browser lag" : "Decode", st.dec != null ? st.dec.toFixed(1) + " ms" : "-"],

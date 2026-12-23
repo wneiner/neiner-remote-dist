@@ -112,6 +112,7 @@ static struct State {
     LONGLONG wantTs = -1;           // sample time of the frame we are waiting to come out
     LONGLONG lastOutTs = -1;        // sample time of the newest output
     LONGLONG lastEncHns = 0, lastNewFrameHns = 0;
+    double perf[4] = {};            // see nr_perf
     bool dirty = false;             // bgra holds a frame that has not been encoded yet
 
     bool timerPeriod = false;       // timeBeginPeriod(1) active
@@ -1223,6 +1224,8 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
 extern "C" void nr_force_key(void) { g_forceKey = 1; }
 extern "C" void nr_set_bitrate(int kbps) { if (kbps >= 200) g_newKbps = kbps; }
 
+extern "C" void nr_perf(double out[4]) { for (int i = 0; i < 4; i++) { out[i] = S.perf[i]; S.perf[i] = 0; } }
+
 static int pop_packet(uint8_t** data, int* len, int* key) {
     if (S.queue.empty()) return 0;
     S.current = std::move(S.queue.front());
@@ -1269,7 +1272,14 @@ static void bgra_to_nv12(const uint8_t* src, int sw, int sh, int pitch, uint8_t*
 }
 
 // Converts the pending desktop copy (S.bgra) into a fresh NV12 ring slot and encodes it.
+static HRESULT encode_dirty_now();
 static HRESULT encode_dirty() {
+    LONGLONG t0 = now_hns();
+    HRESULT hr = encode_dirty_now();
+    S.perf[2]++; S.perf[3] += (double)(now_hns() - t0) / HNS_PER_MS;
+    return hr;
+}
+static HRESULT encode_dirty_now() {
     if (S.cpu) {
         S.dirty = false;
         S.ctx->CopyResource(S.staging, S.bgra);
@@ -1481,7 +1491,7 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
         }
     }
     if (res) res->Release();
-    if (fresh) note_changes(fi, now);
+    if (fresh) { note_changes(fi, now); S.perf[0] += fi.AccumulatedFrames; S.perf[1]++; }
     S.dup->ReleaseFrame();
 
     if (fresh) {

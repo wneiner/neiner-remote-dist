@@ -14,6 +14,7 @@ import (
 	"image/png"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -742,7 +743,9 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 		if now.Sub(lastStats) >= time.Second {
 			el := now.Sub(lastStats).Seconds()
 			lastStats = now
+			drawn, got, _, ms := native.Perf()
 			s.broadcast(map[string]any{"t": "hstats", "fps": float64(s.frames.Swap(0)) / el,
+				"drawn": math.Round(drawn / el), "got": math.Round(got / el), "enc": math.Round(ms*10) / 10,
 				"kbps": float64(s.bytes.Swap(0)) * 8 / 1000 / el, "target": s.target.Load()})
 		}
 	}

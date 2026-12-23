@@ -72,7 +72,7 @@ with sync_playwright() as p:
     # ---- movement: smooth, and sharp again right after
     g.evaluate("()=>{(MEDIA===vcanvas?vcanvas:video).focus()}"); g.keyboard.press('F2'); g.wait_for_timeout(2500); fps=[]
     for i in range(5): g.wait_for_timeout(1000); fps.append(g.evaluate("[Math.round(S.stats.fps||0),+(S.stats.mbps||0).toFixed(1),S.stats.rtt]"))
-    q=look(g,'moving'); print('   moving bars, fps/Mbps/ms:',fps,'the chart itself draws',[l[2:] for l in log() if l.startswith('R ')][1:6],'times a second',q); ok('moving things are smooth',st.median([f[0] for f in fps])>=20,fps)
+    q=look(g,'moving'); print('   their side:',g.evaluate("S.hstats")); print('   moving bars, fps/Mbps/ms:',fps,'the chart itself draws',[l[2:] for l in log() if l.startswith('R ')][1:6],'times a second',q); ok('moving things are smooth',st.median([f[0] for f in fps])>=20,fps)
     g.keyboard.press('F2'); t0=time.time(); first=None
     while time.time()-t0<8:
         q=look(g)

@@ -46,6 +46,8 @@ void nr_status(char* out, int n);          // thread safe: method in use and whe
 
 void nr_force_key(void);           // thread safe
 void nr_set_bitrate(int kbps);     // thread safe
+// since the last call: pictures Windows drew, pictures picked up, pictures encoded, milliseconds spent on those
+void nr_perf(double out[4]);       // capture thread only
 int  nr_get_cursor(nr_cursor* c, uint8_t* rgba, int cap);  // copies shape if cap large enough
 void nr_close(void);
 const char* nr_last_error(void);

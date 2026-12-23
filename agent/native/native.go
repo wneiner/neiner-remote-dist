@@ -123,7 +123,18 @@ func Status() string {
 	C.nr_status((*C.char)(unsafe.Pointer(&buf[0])), C.int(len(buf)))
 	return C.GoString((*C.char)(unsafe.Pointer(&buf[0])))
 }
-func ForceKeyframe()      { C.nr_force_key() }
+func ForceKeyframe() { C.nr_force_key() }
+
+// Perf tells, since the last call: pictures Windows drew, picked up, encoded, and the milliseconds per encode.
+func Perf() (drawn, got, sent, ms float64) {
+	var o [4]C.double
+	C.nr_perf(&o[0])
+	if o[2] > 0 {
+		ms = float64(o[3] / o[2])
+	}
+	return float64(o[0]), float64(o[1]), float64(o[2]), ms
+}
+
 func SetBitrate(kbps int) { C.nr_set_bitrate(C.int(kbps)) }
 
 // GetCursor returns the cursor position (top-left of the shape, monitor pixels) and,
