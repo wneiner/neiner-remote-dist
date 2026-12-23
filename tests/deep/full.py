@@ -1,6 +1,6 @@
 # The whole way: a real browser opens the real page and connects to the real app on this real PC.
 # Measures what a person would notice: is it sharp, how long until a key shows, does every key arrive.
-import sys,os,time,json,io,base64,subprocess,statistics as st,random,threading,ctypes,platform
+import sys,os,time,json,io,base64,subprocess,statistics as st,random,threading,ctypes
 sys.path.insert(0,os.path.join(os.path.dirname(__file__),'..','web')); import qa; from qa import *
 from PIL import Image,ImageGrab; import numpy as np
 qa.U=U=os.environ['NR_URL']; which=os.environ.get('BROWSER','chrome'); LOG=os.path.abspath('chart.log')
@@ -60,8 +60,6 @@ with sync_playwright() as p:
       addEventListener('keydown',()=>{t0=performance.now()},true);
       const px=()=>{const kx=mediaW()/S.info.outw||1;g.drawImage(MEDIA,x*(mediaW()/(S.info.w||mediaW())),y*(mediaH()/(S.info.h||mediaH())),1,1,0,0,1,1);return g.getImageData(0,0,1,1).data[0]>127};
       const f=()=>{if(!S.info){last=null;return requestAnimationFrame(f)}const v=px();if(last!==null&&v!==last&&t0){__lat.push(performance.now()-t0);t0=0}last=v;requestAnimationFrame(f)};f()}""",[PX,PY])
-    if 'Server' not in platform.win32_edition(): # a new Windows 11 opens a terminal of its own at some point, and it takes the keyboard
-        subprocess.run('taskkill /f /im wsl.exe /im WindowsTerminal.exe',shell=True,capture_output=True); g.wait_for_timeout(700)
     n0=len(log()); front=[]
     for i in range(40):
         g.keyboard.press('b'); g.wait_for_timeout(180+random.random()*60); w=name(top()); w in front or front.append(w)
@@ -78,6 +76,7 @@ with sync_playwright() as p:
     back(); press(0x14,0x3a); n0=len(log()); typ(g,'abC'); g.wait_for_timeout(600); a=typed(n0); typ(g,'d'); g.wait_for_timeout(400); ok("Caps Lock was left on at their PC: what's typed is still right",a=='abC' and typed(n0)=='abCd',(a,typed(n0)))
     n0=len(log()); g.evaluate("()=>{for(const t of ['keydown','keyup']){const e=new KeyboardEvent(t,{code:'KeyQ',key:'Q',bubbles:true,cancelable:true});Object.defineProperty(e,'getModifierState',{value:k=>k==='CapsLock'});MEDIA.dispatchEvent(e)}}"); g.wait_for_timeout(500); a=typed(n0); typ(g,'q'); g.wait_for_timeout(500); ok('Caps Lock on here turns it on there, and off again',a=='Q' and typed(n0)=='Qq',(a,typed(n0)))
     n0=len(log()); g.evaluate("()=>{for(const k of ['é','Ж','\\ud83d','\\ude00'])MEDIA.dispatchEvent(new KeyboardEvent('keypress',{code:'',key:k,bubbles:true,cancelable:true}))}"); g.wait_for_timeout(500); ok('text from a password manager arrives',typed(n0)[:2]=='éЖ',typed(n0))
+    if typed(n0)[:2]!='éЖ': print('   in front:',name(top())); pic('the letters went elsewhere')
     # ---- the mouse lands on the pixel
     box=g.evaluate("(()=>{const e=MEDIA,r=e.getBoundingClientRect(),k=Math.min(r.width/mediaW(),r.height/mediaH()),w=mediaW()*k,h=mediaH()*k;return [r.left+(r.width-w)/2,r.top+(r.height-h)/2,w,h]})()"); off=[]; slow=0
     for i in range(25):
