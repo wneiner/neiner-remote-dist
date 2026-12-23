@@ -256,11 +256,26 @@ func main() {
 	time.Sleep(4 * time.Second)
 	say("MARK uac prompt")
 	check(frames.Load() > n, "sees the UAC prompt")
-	k.Send(append([]byte{6}, password...))
+	// key by key this time, with Caps Lock left on over there and off on the viewer's side
+	key(58)
+	time.Sleep(300 * time.Millisecond)
+	k.Send([]byte{8, 1, 0})
+	for _, r := range password {
+		sc, shift := usKey(r)
+		if shift {
+			k.Send([]byte{5, 1, 42, 0})
+		}
+		k.Send([]byte{5, 1, sc, 0})
+		k.Send([]byte{5, 0, sc, 0})
+		if shift {
+			k.Send([]byte{5, 0, 42, 0})
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 	time.Sleep(time.Second)
 	say("MARK uac password typed")
 	key(0x1C)
-	check(wait(20*time.Second, func() bool { b, _ := os.ReadFile(`C:\uac.txt`); return len(b) > 0 }), "answers the UAC prompt with a password")
+	check(wait(20*time.Second, func() bool { b, _ := os.ReadFile(`C:\uac.txt`); return len(b) > 0 }), "answers the UAC prompt with a password, Caps Lock was on over there")
 	check(wait(15*time.Second, func() bool { return desk() == "Default" }), "and is back on the desktop")
 	post("/t/host", map[string]any{"t": "bye", "sid": sid})
 	pc.Close()
@@ -480,4 +495,13 @@ func (x *extras) run(c *webrtc.DataChannel, check func(bool, string), say func(s
 	say("drawing: %d pixels while drawn, %d after it fades", on, off)
 	check(on > 500, "drawing shows on the PC")
 	check(off == 0, "and goes away by itself")
+}
+
+// usKey says which key, by its place on a US keyboard, types r and whether Shift is needed.
+func usKey(r rune) (byte, bool) {
+	const plain, shifted = "1234567890-=\x00\x00qwertyuiop[]\x00\x00asdfghjkl;'`\x00\\zxcvbnm,./", "!@#$%^&*()_+\x00\x00QWERTYUIOP{}\x00\x00ASDFGHJKL:\"~\x00|ZXCVBNM<>?"
+	if i := strings.IndexRune(plain, r); i >= 0 {
+		return byte(i + 2), false
+	}
+	return byte(strings.IndexRune(shifted, r) + 2), true
 }

@@ -1981,7 +1981,7 @@ async function connect() {
   let iceServers, sid, sidTok;
   if (S.retries > 1) iceGot = null; // it keeps failing: maybe the list is what's wrong
   try {
-    const [ice, c] = await Promise.all([getIce(), api("/api/client/connect", { host: S.host.id, opts: streamSettings() })]);
+    const [ice, c] = await Promise.all([getIce(), api("/api/client/connect", { host: S.host.id, opts: { ...streamSettings(), late: true } })]);
     iceServers = ice.iceServers || []; sid = c.sid; sidTok = c.sidTok;
   } catch (e) {
     if (!alive() || e.code === "auth") return;
@@ -2010,7 +2010,7 @@ async function connect() {
       try { res = await api("/api/client/poll", { sid, sidTok }, ac.signal); } finally { clearTimeout(t); }
       for (const m of res.msgs || []) {
         if (m.data?.type === "offer") offer = m.data;
-        else if (m.data?.type === "cand") lateCand(pc, m.data.c);
+        else if (m.data?.type === "cand") lateCand(pc, m.data);
         else if (m.data?.type === "error") throw Object.assign(new Error(m.data.msg), { host: true });
       }
     }
@@ -2038,16 +2038,15 @@ async function connect() {
     try { res = await api("/api/client/poll", { sid, sidTok }, ac2.signal); } catch { return; }
     if (!alive()) return;
     for (const m of res.msgs || []) {
-      if (m.data?.type === "cand") lateCand(pc, m.data.c);
+      if (m.data?.type === "cand") lateCand(pc, m.data);
       else if (m.data?.type === "error") return overlayFail(m.data.msg);
     }
   }
 }
 // The PC sends its offer as soon as it can and the slower ways to reach it afterwards.
 // They may even overtake the offer, so they wait until it's in.
-function lateCand(pc, c) {
-  if (!c || typeof c.candidate !== "string") return;
-  (pc.nrLate ||= []).push(c);
+function lateCand(pc, m) {
+  (pc.nrLate ||= []).push(...(Array.isArray(m.cs) ? m.cs : [m.c]).filter((c) => typeof c?.candidate === "string"));
   if (pc.remoteDescription) lateCands(pc);
 }
 function lateCands(pc) { for (const c of pc.nrLate?.splice(0) || []) pc.addIceCandidate({ candidate: c.candidate, sdpMid: c.sdpMid || null, sdpMLineIndex: c.sdpMLineIndex ?? 0 }).catch(() => { /* of an earlier offer, or not for this browser */ }); }
@@ -2094,7 +2093,7 @@ function startReofferListen() {
               await S.pc.setLocalDescription(await S.pc.createAnswer());
               signal(S.sid, { type: "answer", sdp: S.pc.localDescription.sdp });
             } catch { /* renegotiation failed; the failed-state path will retry */ }
-          } else if (m.data?.type === "cand") lateCand(S.pc, m.data.c);
+          } else if (m.data?.type === "cand") lateCand(S.pc, m.data);
           else if (m.data?.type === "error") { overlayFail(m.data.msg); ac.abort(); break; }
         }
       }

@@ -162,6 +162,7 @@ func talkToServer(sig *Signal, cfg *Config, st *Streamer, handle func(hostMsgs))
 			confirmed = true
 			confirmUpdate() // this build reached the server: commit any pending update
 			go tradeKey(sig, cfg)
+			go sig.keepICE()
 		}
 	}
 	fails, lineFails := 0, 0

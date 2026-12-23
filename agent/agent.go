@@ -40,9 +40,9 @@ type Signal struct {
 	cfg    *Config
 	client *http.Client
 
-	iceMu sync.Mutex
-	ice   []webrtc.ICEServer
-	iceAt time.Time
+	iceMu  sync.Mutex
+	ice    []webrtc.ICEServer
+	iceEnd time.Time
 }
 
 const iceCacheTTL = 6 * time.Hour
@@ -76,13 +76,34 @@ func (s *Signal) Send(sid string, data any) {
 	}
 }
 
-// ICE returns the ICE servers from the Worker, cached for 6 h. Falls back to public STUN.
+// ICE returns the ways out for a connection: the list from the server, or public STUN without one.
 func (s *Signal) ICE() []webrtc.ICEServer {
 	s.iceMu.Lock()
-	defer s.iceMu.Unlock()
-	if s.ice != nil && time.Since(s.iceAt) < iceCacheTTL {
-		return s.ice
+	ice, fresh := s.ice, time.Now().Before(s.iceEnd)
+	s.iceMu.Unlock()
+	if ice != nil && fresh {
+		return ice
 	}
+	return s.fetchICE()
+}
+
+// keepICE renews the list before it runs out, so that nobody who connects waits for it.
+func (s *Signal) keepICE() {
+	for {
+		s.iceMu.Lock()
+		soon := time.Until(s.iceEnd) < 30*time.Minute
+		s.iceMu.Unlock()
+		if soon {
+			s.fetchICE()
+		}
+		time.Sleep(10 * time.Minute)
+	}
+}
+
+func (s *Signal) fetchICE() []webrtc.ICEServer {
+	s.iceMu.Lock()
+	old := s.ice
+	s.iceMu.Unlock()
 	fallback := []webrtc.ICEServer{{URLs: []string{"stun:stun.cloudflare.com:3478"}}}
 	var out struct {
 		IceServers []struct {
@@ -99,15 +120,15 @@ func (s *Signal) ICE() []webrtc.ICEServer {
 	resp, err := s.client.Do(req)
 	if err != nil {
 		log.Printf("ice: %v", err)
-		if s.ice != nil {
-			return s.ice // stale beats nothing
+		if old != nil {
+			return old // stale beats nothing
 		}
 		return fallback
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&out) != nil {
-		if s.ice != nil {
-			return s.ice
+		if old != nil {
+			return old
 		}
 		return fallback
 	}
@@ -131,7 +152,15 @@ func (s *Signal) ICE() []webrtc.ICEServer {
 	if len(servers) == 0 {
 		return fallback
 	}
-	s.ice, s.iceAt = servers, time.Now()
+	ttl := 10 * time.Minute // no relay in it: the server couldn't get one just now
+	for _, x := range servers {
+		if strings.HasPrefix(x.URLs[0], "turn") {
+			ttl = iceCacheTTL
+		}
+	}
+	s.iceMu.Lock()
+	s.ice, s.iceEnd = servers, time.Now().Add(ttl)
+	s.iceMu.Unlock()
 	return servers
 }
 
@@ -144,11 +173,13 @@ type Settings struct {
 	MaxW    int    `json:"maxw"`
 	MaxH    int    `json:"maxh"`
 	Audio   bool   `json:"audio"`
-	Perf    string `json:"perf"`  // "" = balanced (adaptive), "ultra" = LAN/low-latency (start near ceiling)
-	Vmode   string `json:"vmode"` // "" = RTP video track, "wc" = WebCodecs: H.264 AUs over a data channel
+	Perf    string `json:"perf"`           // "" = balanced (adaptive), "ultra" = LAN/low-latency (start near ceiling)
+	Vmode   string `json:"vmode"`          // "" = RTP video track, "wc" = WebCodecs: H.264 AUs over a data channel
+	Late    bool   `json:"late,omitempty"` // only when connecting: this viewer takes addresses after the offer
 }
 
 func (s Settings) norm() Settings {
+	s.Late = false
 	if s.FPS <= 0 {
 		s.FPS = 60
 	}
@@ -1052,6 +1083,7 @@ type Peer struct {
 	sid        string
 	pc         *webrtc.PeerConnection
 	ctl, inp   *webrtc.DataChannel
+	late       bool                // the viewer takes addresses that come after the offer
 	vs         *webrtc.DataChannel // WebCodecs video stream (nil unless opts.vmode == "wc")
 	wc         bool
 	s          *Streamer
@@ -1176,6 +1208,7 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 	}
 	p := &Peer{sid: sid, pc: pc, s: s, rttMs: 60}
 	p.wantAudio.Store(opts.Audio)
+	p.late = opts.Late
 	// Never keep a half-open peer around: if it isn't connected in 30 s, drop it.
 	p.connTimer = time.AfterFunc(30*time.Second, func() {
 		if !p.connected.Load() {
@@ -1288,9 +1321,11 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 }
 
 // sendOffer sends the offer as soon as the PC knows its public address. Network adapters that lead
-// nowhere (VPNs, virtual machines) would hold it up for seconds; what they still find goes after it.
+// nowhere (VPNs, virtual machines) or a slow name lookup would hold it up for seconds; what they still
+// find goes after it.
 func (p *Peer) sendOffer(sig *Signal, offer webrtc.SessionDescription) error {
 	var mu sync.Mutex
+	var after []webrtc.ICECandidateInit
 	sent, known := false, make(chan struct{}, 1)
 	p.pc.OnICECandidate(func(c *webrtc.ICECandidate) {
 		if c == nil {
@@ -1303,17 +1338,31 @@ func (p *Peer) sendOffer(sig *Signal, offer webrtc.SessionDescription) error {
 			}
 		}
 		mu.Lock()
-		late := sent
-		mu.Unlock()
-		if late && p.pc.ConnectionState() != webrtc.PeerConnectionStateConnected && !p.closed.Load() {
-			go sig.Send(p.sid, map[string]any{"type": "cand", "c": c.ToJSON()})
+		defer mu.Unlock()
+		if !sent || !p.late {
+			return // it's in the offer, or the viewer wouldn't know what to do with it
+		}
+		if after = append(after, c.ToJSON()); len(after) == 1 { // they tend to come in bunches
+			time.AfterFunc(80*time.Millisecond, func() {
+				mu.Lock()
+				cs := after
+				after = nil
+				mu.Unlock()
+				if p.pc.ConnectionState() != webrtc.PeerConnectionStateConnected && !p.closed.Load() {
+					sig.Send(p.sid, map[string]any{"type": "cand", "cs": cs})
+				}
+			})
 		}
 	})
 	gathered := webrtc.GatheringCompletePromise(p.pc)
 	if err := p.pc.SetLocalDescription(offer); err != nil {
 		return err
 	}
-	most := time.After(2500 * time.Millisecond)
+	wait := 2500 * time.Millisecond
+	if p.late {
+		wait = 300 * time.Millisecond
+	}
+	most := time.After(wait)
 	select {
 	case <-gathered:
 	case <-most:
