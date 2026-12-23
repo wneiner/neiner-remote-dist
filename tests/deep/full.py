@@ -43,7 +43,8 @@ with sync_playwright() as p:
     g=page(p,1500,1000,url=U); login(g); ok('the PC is in the list, online',until(g,"allHosts.some(h=>h.online&&h.name==='Real PC')",40000),g.evaluate("JSON.stringify(allHosts)"))
     g.evaluate("()=>{const a=api;window.__tl=[];api=async(p,...r)=>{const t=performance.now();const x=await a(p,...r);if(/ice|client/.test(p))__tl.push(p.slice(5)+' '+Math.round(t-__t)+'-'+Math.round(performance.now()-__t)+(x.msgs?' '+x.msgs.map(m=>m.data?.type):''));return x}}")
     g.evaluate("window.__t=performance.now()"); g.evaluate("startSession(allHosts.find(h=>h.online&&h.name==='Real PC'))")
-    okc=until(g,"S.connected&&mediaW()>0&&(MEDIA!==vcanvas||WC.stat.painted>0)",30000); ms=g.evaluate("Math.round(performance.now()-window.__t)"); ok(f'a picture {ms} ms after Connect',okc and ms<4000,g.evaluate("[S.connected,mediaW(),document.body.innerText.slice(0,300)]"))
+    okc=until(g,"S.connected&&mediaW()>0&&(MEDIA!==vcanvas||WC.stat.painted>0)",30000); ms=g.evaluate("Math.round(performance.now()-window.__t)"); ok(f'a picture {ms} ms after Connect',okc and ms<8000,g.evaluate("[S.connected,mediaW(),document.body.innerText.slice(0,300)]"))
+    # on a slow machine a browser that has only just started needs seconds for its own video engine; the five connects further down are the real measure
     if not okc: g.screenshot(path=f'fail-{which}.png'); chart.kill(); done()
     print('   steps:',g.evaluate("__tl.join(' | ')"))
     print('   path:',g.evaluate("({canvas:MEDIA===vcanvas,codec:WC.codec,forced:S.forceTrack,enc:S.info.encoder,hw:S.info.hw,out:[S.info.outw,S.info.outh]})"))
