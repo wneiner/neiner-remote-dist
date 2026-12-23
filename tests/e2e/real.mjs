@@ -24,6 +24,7 @@ await zz(2000); const ms = await round(); ok(ms < 1500, `a command goes there an
 let refused = 0, tries = 0; for (const e = Date.now() + 100000; Date.now() < e; await zz(4000)) { tries++; if ((await api("/api/client/connect", { host: id, opts: {} })).s !== 200) refused++; }
 ok(!refused, `an idle PC can be connected to at any moment (${refused} of ${tries} refused over 100 s)`);
 const clock = (h) => execFileSync("powershell", ["-NoProfile", "-Command", `Set-Date (Get-Date).AddHours(${h})`]), logText = () => fs.readFileSync(process.env.ProgramData + "\\NeinerRemote\\agent.log", "utf8");
+try { execFileSync("powershell", ["-NoProfile", "-Command", "Stop-Service vmictimesync, w32time -Force"]); } catch { /* not there */ } // or the machine's host puts the clock right again
 clock(-2); await zz(20000); const late = await round(); ok(late < 5000 && /clock was set back/.test(logText()), `the PC's clock goes back two hours: noticed, and still reachable (${late} ms)`); clock(2); await zz(12000);
 T = (await api("/api/login", { password: "pw" })).token; ok((await round()) < 5000, "and forward again");
 let t = Date.now(); await mf.dispose(); await zz(25000); mf = start(); await mf.ready; T = (await api("/api/login", { password: "pw" })).token;

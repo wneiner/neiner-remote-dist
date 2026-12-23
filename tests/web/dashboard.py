@@ -39,6 +39,11 @@ with sync_playwright() as p:
     # C17 Escape in a question
     g.evaluate("()=>{window.__r='?';askText({title:'t',label:'l'}).then(v=>window.__r=v)}"); g.wait_for_timeout(200); g.keyboard.press('Escape'); g.wait_for_timeout(200); ok('C17 Escape answers the question with "no"',g.evaluate("window.__r")is None,g.evaluate("window.__r"))
     g.evaluate("closeAllDialogs()")
+    # one question right after another: the first one's late "closed" must not answer the second
+    r=g.evaluate("""async()=>{const out=[];const A=ask({msg:'one'});$('ask').close();const B=ask({msg:'two'});out.push(await A);await sleep(100);out.push($('ask').open);let b='waiting';B.then(v=>b=v);await sleep(50);out.push(b);$('askYes').click();await sleep(50);out.push(b);
+      const C=ask({msg:'three'});$('askYes').click();const D=ask({msg:'four'});out.push(await C);await sleep(100);out.push($('ask').open);$('askNo').click();out.push(await D);
+      const E=askText({title:'five'});$('txtDlg').close();const F=askText({title:'six'});await sleep(100);out.push($('txtDlg').open);$('txtInput').value='yes';$('txtOk').click();out.push(await F);return out}""")
+    ok('questions in quick succession keep their own answers',r==[False,True,'waiting',True,True,True,False,True,'yes'],r)
     # C10 chat whose first load fails
     g.route('**/api/hosts/chat',lambda r:r.abort()); g.locator('.host.on button[aria-label^="Chat"]').first.click(); g.wait_for_timeout(500); g.unroute('**/api/hosts/chat'); g.wait_for_timeout(4800); ok('C10 chat recovers after a failed first load','Loading' not in g.inner_text('#chatBody'),g.inner_text('#chatBody'))
     g.evaluate("closeAllDialogs()")

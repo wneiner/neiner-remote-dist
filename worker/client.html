@@ -915,9 +915,21 @@ function askText({ title = "", label = "", value = "", placeholder = "", ok = "S
     const done = (val) => { form.onsubmit = cancel.onclick = d.onclose = inp.onkeydown = null; if (d.open) d.close(); res(val); };
     form.onsubmit = (e) => { e.preventDefault(); done(inp.value.trim()); };
     if (multi) inp.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); done(inp.value.trim()); } };
-    cancel.onclick = d.onclose = () => done(null); // Escape and the phone's back button close it too
+    cancel.onclick = () => done(null);
+    d.onclose = () => { if (!d.open) done(null); }; // Escape and the phone's back button close it too
   });
 }
+// The dialog that takes any content. keep: only its own button closes it.
+function showGen(keep) {
+  const d = $("gen");
+  if (keep) d.setAttribute("closedby", "none"); else d.removeAttribute("closedby");
+  d.oncancel = keep ? (e) => e.preventDefault() : null;
+  if (!d.open) d.showModal();
+}
+$("txtForm").addEventListener("submit", (e) => e.preventDefault());
+// A dialog's close event comes a moment later, when the same dialog may already be asking something
+// else. So whoever gets one checks whether it is really closed, and an answer counts right away.
+let askNo = 0;
 function ask({ msg, yes = "OK", no = "Cancel", danger = false }) {
   const d = $("ask");
   if (d.open) return Promise.resolve(false);
@@ -926,7 +938,12 @@ function ask({ msg, yes = "OK", no = "Cancel", danger = false }) {
   d.returnValue = "";
   d.showModal();
   (danger ? $("askNo") : $("askYes")).focus();
-  return new Promise((res) => d.addEventListener("close", () => res(d.returnValue === "yes"), { once: true }));
+  const mine = ++askNo, form = d.querySelector("form");
+  return new Promise((res) => {
+    const done = (v) => { form.removeEventListener("submit", onAnswer); d.removeEventListener("close", onClose); res(v); };
+    const onAnswer = (e) => done(e.submitter?.value === "yes"), onClose = () => { if (!d.open || mine !== askNo) done(false); };
+    form.addEventListener("submit", onAnswer); d.addEventListener("close", onClose);
+  });
 }
 
 // ================================================================ API
@@ -1044,7 +1061,7 @@ $("addpcForm").addEventListener("submit", async (e) => {
   const err = $("addpcErr"), go = $("addpcGo"), ac = new AbortController();
   if (!name) { err.textContent = "Give the PC a name first."; err.hidden = false; return; }
   err.hidden = true; go.disabled = true; go.textContent = "Downloading…";
-  const quit = () => ac.abort(); $("addpcDlg").addEventListener("close", quit);
+  const quit = () => { if (!$("addpcDlg").open) ac.abort(); }; $("addpcDlg").addEventListener("close", quit);
   try {
     const r = await fetch("/api/installer?name=" + encodeURIComponent(name), { headers: { authorization: "Bearer " + token }, signal: ac.signal });
     if (r.status === 401) { sessionExpired(); return; }
@@ -1068,7 +1085,7 @@ function addedPc(name, code) {
     el("p", { class: "dmsg", text: "Keep the file name as it is: it holds this PC's setup code. If setup ever asks for the code, it's:" }), el("div", { class: "secret", text: code }),
     el("p", { class: "hint", style: "margin-top:12px", text: `${name} shows up in your list a few seconds after setup finishes.` }),
     el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn pri", text: "Done", on: { click: () => d.close() } })));
-  d.showModal();
+  showGen();
 }
 
 // ---------------------------------------------------------------- host list
@@ -1290,7 +1307,7 @@ function openChat(h) {
   $("chatBody").querySelector("input").focus();
 }
 $("chatClose").addEventListener("click", () => $("chatDlg").close());
-$("chatDlg").addEventListener("close", () => { closeChat(); loadHosts(); });
+$("chatDlg").addEventListener("close", () => { if ($("chatDlg").open) return; closeChat(); loadHosts(); });
 // ---------------------------------------------------------------- side by side
 $("splitBtn").addEventListener("click", () => {
   const d = $("gen"), on = allHosts.filter((h) => h.online), saved = Store.get("split", []) || [];
@@ -1302,7 +1319,7 @@ $("splitBtn").addEventListener("click", () => {
   sync();
   d.replaceChildren(el("h2", { class: "dtitle", id: "genT", text: "Side by side" }), el("p", { class: "dmsg", text: "Pick two to four PCs. Tap one to control it." }), list,
     el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn", text: "Cancel", on: { click: () => d.close() } }), go));
-  d.showModal();
+  showGen();
 });
 function openSplit(ids) {
   Store.set("split", ids);
@@ -1379,7 +1396,7 @@ async function tfaSetup() {
       try { const x = await api("/api/2fa", { act: "confirm", code: code.value }); Store.set("device", x.device); tfaCodes(x.codes); } catch (x) { err.textContent = x.message; code.select(); }
     } } }, el("label", { class: "field" }, "Six-digit code the app shows now", code), err,
       el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn", text: "Cancel", on: { click: () => d.close() } }), el("button", { type: "submit", class: "btn pri", text: "Turn on" }))));
-  d.showModal();
+  showGen();
 }
 function tfaCodes(codes) {
   const d = $("gen");
@@ -1389,8 +1406,8 @@ function tfaCodes(codes) {
     el("p", { class: "hint", style: "margin-top:12px", text: "Devices that are already signed in stay signed in for up to 7 days." }),
     el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn", text: "Copy all", on: { click: () => navigator.clipboard.writeText(codes.join("\n")).then(() => notify("Recovery codes copied"), () => notify("Couldn't copy. Select them instead.", { level: "warn" })) } }),
       el("button", { type: "button", class: "btn pri", text: "I saved them", on: { click: () => d.close() } })));
-  d.setAttribute("closedby", "none"); d.oncancel = (e) => e.preventDefault(); // one stray Escape shouldn't lose them for good
-  d.addEventListener("close", () => { d.oncancel = null; d.removeAttribute("closedby"); loadTfa(); }, { once: true });
+  showGen(true); // one stray Escape shouldn't lose them for good
+  d.addEventListener("close", loadTfa, { once: true });
 }
 async function tfaOff() {
   const code = await askText({ title: "Turn off sign-in codes", label: "Code from your app, or a recovery code", ok: "Turn off" });
@@ -1421,7 +1438,8 @@ let manageTimer = 0, manageSeq = 0;
 function manageHost(h) {
   const name = h.name || h.id;
   let d = $("mgDlg");
-  if (!d) { d = el("dialog", { id: "mgDlg", class: "sheet wide", "aria-labelledby": "mgT" }); document.body.append(d); }
+  if (!d) { d = el("dialog", { id: "mgDlg", class: "sheet wide", "aria-labelledby": "mgT" }); document.body.append(d);
+    d.addEventListener("close", () => { if (d.open) return; clearTimeout(manageTimer); manageSeq++; }); }
   if (d.open) return;
   const out = el("div", { class: "mglog" });
   const grps = [...new Set(MANAGE_ACTS.map((a) => a.grp))].map((g) => el("section", { class: "mgrp" }, el("h3", { text: g }), el("div", { class: "mgacts" },
@@ -1432,7 +1450,6 @@ function manageHost(h) {
     el("div", { class: "mghead" }, el("h2", { id: "mgT", text: name }), el("button", { type: "button", class: "btn ibtn ghost", "aria-label": "Close", on: { click: () => d.close() } }, icon("x"))),
     el("div", { class: "sub", text: [hostSub(h), hostStats(h)].filter(Boolean).join(" · ") }),
     el("h3", { class: "mgh", text: "Latest results" }), out, ...grps);
-  d.addEventListener("close", () => { clearTimeout(manageTimer); manageSeq++; }, { once: true });
   d.showModal();
   watchResults(h, out);
 }
@@ -2930,7 +2947,7 @@ function onReadText(m) {
   d.replaceChildren(el("h2", { class: "dtitle", id: "genT", text: "Text from their screen" }), el("p", { class: "dmsg", text: "Check it against the screen. Small print can be misread." }), t,
     el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn", text: "Close", on: { click: () => d.close() } }),
       el("button", { type: "button", class: "btn pri", text: "Copy", on: { click: () => navigator.clipboard.writeText(t.value).then(() => { d.close(); notify("Copied"); }, () => { t.select(); notify("Couldn't copy. Select it instead.", { level: "warn" }); }) } })));
-  if (!d.open) d.showModal();
+  showGen();
 }
 const Rec = { mr: null, t: null };
 function toggleRec() {
