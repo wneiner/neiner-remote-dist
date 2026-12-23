@@ -2261,7 +2261,7 @@ const WC = {
   pend: new Map(),   // seq -> { count, got, parts[], key, micros, bytes, t }  (chunk reassembly)
   ready: new Map(),  // seq -> { key, micros, au }                              (complete, awaiting order)
   arr: new Map(),    // micros -> arrival time (ms), for the client-pipeline latency readout
-  expect: 0, haveKey: false, decodedAny: false,
+  expect: 0, haveKey: false, decodedAny: false, first: 0,
   lastKeyReq: 0, watchT: 0, gapT: 0, gen: 0,
   next: null, raf: 0, // newest decoded frame awaiting an rAF paint
   stat: { painted: 0, bytes: 0, dropped: 0, lat: 0, latN: 0 },
@@ -2276,7 +2276,7 @@ function wcReset() {
   try { if (WC.dec && WC.dec.state !== "closed") WC.dec.close(); } catch { /* already closed */ }
   WC.dec = null; WC.ctx = null; WC.codec = "";
   WC.pend.clear(); WC.ready.clear(); WC.arr.clear();
-  WC.expect = 0; WC.haveKey = false; WC.decodedAny = false;
+  WC.expect = 0; WC.haveKey = false; WC.decodedAny = false; WC.first = 0;
   clearTimeout(WC.watchT); WC.watchT = 0; clearTimeout(WC.gapT); WC.gapT = 0;
   WC.stat = { painted: 0, bytes: 0, dropped: 0, lat: 0, latN: 0 };
   WC.statT = 0; WC.lastPainted = 0; WC.lastBytes = 0;
@@ -2315,7 +2315,7 @@ function wcConfigure(au) {
   try {
     WC.ctx = vcanvas.getContext("2d", { alpha: false, desynchronized: true });
     WC.dec = new VideoDecoder({
-      output: (f) => { if (gen === WC.gen) wcPaint(f); else f.close(); },
+      output: (f) => { if (gen !== WC.gen) { f.close(); return; } WC.decodedAny = true; wcPaint(f); },
       error: (e) => { if (gen === WC.gen) wcFail("decoder error: " + e.message); },
     });
     WC.dec.configure({ codec, optimizeForLatency: true, hardwareAcceleration: "no-preference",
@@ -2334,7 +2334,6 @@ function wcPaint(frame) {
     const old = WC.next;
     WC.arr.delete(old.timestamp);
     try { old.close(); } catch { /* already closed */ }
-    WC.stat.dropped++;
   }
   WC.next = frame;
   if (!WC.raf) WC.raf = requestAnimationFrame(wcDraw);
@@ -2351,7 +2350,6 @@ function wcDraw() {
     if (w && h && (vcanvas.width !== w || vcanvas.height !== h)) { vcanvas.width = w; vcanvas.height = h; invalidate(); placeRemoteCursor(); }
     WC.ctx.drawImage(frame, 0, 0, vcanvas.width, vcanvas.height);
   } catch { /* transient draw error; the stat still counts the decoded frame */ } finally { try { frame.close(); } catch { /* already closed */ } }
-  if (!WC.decodedAny) { WC.decodedAny = true; clearTimeout(WC.watchT); WC.watchT = 0; }
 }
 function wcDropPending() { // release any un-painted frame on reset/teardown
   if (WC.raf) { cancelAnimationFrame(WC.raf); WC.raf = 0; }
@@ -2407,6 +2405,7 @@ function wcOnChunk(buf) {
   const flags = d.getUint8(1), idx = d.getUint16(2, true), count = d.getUint16(4, true);
   const seq = d.getUint32(8, true), micros = d.getUint32(12, true), key = (flags & 1) !== 0;
   if (count === 0 || count > 1024 || idx >= count) return; // clamp attacker-controlled chunk count
+  WC.first ||= now();
   if (WC.haveKey && seq < WC.expect) return;    // already past this frame
   let e = WC.pend.get(seq);
   if (!e) { e = { count, got: 0, parts: new Array(count), key, micros, bytes: 0, t: now() }; WC.pend.set(seq, e); }
@@ -2452,7 +2451,9 @@ function setupChannel(dc, gen) {
   else if (dc.label === "vstream") {
     S.vstream = dc;
     wcReset(); setSurface(true);
-    WC.watchT = setTimeout(() => { if (alive() && !WC.decodedAny) wcFail("no picture from the fast decoder"); }, 5000);
+    // Only blame the decoder when it was given something: a PC that can't read its screen for a while sends nothing.
+    const watch = () => { if (!alive() || WC.decodedAny) return; if (WC.first && now() - WC.first >= 5000) wcFail("no picture from the fast decoder"); else WC.watchT = setTimeout(watch, 1000); };
+    WC.watchT = setTimeout(watch, 1000);
     dc.onopen = () => { if (alive()) wcRequestKey(); };
     dc.onmessage = (e) => { if (alive()) wcOnChunk(e.data); };
     if (dc.readyState === "open") wcRequestKey();
@@ -3594,18 +3595,33 @@ const Upd = {
       if (gen !== this.gen) return;
       if (!path) throw new Error("That PC didn't say where it put the file.");
       this.show(3); await this.start(path); if (gen !== this.gen) return;
-      const gone = () => !S.connected || !old(S.info?.version);
-      this.show(3, "Windows asks for permission there. If you can't see the question, someone at that PC may have to press Yes.", { yes: true });
-      // The question can take a few seconds to appear. Pressing Yes when there is none does nothing.
-      for (const wait of [3500, 4000, 5000, 7000]) { if (await this.until(gen, gone, wait)) break; this.yes(); }
-      if (!(await this.until(gen, gone, 100000))) { this.show(3, `It hasn't started. Look at the screen for a question from Windows and press Yes. If it wants a password, someone who knows it has to type it.`, { bad: true, yes: true, again: true, link: true }); await this.until(gen, gone, 1800000); }
-      this.show(4);
-      if (await this.until(gen, () => S.connected && S.info && !old(S.info.version), 120000)) this.finish();
-      else if (S.connected) this.show(3, "The old version is still running there. Look at the screen for a question from Windows, or try once more.", { bad: true, yes: true, again: true, link: true });
-      else this.show(4, `${this.name} isn't back yet. Check that it is on. If it stays away, send them a link.`, { bad: true, again: true, link: true });
+      await this.watch(gen, () => S.connected && S.info && !old(S.info.version), () => S.connected && S.info && old(S.info.version)); if (gen === this.gen) this.finish();
     } catch (e) {
       if (gen !== this.gen || e.code === "auth") return;
       this.show(this.step, e.message, { bad: true, again: true, link: true });
+    }
+  },
+  // From Enter to the new version. The old one may drop the connection when Windows darkens the screen for its question, so
+  // a dropped connection alone says nothing: as long as the old version comes back, Yes is pressed again.
+  async watch(gen, isNew, isOld) {
+    const t0 = now(); let said = "", yes = t0 + 3500, presses = 0, away = 0, retry = 0;
+    const say = (k, ...a) => { if (said !== k) { said = k; this.show(...a); } };
+    for (; !isNew(); await sleep(200)) {
+      if (gen !== this.gen) throw new Error("stopped");
+      const t = now();
+      if (t - t0 > 1800000) throw new Error("This took too long. Try once more.");
+      if (isOld()) {
+        away = 0;
+        if (t - t0 > 100000) { say("stuck", 3, "The old version is still running there. Look at the screen for a question from Windows and press Yes. If it wants a password, someone who knows it has to type it.", { bad: true, yes: true, again: true, link: true }); continue; }
+        say("ask", 3, "Windows asks for permission there. If you can't see the question, someone at that PC may have to press Yes.", { yes: true });
+        // The question can take a few seconds to appear. Pressing Yes when there is none does nothing.
+        if (t >= yes && presses < 8) { presses++; yes = t + 3000 + presses * 1000; this.yes(); }
+      } else if (!S.connected) {
+        away ||= t; yes = Math.max(yes, t + 1000);
+        if (t - away > 90000) say("away", 4, `${this.name} isn't back yet. Check that it is on. If it stays away, send them a link.`, { bad: true, again: true, link: true });
+        else if (t - away > 2000) say("wait", 4);
+        if (!$("ovRetry").hidden && t - retry > 10000) { retry = t; connect(); } // the page has given up trying, this hasn't
+      }
     }
   },
   finish() { this.show(5, `It runs version ${S.info?.version || VERSION} now and keeps itself up to date from here on.`, { done: true }); this.gen++; },

@@ -16,11 +16,13 @@ with sync_playwright() as p:
         st=g.evaluate("[$('updT').textContent,Upd.step,$('updMsg').textContent,S.connected,S.info?.version,S.info?.secure,S.info?.desktop]")
         if not seen or seen[-1][1]!=st: seen.append((round(time.time()-t0,1),st)); print('  ',seen[-1],flush=True)
         q='consent.exe' in subprocess.run(['tasklist','/fi','imagename eq consent.exe'],capture_output=True,text=True).stdout
-        if q: asked+=1; dark+=bool(st[5])
+        if q: asked=abs(asked)+1; dark+=bool(st[5])
         if q and asked==1: print('   Windows asks',round(time.time()-t0,1),flush=True)
+        if q and asked in (1,6,14): shot(g,f'page while Windows asks, look {asked}')
+        if asked and not q and asked>0: print('   answered',round(time.time()-t0,1),flush=True); asked=-asked
         if st[1]==3 and n<8: n+=1; pic(f'their screen {n}'); shot(g,f'page {n}')
         if 'up to date' in st[0]: end=True; break
         g.wait_for_timeout(250)
     ok(f'one click later it runs the new version, after {time.time()-t0:.0f} s',end,seen[-1]); g.wait_for_timeout(1500); shot(g,'at the end'); pic('their screen at the end')
-    ok('Windows did ask, and Yes was pressed from here',asked>0); print('   seen on the dark screen:',dark)
+    ok('Windows did ask, and Yes was pressed from here',asked!=0); print('   seen on the dark screen:',dark)
     ok('and the session is back, with a picture',until(g,"S.connected&&mediaW()>0",20000)); ok('no script errors',not errs(g),errs(g)); g.evaluate("disconnect()"); g.wait_for_timeout(1000); done()
