@@ -318,6 +318,14 @@ button.pill{min-height:var(--ctl);color:var(--text)}
   max-width:min(440px,calc(100% - var(--tap) - var(--s8) - var(--sal) - var(--sar)));padding:var(--s1) var(--s2) var(--s1) var(--s3);overflow:hidden;
   background:var(--glass);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:var(--r3);font-size:var(--fs-12);box-shadow:var(--shadow)}
 #xferText{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#upd{position:absolute;left:50%;bottom:calc(var(--s4) + var(--sab));transform:translateX(-50%);z-index:var(--z-panel);width:min(420px,calc(100% - var(--s5) - var(--sal) - var(--sar)));padding:var(--s4);
+  background:var(--panel);border:1px solid var(--line-strong);border-radius:var(--r3);box-shadow:var(--shadow)}
+#upd .dhead{margin:0 0 var(--s3)}
+#upd ol{margin:0;padding:0;list-style:none;display:grid;gap:var(--s2);font-size:var(--fs-13);color:var(--dim)}
+#upd li{display:flex;align-items:center;gap:var(--s2)}#upd li::before{content:"";flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--line-strong)}
+#upd li.now{color:var(--text);font-weight:600}#upd li.now::before{border-color:var(--acc);border-right-color:transparent;animation:spin 1s linear infinite}
+#upd li.done{color:var(--text)}#upd li.done::before{background:var(--acc);border-color:var(--acc)}#upd.bad li.now::before{border-color:var(--bad);animation:none}
+#updMsg{margin:var(--s3) 0 0;font-size:var(--fs-13)}#updMsg:empty{display:none}#upd .dbtns{margin-top:var(--s3)}#upd .dbtns:not(:has(button:not([hidden]))){display:none}
 .dotsep{color:var(--dim)}
 .xbar{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--acc);transition:width .25s linear}
 
@@ -498,6 +506,13 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     <button id="soundPill" class="pill ui" type="button" data-tip="The browser started the video muted. Tap to hear their PC" hidden><svg class="icon"><use href="#i-volume"/></svg><span>Tap for sound</span></button>
     <div id="gamehint" class="hud-hint" role="status" hidden></div>
   </div>
+
+  <section id="upd" class="ui" aria-labelledby="updT" hidden>
+    <div class="dhead"><h2 class="dtitle" id="updT"></h2><button class="btn ibtn ghost" type="button" id="updX" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <ol id="updSteps"></ol>
+    <p id="updMsg" role="status" aria-live="polite"></p>
+    <div class="dbtns"><button class="btn" type="button" id="updYes" hidden>Press Yes for them</button><button class="btn" type="button" id="updLink" hidden>Send a link instead</button><button class="btn pri" type="button" id="updAgain" hidden>Try again</button></div>
+  </section>
 
   <div id="cover" class="ui" hidden></div>
   <div id="modebar" class="ui" role="toolbar" hidden></div>
@@ -1262,7 +1277,7 @@ function hostNotes(h) {
   const i = h.info || {}, t = i.stats || {}, out = [];
   if (!h.online) return out;
   const note = (text, kind, btn) => out.push(el("div", { class: "note" + (kind ? " " + kind : "") }, el("span", { text }), btn || null));
-  if (i.version && verLt(i.version, "0.3.11")) note("Too old to update itself. Run the installer on it once.", "", el("button", { type: "button", class: "linkbtn", text: "Get it", on: { click: () => openAddPc(h.name) } }));
+  if (i.version && verLt(i.version, "0.3.11")) note(i.viewers > 0 ? "Too old to update itself. You can update it when nobody is connected." : "Too old to update itself. This takes about a minute, once.", "", i.viewers > 0 ? null : el("button", { type: "button", class: "linkbtn", text: "Update now", "aria-label": `Update ${h.name || h.id} now`, "data-fid": "upd:" + h.id, on: { click: () => Upd.ask(h) } }));
   else if (publishedVer && i.version && verLt(i.version, publishedVer)) note(i.viewers > 0 ? "Update waiting until nobody is connected." : `Updating to v${publishedVer} on its own soon.`, "info");
   if (i.viewers > 0) note(i.viewers === 1 ? "Someone is connected right now." : `${i.viewers} people are connected right now.`, "info");
   if (i.cap === "failed") note("Screen capture isn't working: " + (i.capErr || "no details") + ". Run the screen test under Manage.");
@@ -2178,7 +2193,7 @@ function teardown(bye) {
   renderStats(); renderMore();
 }
 function disconnect() {
-  teardown(true); closeChat();
+  teardown(true); closeChat(); Upd.hide();
   if (PANE) { parent.postMessage("nr-pane-close", location.origin); return; }
   Panels.closeAll(); closeAllDialogs();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -3523,6 +3538,86 @@ function uploadFiles(files) {
   const dir = Files.uploadDir();
   Xfer.add(files.map((file) => ({ kind: "put", file, dir })));
 }
+// ================================================================ bringing an old PC up to date
+// Versions before 0.3.11 can't update themselves safely: they went offline when they tried. So this does what
+// a helper would do by hand. It sends the new version over in a session, starts it from the Run box and says
+// Yes when Windows asks. If anything goes wrong, the old version simply keeps running.
+const Upd = {
+  STEPS: ["Get the new version", "Connect", "Send it over", "Start it", "Wait for the PC to come back"],
+  h: null, gen: 0, step: 0, path: "",
+  show(step, msg = "", { bad = false, yes = false, again = false, link = false, done = false } = {}) {
+    this.step = step; const box = $("upd"); box.hidden = false; box.classList.toggle("bad", bad);
+    $("updT").textContent = done ? `${this.name} is up to date` : `Updating ${this.name}`;
+    $("updSteps").replaceChildren(...this.STEPS.map((t, i) => el("li", { class: done || i < step ? "done" : i === step ? "now" : "", "aria-current": !done && i === step ? "step" : null, text: t })));
+    $("updSteps").hidden = done; if ($("updMsg").textContent !== msg) $("updMsg").textContent = msg;
+    $("updYes").hidden = !yes; $("updAgain").hidden = !again; $("updLink").hidden = !link;
+  },
+  hide() { this.gen++; this.h = null; $("upd").hidden = true; },
+  async ask(h) {
+    const name = h.name || h.id;
+    if (!h.info?.user) { notify(`Nobody is signed in on ${name}. Sign in to Windows there first, then update it.`, { level: "warn", ms: 6000 }); return; }
+    if (await ask({ msg: `Update ${name} now? You'll see its screen while the new version is sent over and started. From then on it updates itself.`, yes: "Update" })) this.run(h);
+  },
+  async until(gen, test, ms) { // true once test holds, false when the time is up
+    for (const end = now() + ms; now() < end;) { if (gen !== this.gen) throw new Error("stopped"); if (test()) return true; await sleep(200); }
+    return false;
+  },
+  async run(h) {
+    if (inSession) disconnect();
+    const gen = ++this.gen; this.h = h; this.name = h.name || h.id;
+    const old = (v) => !v || verLt(v, "0.3.11");
+    try {
+      startSession(h); this.show(0);
+      // Ask for the file while the session opens: both take a moment.
+      const got = this.fetch(this.name); got.catch(() => {});
+      const open = await this.until(gen, () => (S.connected && S.info && S.file?.readyState === "open" && S.keys?.readyState === "open") || (!S.connected && !$("ovRetry").hidden), 60000);
+      const file = await got; if (gen !== this.gen) return;
+      if (!open || !S.connected) { this.show(1, `Couldn't connect to ${this.name}. Is it still on?`, { bad: true, again: true, link: true }); return; }
+      if (!old(S.info.version)) { this.finish(); return; }
+      if (S.info.secure) {
+        this.show(1, "Windows is locked there. Sign in on that PC, and this goes on by itself.");
+        if (!(await this.until(gen, () => S.info && !S.info.secure, 600000))) { this.show(1, "It is still locked.", { bad: true, again: true, link: true }); return; }
+        await sleep(3000);
+      }
+      this.show(2);
+      const { path } = await new Promise((saved, fail) => Xfer.add([{ kind: "put", file, saved: (ok) => saved({ path: ok?.put_ok || "" }), fail }]));
+      if (gen !== this.gen) return;
+      if (!path) throw new Error("That PC didn't say where it put the file.");
+      this.show(3); await this.start(path); if (gen !== this.gen) return;
+      const gone = () => !S.connected || !old(S.info?.version);
+      this.show(3, "Windows asks for permission there. If you can't see the question, someone at that PC may have to press Yes.", { yes: true });
+      // The question can take a few seconds to appear. Pressing Yes when there is none does nothing.
+      for (const wait of [3500, 4000, 5000, 7000]) { if (await this.until(gen, gone, wait)) break; this.yes(); }
+      if (!(await this.until(gen, gone, 100000))) { this.show(3, `It hasn't started. Look at the screen for a question from Windows and press Yes, or try once more.`, { bad: true, yes: true, again: true, link: true }); await this.until(gen, gone, 1800000); }
+      this.show(4);
+      if (await this.until(gen, () => S.connected && S.info && !old(S.info.version), 120000)) this.finish();
+      else if (S.connected) this.show(3, "The old version is still running there. Look at the screen for a question from Windows, or try once more.", { bad: true, yes: true, again: true, link: true });
+      else this.show(4, `${this.name} isn't back yet. Check that it is on. If it stays away, send them a link.`, { bad: true, again: true, link: true });
+    } catch (e) {
+      if (gen !== this.gen || e.code === "auth") return;
+      this.show(this.step, e.message, { bad: true, again: true, link: true });
+    }
+  },
+  finish() { this.show(5, `It runs version ${S.info?.version || VERSION} now and keeps itself up to date from here on.`, { done: true }); this.gen++; },
+  async fetch(name) {
+    let r; try { r = await fetch("/api/installer?name=" + encodeURIComponent(name), { headers: { authorization: "Bearer " + token } }); } catch { throw new Error(NET_MSG); }
+    if (r.status === 401) { sessionExpired(); throw Object.assign(new Error(""), { code: "auth" }); }
+    const code = r.headers.get("x-setup-code");
+    if (!r.ok || !code) throw new Error("The new version couldn't be fetched. Try again in a minute.");
+    return new File([await r.blob()], `neiner-remote-setup-${code}.exe`);
+  },
+  async combo(...keys) { for (const k of keys) { sendKey(k, true); await sleep(40); } for (const k of keys.reverse()) { sendKey(k, false); await sleep(40); } },
+  async start(path) { // Windows+R, then the file with its folder
+    releaseInputs(); await this.combo(SC_WIN, SC.KeyR); await sleep(1200);
+    await this.combo(SC.ControlLeft, SC.KeyA); sendText(`"${path}" install -quiet -server ${location.origin}`); await sleep(400);
+    await this.combo(SC.Enter);
+  },
+  yes() { return this.combo(SC.AltLeft, SC.KeyY); }, // the shortcut on Windows' own question
+};
+$("updX").addEventListener("click", () => Upd.hide());
+$("updYes").addEventListener("click", () => { Upd.yes(); refocus(); });
+$("updAgain").addEventListener("click", () => { if (Upd.h) Upd.run(Upd.h); });
+$("updLink").addEventListener("click", () => { const n = Upd.name; Upd.hide(); disconnect(); openAddPc(n); });
 async function download(path, name, size) {
   if (size > 100 * 1048576 && !(await ask({ msg: `${name} is ${fmtSize(size)}. Download it to this device?`, yes: "Download" }))) return;
   let writable = null;
@@ -3558,6 +3653,7 @@ const Xfer = {
     try {
       if (t.kind === "put") await this.put(t); else await this.get(t);
     } catch (err) {
+      t.fail?.(err);
       if (gen === this.gen && !t.cancelled) {
         notify(err.message, { level: "error", ms: 5000 });
         if (S.file?.readyState === "open") S.file.send(JSON.stringify({ cancel: true }));
@@ -3594,6 +3690,7 @@ const Xfer = {
     try {
       const ok = await t.settled;
       if (t.cancelled) return;
+      if (t.saved) { t.saved(ok); return; }
       notify(`Saved ${ok?.name || f.name} to ${t.dir ? baseName(t.dir) : "their Downloads folder"}`);
       if (Panels.isOpen("files") && Files.path === (t.dir || Files.path)) Files.ls(Files.path);
     } finally { clearTimeout(to); }
@@ -3629,14 +3726,14 @@ const Xfer = {
   onError(msg) { const t = this.cur; if (t && !t.cancelled) { t.err = new Error(msg); t.rej(t.err); } else notify(msg, { level: "error" }); },
   cancel() {
     const t = this.cur; if (!t) return;
-    t.cancelled = true;
+    t.cancelled = true; t.fail?.(new Error("Stopped."));
     if (S.file?.readyState === "open") S.file.send(JSON.stringify({ cancel: true }));
     t.wake?.(); t.res();
   },
   reset(msg) {
     const t = this.cur;
     this.gen++; this.q = []; this.cur = null; this.n = this.done = 0; clearInterval(this.timer);
-    if (t) { t.cancelled = true; t.wake?.(); t.res(); t.writable?.abort().catch(() => {}); if (msg) notify(msg, { level: "error" }); }
+    if (t) { t.cancelled = true; t.fail?.(new Error("The connection dropped while sending.")); t.wake?.(); t.res(); t.writable?.abort().catch(() => {}); if (msg) notify(msg, { level: "error" }); }
     this.render();
   },
   render() {

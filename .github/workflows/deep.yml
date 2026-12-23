@@ -2,7 +2,7 @@ name: deep
 
 # The long way round: real browsers against the real app on real Windows, and the page in Firefox and
 # Safari. Runs when a commit message on a test/** branch says [deep];
-# [win] as well leaves out all but Edge on Windows, [win] [fox] all but Firefox, [phone] all but the iPhone.
+# [win] as well leaves out all but Edge on Windows, [win] [fox] all but Firefox, [phone] all but the iPhone, [old] all but the update of an old PC.
 on:
   push:
     branches: ['test/**']
@@ -30,6 +30,7 @@ jobs:
         with: { name: deep, path: b }
   windows:
     needs: build
+    if: ${{ !contains(github.event.head_commit.message, '[old]') }}
     strategy:
       fail-fast: false
       matrix: { include: [ { os: windows-latest, browsers: 'chrome,msedge,firefox' }, { os: windows-11-arm, browsers: msedge } ] }
@@ -52,8 +53,28 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'full-${{ matrix.os }}', path: '*-*.png', retention-days: 3 }
+  old:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, windows-11-arm] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: deep, path: b }
+      - uses: actions/setup-node@v4 # Cloudflare's local runtime has no version for ARM, Windows runs the other one
+        with: { node-version: '22', architecture: x64 }
+      - run: Install-WindowsFeature Server-Media-Foundation | Format-Table
+        continue-on-error: true
+        if: matrix.os == 'windows-latest'
+      - run: ./tests/deep/old.ps1
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
   pages:
-    if: contains(github.event.head_commit.message, '[deep]') && !contains(github.event.head_commit.message, '[win]') && !contains(github.event.head_commit.message, '[phone]') || github.event_name == 'workflow_dispatch'
+    if: contains(github.event.head_commit.message, '[deep]') && !contains(github.event.head_commit.message, '[win]') && !contains(github.event.head_commit.message, '[phone]') && !contains(github.event.head_commit.message, '[old]') || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix: { include: [ { os: ubuntu-latest, browser: firefox }, { os: ubuntu-latest, browser: webkit } ] }
@@ -69,7 +90,7 @@ jobs:
       - run: ./tests/web/run.sh
         env: { BROWSER: '${{ matrix.browser }}' }
   iphone:
-    if: contains(github.event.head_commit.message, '[deep]') && !contains(github.event.head_commit.message, '[win]') || github.event_name == 'workflow_dispatch'
+    if: contains(github.event.head_commit.message, '[deep]') && !contains(github.event.head_commit.message, '[win]') && !contains(github.event.head_commit.message, '[old]') || github.event_name == 'workflow_dispatch'
     runs-on: macos-15-intel # the newer ones often have no machine free for hours
     timeout-minutes: 40
     steps:

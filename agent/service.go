@@ -114,6 +114,18 @@ func checkServer(cfg *Config) error {
 	}
 }
 
+// forgetInstaller has Windows delete this installer, which was put here for one use, at the next
+// restart. A running exe can't delete itself.
+func forgetInstaller() {
+	exe, err := os.Executable()
+	if err != nil || strings.EqualFold(filepath.Dir(exe), installDir) {
+		return
+	}
+	if err := windows.MoveFileEx(windows.StringToUTF16Ptr(exe), nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT); err != nil {
+		log.Printf("install: tidy up: %v", err)
+	}
+}
+
 // install returns the helper name for the success message.
 func install(server, key, name, helper, code string) (string, error) {
 	// Allow a neiner-remote.json next to the exe so parents can just double-click.

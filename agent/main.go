@@ -185,6 +185,7 @@ func main() {
 		name := fs.String("name", "", "display name")
 		helper := fs.String("helper", "", "name of the person who helps (shown on screen)")
 		code := fs.String("code", setupCode(), "one-time setup code")
+		quiet := fs.Bool("quiet", false, "don't wait at the end, and tidy up the installer (used when a helper updates an old version)")
 		fs.Parse(os.Args[2:])
 		helperName, err := install(*server, *key, *name, *helper, *code)
 		if err == errElevated {
@@ -200,6 +201,10 @@ func main() {
 		fmt.Printf("All set! %s can now help you with this computer.\n", helperName)
 		fmt.Println("Look for the small pill icon by the clock. You can close this window.")
 		fmt.Println()
+		if *quiet {
+			forgetInstaller()
+			return
+		}
 		pause()
 	case "uninstall":
 		if err := uninstall(); err == errElevated {
