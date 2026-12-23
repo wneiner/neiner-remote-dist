@@ -59,8 +59,11 @@ with sync_playwright() as p:
       addEventListener('keydown',()=>{t0=performance.now()},true);
       const px=()=>{const kx=mediaW()/S.info.outw||1;g.drawImage(MEDIA,x*(mediaW()/(S.info.w||mediaW())),y*(mediaH()/(S.info.h||mediaH())),1,1,0,0,1,1);return g.getImageData(0,0,1,1).data[0]>127};
       const f=()=>{if(!S.info){last=null;return requestAnimationFrame(f)}const v=px();if(last!==null&&v!==last&&t0){__lat.push(performance.now()-t0);t0=0}last=v;requestAnimationFrame(f)};f()}""",[PX,PY])
-    for i in range(40): g.keyboard.press('b'); g.wait_for_timeout(180+random.random()*60)
-    L=sorted(g.evaluate("__lat")); med=round(st.median(L)) if L else None; print('   key to picture:',len(L),'of 40, median',med,'ms, slowest tenth',L and round(L[int(len(L)*.9)]),'ms'); ok('a key shows up right away',len(L)>=38 and med<140,L)
+    n0=len(log()); front=[]
+    for i in range(40):
+        g.keyboard.press('b'); g.wait_for_timeout(180+random.random()*60); w=name(top()); w in front or front.append(w)
+    bs=sum(l=='K 98 b' for l in log()[n0-1:])
+    L=sorted(g.evaluate("__lat")); med=round(st.median(L)) if L else None; print('   the PC got',bs,'of the 40 keys, in front:',front); print('   key to picture:',len(L),'of 40, median',med,'ms, slowest tenth',L and round(L[int(len(L)*.9)]),'ms'); ok('a key shows up right away',len(L)>=38 and med<140,L)
     g.keyboard.press('F3'); g.wait_for_timeout(200)
     # ---- every key arrives, in order
     g.mouse.click(*b); g.wait_for_timeout(300); n0=len(log()); txt=''.join(random.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,;:-_!?@#$%&()=+/') for _ in range(300)); t0=time.time(); typ(g,txt); g.wait_for_timeout(1200)

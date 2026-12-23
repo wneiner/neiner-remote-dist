@@ -5,7 +5,7 @@ $exe = (Resolve-Path b/good/neiner-remote.exe).Path; $env:REL_EXE = $exe; $env:N
 Push-Location tests/web; npm install --no-audit --no-fund 2>&1 | Select-Object -Last 1; Pop-Location
 $ip = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress; $env:TURN_ADDR = "${ip}:3478"
 # A new Windows 11 covers the screen with its welcome questions, opens a terminal that takes the keyboard, and asks about every server started here.
-Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force
+if ((Get-CimInstance Win32_OperatingSystem).ProductType -eq 1) { Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force } # on Server the terminal is the test runner's own
 Set-NetFirewallProfile -All -NotifyOnListen False
 (New-Object -ComObject WScript.Shell).SendKeys('{ESC}') # an open Start menu
 Start-Process ./b/turn.exe "-public-ip $ip -users u=p" -RedirectStandardError turn.err -RedirectStandardOutput turn.log -WindowStyle Hidden
