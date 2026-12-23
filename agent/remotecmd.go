@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -51,8 +52,15 @@ var (
 func runTileCmds(cmds []tileCmd, sig *Signal, cfg *Config, st *Streamer) {
 	for _, c := range cmds {
 		c := c
+		var out string
+		var err error
+		if c.Cmd == "chat" { // quick, and messages must appear in the order they were written
+			out, err = execTileCmd(c, st)
+		}
 		go func() {
-			out, err := execTileCmd(c, st)
+			if c.Cmd != "chat" {
+				out, err = execTileCmd(c, st)
+			}
 			ok := err == nil
 			if err != nil {
 				if out != "" {
@@ -61,9 +69,13 @@ func runTileCmds(cmds []tileCmd, sig *Signal, cfg *Config, st *Streamer) {
 				out += "error: " + err.Error()
 			}
 			log.Printf("tile cmd %d %s: ok=%v", c.ID, c.Cmd, ok)
-			var resp map[string]any
-			if perr := sig.post("/api/host/cmdresult", map[string]any{"id": cfg.ID, "cmdId": c.ID, "ok": ok, "out": out}, &resp); perr != nil {
+			for try := 1; ; try++ { // whoever asked is waiting for this, so one lost request isn't the end of it
+				perr := sig.post("/api/host/cmdresult", map[string]any{"id": cfg.ID, "cmdId": c.ID, "ok": ok, "out": out}, nil)
+				if perr == nil || try == 5 {
+					break
+				}
 				log.Printf("tile cmd %d result post: %v", c.ID, perr)
+				time.Sleep(time.Duration(try*try) * time.Second)
 			}
 			if ok && c.Cmd == "restart-agent" {
 				time.Sleep(time.Second)
@@ -132,26 +144,30 @@ func execTileCmd(c tileCmd, st *Streamer) (string, error) {
 		return runPS(30*time.Second, `Get-Process | Sort-Object CPU -Descending | Select-Object -First 30 Id, ProcessName, @{n='CPU(s)';e={[math]::Round($_.CPU,1)}}, @{n='MemMB';e={[math]::Round($_.WorkingSet64/1MB)}} | Format-Table -AutoSize | Out-String -Width 200`)
 	case "kill":
 		pid := strings.TrimSpace(c.Arg)
-		if pid == "" {
-			return "", fmt.Errorf("no process id")
+		if !allDigits(pid) || pid == "0" {
+			return "", fmt.Errorf("%q isn't a process ID. It's the number in the first column of Top processes", pid)
 		}
-		return runPS(30*time.Second, "Stop-Process -Id "+psQuoteInt(pid)+" -Force -PassThru | Select-Object Id, ProcessName | Out-String")
+		return runPS(30*time.Second, "Stop-Process -Id "+pid+" -Force -PassThru | Select-Object Id, ProcessName | Out-String")
 	case "services":
 		return runPS(30*time.Second, `Get-Service | Where-Object StartType -eq 'Automatic' | Sort-Object Status, DisplayName | Select-Object Status, Name, DisplayName | Format-Table -AutoSize | Out-String -Width 200`)
 	}
 	return "", fmt.Errorf("unknown command %q", c.Cmd)
 }
 
-func psQuoteInt(s string) string {
+func allDigits(s string) bool {
 	for _, r := range s {
 		if r < '0' || r > '9' {
-			return "0"
+			return false
 		}
 	}
-	return s
+	return s != ""
 }
 
 func runPS(timeout time.Duration, script string) (string, error) {
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(script)), "param") { // that one has to come first
+		// Without this, names with accents and dashes arrive as question marks.
+		script = "try{[Console]::OutputEncoding=New-Object Text.UTF8Encoding $false}catch{};$ProgressPreference='SilentlyContinue';" + script
+	}
 	return runCapture(timeout, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
 }
 
@@ -160,13 +176,17 @@ func runCapture(timeout time.Duration, name string, args ...string) (string, err
 	defer cancel()
 	cmd := exec.CommandContext(ctx, sys32(name), args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	cmd.WaitDelay = 3 * time.Second // a program it left running must not keep us waiting for its output
 	out, err := cmd.CombinedOutput()
-	s := strings.TrimRight(string(out), "\r\n ")
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
+	s := strings.TrimRight(strings.ToValidUTF8(string(out), "?"), "\r\n ")
 	if ctx.Err() == context.DeadlineExceeded {
 		return s, fmt.Errorf("timed out after %s", timeout)
 	}
 	if len(s) > 50000 {
-		s = s[:50000] + "\n… (truncated)"
+		s = strings.ToValidUTF8(s[:50000], "") + "\n… (truncated)"
 	}
 	return s, err
 }
@@ -199,6 +219,7 @@ func peekScreen() (string, error) {
 // sendUserMessage pops a message box on the signed-in user's screen without
 // waiting for them to click it.
 func sendUserMessage(title, text string) (string, error) {
+	text = strings.ReplaceAll(text, "\x00", "")
 	sid := windows.WTSGetActiveConsoleSessionId()
 	t, _ := windows.UTF16FromString(title)
 	m, _ := windows.UTF16FromString(text)

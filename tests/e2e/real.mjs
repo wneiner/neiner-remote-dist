@@ -21,6 +21,8 @@ const cfg = JSON.parse(fs.readFileSync(process.env.ProgramData + "\\NeinerRemote
 const id = (await pc()).id;
 const round = async () => { const t = Date.now(), { cmdId } = await api("/api/hosts/cmd", { id, cmd: "check-update" }); await until(15, async () => (await api("/api/hosts/cmdget", { cmdId })).status === "done"); return Date.now() - t; };
 await zz(2000); const ms = await round(); ok(ms < 1500, `a command goes there and back in ${ms} ms`);
+let refused = 0, tries = 0; for (const e = Date.now() + 100000; Date.now() < e; await zz(4000)) { tries++; if ((await api("/api/client/connect", { host: id, opts: {} })).s !== 200) refused++; }
+ok(!refused, `an idle PC can be connected to at any moment (${refused} of ${tries} refused over 100 s)`);
 let t = Date.now(); await mf.dispose(); await zz(25000); mf = start(); await mf.ready; T = (await api("/api/login", { password: "pw" })).token;
 const back = await until(60, async () => { const { cmdId } = await api("/api/hosts/cmd", { id, cmd: "check-update" }); await zz(1500); return (await api("/api/hosts/cmdget", { cmdId })).status === "done"; });
 ok(back, `server gone for 25 s: working again ${Math.round(back / 1000)} s after it returned`);

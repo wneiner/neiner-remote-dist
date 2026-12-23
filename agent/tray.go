@@ -108,6 +108,8 @@ func setU16(dst []uint16, s string) {
 	dst[len(dst)-1] = 0 // always null-terminated
 }
 
+const trayRemoved = "Not set up any more. This PC was removed from the list"
+
 // Tray colors: the right half of the pill shows the state, the left half stays white.
 const (
 	trayStarting = 0xF5B83D // amber: starting up
@@ -194,7 +196,7 @@ func (t *Tray) SetOnline(on bool) {
 	switch {
 	case !on && status == "Ready":
 		status = "No internet connection"
-	case on && (status == "No internet connection" || status == "Starting"):
+	case on && (status == "No internet connection" || status == "Starting" || status == trayRemoved):
 		status = "Ready"
 	}
 	t.SetStatus(status)
@@ -401,7 +403,7 @@ func (t *Tray) showMenu(hwnd uintptr) {
 		if who == "" {
 			who = "the person who set this up"
 		}
-		t.Balloon("neiner//remote", who+" can see and control this PC to help you, only while you're connected. It keeps itself up to date automatically. You'll see a note here whenever that happens.")
+		t.Balloon("neiner//remote", who+" can see and control this PC to help you, and you always see it when they're connected. It keeps itself up to date automatically. You'll see a note here whenever that happens.")
 	}
 }
 

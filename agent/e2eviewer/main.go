@@ -48,6 +48,7 @@ func main() {
 	desktop, keys := "", (*webrtc.DataChannel)(nil)
 	var ctl *webrtc.DataChannel
 	var frames atomic.Int64
+	at := newAttack()
 	x := &extras{min: map[int]uint32{}, have: map[int]bool{}, cursor: make(chan [2]int, 256)}
 	start := time.Now()
 	say := func(f string, a ...any) {
@@ -103,6 +104,9 @@ func main() {
 		case "input":
 			d.OnOpen(func() { x.mu.Lock(); x.inp = d; x.mu.Unlock() })
 			d.OnMessage(func(m webrtc.DataChannelMessage) { x.onInput(m.Data) })
+		case "file":
+			d.OnOpen(func() { at.mu.Lock(); at.file = d; at.mu.Unlock() })
+			d.OnMessage(at.onFile)
 		case "vstream":
 			d.OnMessage(func(m webrtc.DataChannelMessage) { onVideo(m.Data) })
 		case "sharp":
@@ -115,6 +119,7 @@ func main() {
 				var v struct{ T, Desktop, Msg, Encoder string }
 				json.Unmarshal(m.Data, &v)
 				x.onCtl(m.Data)
+				at.onCtl(m.Data)
 				if v.T == "info" {
 					mu.Lock()
 					if v.Desktop != desktop {
@@ -230,6 +235,10 @@ func main() {
 	say("MARK desktop")
 	check(frames.Load() > n, "video keeps going after unlocking, same session")
 	x.run(c, check, say)
+	x.mu.Lock()
+	inp := x.inp
+	x.mu.Unlock()
+	at.run(c, k, inp, frames.Load, desk, key, check, say)
 
 	// a UAC prompt: see it, answer Yes from here
 	os.Remove(`C:\uac.txt`)

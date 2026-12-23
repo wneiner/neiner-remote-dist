@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"image"
+	"image/png"
 	"io"
 	"log"
 	"net"
@@ -161,11 +163,16 @@ func (s Settings) norm() Settings {
 	if s.Kbps > 100000 {
 		s.Kbps = 100000
 	}
-	if s.MaxW < 0 {
+	// 0 is "no limit"; anything tiny is a mistake no encoder can work with
+	if s.MaxW < 0 || s.MaxW > 16384 {
 		s.MaxW = 0
+	} else if s.MaxW > 0 {
+		s.MaxW = max(s.MaxW, 320)
 	}
-	if s.MaxH < 0 {
+	if s.MaxH < 0 || s.MaxH > 16384 {
 		s.MaxH = 0
+	} else if s.MaxH > 0 {
+		s.MaxH = max(s.MaxH, 200)
 	}
 	if s.Monitor < 0 {
 		s.Monitor = 0
@@ -233,11 +240,12 @@ func NewStreamer(cfg *Config) *Streamer {
 	a, _ := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeOpus}, "audio", "neiner-audio")
 	s := &Streamer{video: v, audio: a, peers: map[string]*Peer{}, reopen: make(chan struct{}, 1), name: cfg.Name,
 		settings: Settings{}.norm()}
-	s.inj = NewInjector()
-	s.sharp = newSharpSender(s)
-	s.clip = NewClipboard(func() bool { return s.viewers.Load() > 0 }, func(t string) {
-		s.broadcast(map[string]any{"t": "clip", "text": t})
+	s.inj = NewInjector(func() {
+		s.toastAll("warn", "The person at the PC pressed Ctrl+Alt+Del, so their mouse and keyboard work again")
+		s.broadcastInfo()
 	})
+	s.sharp = newSharpSender(s)
+	s.clip = NewClipboard(func() bool { return s.viewers.Load() > 0 }, s.sendClip)
 	s.banner = NewBanner(cfg.Helper, func() {
 		log.Printf("disconnect requested by the person at the PC")
 		s.DisconnectAll("disconnected by the person at the PC")
@@ -269,6 +277,25 @@ func (s *Streamer) broadcastInput(b []byte) {
 			p.inp.Send(b)
 		}
 	}
+}
+
+// A message on a data channel may be 64 KB at most, so longer text goes out in parts.
+const (
+	clipMax  = 1000000 // characters
+	clipPart = 10000   // characters; six bytes each at worst
+)
+
+func (s *Streamer) sendClip(t string) {
+	r := []rune(t)
+	if len(r) > clipMax {
+		s.toastAll("warn", "They copied a very long text, too long to bring over. Save it as a file and download that")
+		return
+	}
+	for len(r) > clipPart {
+		s.broadcast(map[string]any{"t": "clip", "text": string(r[:clipPart]), "more": true})
+		r = r[clipPart:]
+	}
+	s.broadcast(map[string]any{"t": "clip", "text": string(r)})
 }
 
 func (s *Streamer) toastAll(level, msg string) {
@@ -658,8 +685,15 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 			c = native.GetCursor(true)
 			curSerial = c.Serial
 			if c.W > 0 && c.H > 0 && len(c.RGBA) == c.W*c.H*4 {
-				b, _ := json.Marshal(map[string]any{"t": "shape", "id": fnvHex(c.RGBA), "w": c.W, "h": c.H,
-					"hx": c.HotX, "hy": c.HotY, "rgba": base64.StdEncoding.EncodeToString(c.RGBA)})
+				m := map[string]any{"t": "shape", "id": fnvHex(c.RGBA), "w": c.W, "h": c.H, "hx": c.HotX, "hy": c.HotY}
+				if len(c.RGBA) <= 40000 {
+					m["rgba"] = base64.StdEncoding.EncodeToString(c.RGBA)
+				} else { // an enlarged pointer (accessibility setting) doesn't fit in one message as it is
+					var pb bytes.Buffer
+					png.Encode(&pb, &image.NRGBA{Pix: c.RGBA, Stride: c.W * 4, Rect: image.Rect(0, 0, c.W, c.H)})
+					m["png"] = base64.StdEncoding.EncodeToString(pb.Bytes())
+				}
+				b, _ := json.Marshal(m)
 				s.mu.Lock()
 				s.lastShape = b
 				s.mu.Unlock()
@@ -1003,6 +1037,7 @@ type Peer struct {
 	sharpCh    *webrtc.DataChannel // exact pixels, see sharp.go
 	sharpOn    atomic.Bool
 	ocrBusy    atomic.Bool
+	clipBuf    strings.Builder // parts of a long clipboard text; ctl messages come one at a time
 	sid        string
 	pc         *webrtc.PeerConnection
 	ctl, inp   *webrtc.DataChannel
@@ -1384,6 +1419,7 @@ func (p *Peer) onCtl(b []byte) {
 	var m struct {
 		Cmd   string  `json:"cmd"`
 		Text  string  `json:"text"`
+		More  bool    `json:"more"` // clip: another part follows
 		On    bool    `json:"on"`
 		TS    float64 `json:"ts"`
 		Which string  `json:"which"`
@@ -1405,6 +1441,7 @@ func (p *Peer) onCtl(b []byte) {
 		s.updateAudio()
 		s.broadcastInfo()
 	case "cad":
+		s.inj.OwnSAS()
 		if err := requestSAS(); err != nil {
 			log.Printf("cad: %v", err)
 			p.toast("warn", "Ctrl+Alt+Del only works when neiner//remote is installed as a service on that PC")
@@ -1417,7 +1454,13 @@ func (p *Peer) onCtl(b []byte) {
 			}
 		}()
 	case "clip":
-		s.clip.Set(m.Text)
+		if p.clipBuf.Len() < 4<<20 {
+			p.clipBuf.WriteString(m.Text)
+		}
+		if !m.More {
+			s.clip.Set(p.clipBuf.String())
+			p.clipBuf.Reset()
+		}
 	case "keyframe":
 		requestKeyframe()
 	case "sharp": // this viewer can show exact pixels where the screen holds still

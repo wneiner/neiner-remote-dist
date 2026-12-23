@@ -103,10 +103,12 @@ type Injector struct {
 	curDesk      string    // desktop input is attached to (mu)
 	attachErr    string    // last desktop-attach failure (mu)
 	lastRespawn  time.Time // rate-limits fresh-thread restarts (mu)
+	ownSAS       time.Time // when a viewer last sent Ctrl+Alt+Del (mu)
+	onUnblock    func()    // the person at the PC got their mouse and keyboard back
 }
 
-func NewInjector() *Injector {
-	in := &Injector{ch: make(chan func(), 512), pressed: map[uint16]bool{}, buttons: map[byte]bool{}}
+func NewInjector(onUnblock func()) *Injector {
+	in := &Injector{onUnblock: onUnblock, ch: make(chan func(), 512), pressed: map[uint16]bool{}, buttons: map[byte]bool{}}
 	go in.loop()
 	return in
 }
@@ -140,6 +142,7 @@ func (in *Injector) loop() {
 		case f := <-in.ch:
 			f()
 		case <-tick.C:
+			in.checkBlock()
 			if !in.attach() && in.respawnOK() {
 				log.Printf("input: can't switch to the %s desktop (%s); restarting input on a fresh thread", in.inputDesk(), in.status())
 				if in.desk != 0 {
@@ -152,6 +155,34 @@ func (in *Injector) loop() {
 		}
 	}
 }
+
+// checkBlock notices when Windows lifted the block: Ctrl+Alt+Del always does, it is how the person
+// at the PC gets out. If it was our own Ctrl+Alt+Del, the block goes back on. Injector thread.
+func (in *Injector) checkBlock() {
+	if on, _ := in.Blocked(); !on {
+		return
+	}
+	if r, _, _ := procBlockInput.Call(1); r == 0 {
+		return // still blocked
+	}
+	in.mu.Lock()
+	ours := time.Since(in.ownSAS) < 15*time.Second
+	if !ours {
+		in.blocked, in.blockedBy = false, ""
+	}
+	in.mu.Unlock()
+	if ours {
+		return
+	}
+	procBlockInput.Call(0)
+	log.Printf("input: the person at the PC lifted the block")
+	if in.onUnblock != nil {
+		go in.onUnblock()
+	}
+}
+
+// OwnSAS notes that the next Ctrl+Alt+Del comes from the viewer.
+func (in *Injector) OwnSAS() { in.mu.Lock(); in.ownSAS = time.Now(); in.mu.Unlock() }
 
 // respawnOK rate-limits fresh-thread restarts to one per 10 s.
 func (in *Injector) respawnOK() bool {
@@ -302,9 +333,20 @@ func (in *Injector) Handle(b []byte) {
 		return
 	}
 	msg := append([]byte(nil), b...)
+	f := func() { in.handle(msg) }
 	select {
-	case in.ch <- func() { in.handle(msg) }:
-	default: // queue full: drop (only happens on a flood of moves)
+	case in.ch <- f:
+		return
+	default:
+	}
+	if b[0] == 1 || b[0] == 2 {
+		return // the queue is full of moves: one less does no harm
+	}
+	// Losing "key up" would leave a key held down on the PC, so these wait their turn.
+	select {
+	case in.ch <- f:
+	case <-time.After(3 * time.Second):
+		log.Printf("input: queue stuck, message %d dropped", b[0])
 	}
 }
 

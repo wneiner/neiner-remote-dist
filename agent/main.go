@@ -29,7 +29,7 @@ const (
 	serviceName = "NeinerRemote"
 	displayName = "neiner//remote Host"
 	pipeName    = `\\.\pipe\neinerremote`
-	version     = "0.3.15"
+	version     = "0.3.16"
 
 	defaultServer = "https://remote.neiner.cyou"
 	// Public half of the update signing key: this PC installs only what the private half signed.
@@ -107,12 +107,8 @@ func setupLog(name string) { setupLogTo(name, true) }
 // setupLogTo logs to ProgramData\NeinerRemote\<name>.log, and to the console if asked.
 func setupLogTo(name string, console bool) {
 	os.MkdirAll(dataDir, 0o700)
-	p := filepath.Join(dataDir, name+".log")
-	if st, err := os.Stat(p); err == nil && st.Size() > 5<<20 {
-		os.Rename(p, p+".old")
-	}
-	f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err == nil {
+	f := &logFile{path: filepath.Join(dataDir, name+".log")}
+	if err := f.open(); err == nil {
 		if console {
 			log.SetOutput(io.MultiWriter(f, os.Stderr))
 		} else {
@@ -122,6 +118,42 @@ func setupLogTo(name string, console bool) {
 		log.SetOutput(io.Discard)
 	}
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
+}
+
+// logFile keeps a log at 5 MB, plus one older file, however long the PC stays on.
+type logFile struct {
+	path string
+	f    *os.File
+	n    int64
+}
+
+func (l *logFile) open() error {
+	if st, err := os.Stat(l.path); err == nil && st.Size() > 5<<20 {
+		os.Rename(l.path, l.path+".old")
+	}
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	l.f, l.n = f, 0
+	if st, err := f.Stat(); err == nil {
+		l.n = st.Size()
+	}
+	return nil
+}
+
+// Write is only called by the log package, which lets one line through at a time.
+func (l *logFile) Write(b []byte) (int, error) {
+	if l.n > 5<<20 {
+		l.f.Close()
+		if err := l.open(); err != nil {
+			l.n = 0 // try again after another 5 MB
+			return len(b), nil
+		}
+	}
+	n, err := l.f.Write(b)
+	l.n += int64(n)
+	return n, err
 }
 
 func usage() {

@@ -51,6 +51,17 @@ Check ($r.out -match 'gdi:.*nonblack=(\d+)' -and [int]$Matches[1] -gt 0 -or $r.o
 Check ($r.out -match 'stream: [1-9]\d* frames') 'encodes the picture'
 $r = Cmd 'getlog' 'agent'; Check ($r.ok -and $r.out.Length -gt 200) 'agent log comes back'
 
+"--- commands that used to hang, garble or crash"
+$agent0 = (Get-CimInstance Win32_Process -Filter "Name='neiner-remote.exe'" | Where-Object CommandLine -like '*agent*').ProcessId
+$t0 = Get-Date; $r = Cmd 'run' "Start-Process ping.exe '-n 200 127.0.0.1' -NoNewWindow; 'started'" 60; Check ($r.ok -and $r.out -match 'started' -and ((Get-Date) - $t0).TotalSeconds -lt 30) "a program left running doesn't hold up the answer ($([int]((Get-Date) - $t0).TotalSeconds) s)"
+Stop-Process -Name ping -Force -ErrorAction SilentlyContinue
+$odd = "caf$([char]0xE9) $([char]0x2713) $([char]0x65E5)$([char]0x672C)"; $r = Cmd 'run' "'$odd'" 60; Check ($r.ok -and $r.out -eq $odd) "accents and symbols come back right: $($r.out)"
+$r = Cmd 'run' "1..3 | ForEach-Object {`n  `$_ * 2`n}" 60; Check ($r.ok -and ($r.out -replace '\s+', ' ') -eq '2 4 6') "a command of several lines runs: $($r.out -replace '\s+', ' ')"
+$r = Cmd 'run' 'Get-Item C:\nope-nope' 60; Check (-not $r.ok -or $r.out -match 'nope') 'an error comes back as text'
+$r = Cmd 'kill' 'notepad' 30; Check (-not $r.ok -and $r.out -match "isn't a process ID") 'ending a process by name is explained'
+$r = Cmd 'message' "a$([char]0)b" 30; Check ($r.ok) 'a message with a zero byte in it is shown'
+$r = Cmd 'nonsense' '' 30; Check (-not $r.ok) 'an unknown command is refused'
+$agent1 = (Get-CimInstance Win32_Process -Filter "Name='neiner-remote.exe'" | Where-Object CommandLine -like '*agent*').ProcessId; Check ($agent0 -and $agent0 -eq $agent1) 'and the app never crashed on the way'
 "--- quick look and chat"
 function Peek($name) {
   $r = Cmd 'peek' '' 40; $b = $null
@@ -69,6 +80,12 @@ $null = [W.U]::PostMessage([W.U]::GetDlgItem($h, 102), 256, [IntPtr]13, [IntPtr]
 $r = Cmd 'run' $answer 60; $r.out
 Check ($r.out -match 'visible=True') 'chat window is on screen'
 Check (WaitFor 20 { @((State).chat) -contains 'Yes, every time' }) 'the answer comes back'
+1..8 | ForEach-Object { Post '/t/cmd' @{cmd = 'chat'; arg = "message number $_"} | Out-Null }; Start-Sleep 5
+$read = @'
+Add-Type -Namespace W -Name R -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id); [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, System.Text.StringBuilder l);'
+$b = New-Object Text.StringBuilder 60000; $null = [W.R]::SendMessage([W.R]::GetDlgItem([W.R]::FindWindow('NeinerRemoteChat', 'Chat with Support'), 101), 13, [IntPtr]60000, $b); $b.ToString()
+'@
+$r = Cmd 'run' $read 60; $seen = ([regex]::Matches($r.out, 'message number (\d)') | ForEach-Object { $_.Groups[1].Value }) -join ''; Check ($seen -eq '12345678') "eight quick messages appear in order: $seen"
 Peek 'desktop'
 
 "--- lock screen: see it, type the password, get in"

@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0b0d10">
 <meta name="color-scheme" content="dark">
 <title>neiner//remote</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d10'/%3E%3Cpath d='M9 24 15 8M17 24 23 8' stroke='%234de0a0' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root{
   color-scheme:dark;
@@ -90,7 +91,7 @@ textarea{resize:vertical;min-height:64px}
 .wide-btn{width:100%}
 header.top{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);margin-bottom:var(--s5)}
 .hdr-acts{display:flex;gap:var(--s2)}
-.h1{font-size:var(--fs-18);font-weight:600;margin:var(--s5) 0 var(--s3)}.h1 span{color:var(--dim);font-weight:400;font-size:var(--fs-14);margin-left:var(--s2)}
+.h1{font-size:var(--fs-18);font-weight:600;margin:var(--s5) 0 var(--s3)}.h1 span{color:var(--dim);font-weight:400;font-size:var(--fs-14);margin-left:var(--s2)}.h1 span.old{color:var(--warn)}
 .hostlist{display:grid;gap:var(--s3)}
 .resume{display:flex;align-items:center;gap:var(--s4);background:linear-gradient(var(--acc-soft),var(--acc-soft)),var(--panel);border:1px solid var(--acc);border-radius:var(--r3);padding:var(--s4)}
 .resume .meta{flex:1;min-width:0}
@@ -167,8 +168,9 @@ body.in-session{overflow:hidden;overscroll-behavior:none}
 #cover{position:absolute;inset:0;z-index:var(--z-hud);cursor:crosshair;touch-action:none}
 #cover .sel{position:absolute;border:2px solid var(--acc);background:var(--acc-soft);border-radius:3px;pointer-events:none}
 #modebar{position:absolute;left:50%;bottom:calc(var(--s4) + var(--sab));transform:translateX(-50%);z-index:var(--z-bar);display:flex;align-items:center;gap:var(--s2);max-width:calc(100% - var(--s4));padding:var(--s2) var(--s2) var(--s2) var(--s4);background:var(--glass-hi);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--shadow);font-size:var(--fs-13)}
-.ink{width:32px;height:32px;padding:0;border-radius:50%;border:3px solid var(--panel2);background:var(--c)}
+.ink{flex:none;width:32px;height:32px;padding:0;border-radius:50%;border:3px solid var(--panel2);background:var(--c)}
 .ink[aria-pressed="true"]{border-color:var(--text)}
+@media (max-width:599px){#modebar{width:max-content;flex-wrap:wrap;justify-content:center;row-gap:var(--s1)}}
 #recPill{color:var(--bad)}#recPill .rd{width:10px;height:10px;border-radius:50%;background:var(--bad)}
 #rcursor{position:absolute;left:0;top:0;z-index:var(--z-cursor);pointer-events:none;image-rendering:pixelated;will-change:transform}
 
@@ -213,7 +215,7 @@ dl.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .mglog{display:flex;flex-direction:column;gap:var(--s2)}
 .mgitem{border:1px solid var(--line);border-radius:var(--r2);padding:var(--s2) var(--s3);background:var(--bg)}
 .mgitem summary{cursor:pointer}.mgitem .when,.mgitem .arg{color:var(--dim,var(--muted));font-size:var(--fs-12)}
-.mgitem.failed summary b,.mgitem.expired summary b{color:var(--bad,#e5484d)}
+.mgitem:is(.failed,.expired,.lost) summary b{color:var(--bad,#e5484d)}
 .mgitem pre{max-height:320px;overflow:auto;margin:var(--s2) 0 0;font:var(--fs-12)/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .host .stats{opacity:.85}
 .logout{max-height:260px;overflow:auto;margin-top:var(--s2);padding:var(--s2) var(--s3);background:var(--bg);border:1px solid var(--line);border-radius:var(--r2);font:var(--fs-12)/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
@@ -280,6 +282,7 @@ button.pill{min-height:var(--ctl);color:var(--text)}
 #session.ov #fab,#session.ov #bar{display:none}
 #bartab{position:absolute;left:50%;top:0;z-index:var(--z-bar);transform:translateX(-50%);display:none;align-items:center;justify-content:center;width:52px;height:22px;padding:0;padding-top:max(0px,var(--sat));color:var(--text);background:var(--glass);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid var(--line);border-top:0;border-radius:0 0 var(--r2) var(--r2);box-shadow:var(--shadow)}
 #bartab .icon{transform:rotate(90deg)}
+@media (pointer:coarse){#bartab{height:28px}}
 #bar.tuck ~ #bartab,#bar.closed ~ #bartab{display:flex}
 #session.ov #bartab{display:none}
 @media (hover:hover){#bartab:hover{border-color:var(--line-strong);color:var(--acc)}}
@@ -394,8 +397,8 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     </div>
   </header>
   <div id="resume" class="resume" hidden></div>
-  <h1 class="h1">Your PCs<span id="hostSum"></span></h1>
-  <div class="hostlist" id="hostlist" aria-live="polite"><p class="empty">Loading…</p></div>
+  <h1 class="h1">Your PCs<span id="hostSum" role="status"></span></h1>
+  <div class="hostlist" id="hostlist"><p class="empty">Loading…</p></div>
   <details class="prefs">
     <summary>Stream defaults</summary>
     <div class="prefbody">
@@ -423,7 +426,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 
   <div class="stack top">
     <div id="secure" class="banner" role="status" hidden><svg class="icon"><use href="#i-lock"/></svg><span id="secureText"></span></div>
-    <div id="blockedPill" class="pill" data-tip="You blocked their mouse and keyboard. Turn it off in More, Control" hidden><svg class="icon sm"><use href="#i-lock"/></svg><span>Their input is paused</span></div>
+    <div id="blockedPill" class="pill" data-tip="You blocked their mouse and keyboard. Turn it off under Tools" hidden><svg class="icon sm"><use href="#i-lock"/></svg><span>Their input is paused</span></div>
     <div id="stoast" class="toast" role="status" aria-live="polite" hidden></div>
   </div>
   <div class="stack bot">
@@ -563,7 +566,8 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   <form id="txtForm">
     <h2 id="txtTitle" class="dtitle"></h2>
     <label class="fld"><span id="txtLabel"></span>
-      <input id="txtInput" type="text" maxlength="80" autocomplete="off">
+      <input id="txtInput" type="text" autocomplete="off">
+      <textarea id="txtArea" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
     </label>
     <div class="dbtns">
       <button class="btn" type="button" id="txtCancel">Cancel</button>
@@ -575,7 +579,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   <div class="dhead"><h2 class="dtitle" id="chatTitle"></h2><button class="btn ibtn ghost" type="button" id="chatClose" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
   <div class="chat" id="chatBody"></div>
 </dialog>
-<dialog id="gen" class="sheet"></dialog>
+<dialog id="gen" class="sheet" aria-labelledby="genT"></dialog>
 <dialog id="help" class="sheet wide" aria-labelledby="helpTitle">
   <form method="dialog">
     <div class="dhead"><h2 class="dtitle" id="helpTitle">Shortcuts &amp; gestures</h2><button class="btn ibtn ghost" value="close" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
@@ -586,14 +590,14 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   <form method="dialog">
     <h2 class="dtitle" id="coachTitle">Touch controls</h2>
     <div id="coachBody"></div>
-    <p class="hint dsec">Prefer tapping exactly where you want to click? Switch Touch mode to Direct tap under More. This guide is in More, Help.</p>
+    <p class="hint dsec">Prefer tapping exactly where you want to click? Switch Touch mode to Direct tap under Settings. This guide is there too, under Shortcuts &amp; gestures.</p>
     <div class="dbtns"><button class="btn pri" value="ok">Got it</button></div>
   </form>
 </dialog>
 
 <script>
 "use strict";
-const VERSION = "0.3.15";
+const VERSION = "0.3.16";
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -610,6 +614,7 @@ const PREFIX = isMac ? "⌃⌥⇧" : "Ctrl+Alt+Shift+";
 const PREFIX_NAME = isMac ? "⌃⌥⇧ (Control+Option+Shift)" : "Ctrl+Alt+Shift";
 const VERB = touchOnly ? "Tap" : "Click";
 const NET_MSG = "Can't reach the neiner//remote server. Check your internet connection.";
+const ODD_MSG = "Something other than the neiner//remote server answered. If this Wi-Fi has a sign-in page, open that first.";
 
 const session = $("session"), stage = $("stage"), video = $("video"), vcanvas = $("vcanvas"), rcur = $("rcursor"), bar = $("bar"), kbd = $("kbd");
 // The active picture surface: the <video> element on the classic WebRTC-track
@@ -656,7 +661,13 @@ function setIcon(name, iconName) { for (const b of $$(`[data-act="${name}"] use`
 
 // ================================================================ storage (nr.v1.*)
 const Store = {
-  get(k, d) { try { const v = localStorage.getItem("nr.v1." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  // Anything saved that isn't the kind of thing it should be counts as not saved.
+  get(k, d) {
+    try {
+      const v = JSON.parse(localStorage.getItem("nr.v1." + k));
+      return v === null || (d !== null && d !== undefined && (typeof v !== typeof d || Array.isArray(v) !== Array.isArray(d))) ? d : v;
+    } catch { return d; }
+  },
   set(k, v) { try { localStorage.setItem("nr.v1." + k, JSON.stringify(v)); } catch { /* storage full or blocked */ } },
   del(k) { try { localStorage.removeItem("nr.v1." + k); } catch { /* blocked */ } },
 };
@@ -709,7 +720,7 @@ const SETTINGS = {
 };
 const Prefs = {
   data: Store.get("prefs", {}),
-  get(k) { const v = this.data[k]; return v === undefined ? SETTINGS[k].def : v; },
+  get(k) { const v = this.data[k], d = SETTINGS[k]; return (d.opts ? d.opts.some((o) => o[0] === v) : typeof v === "boolean") ? v : d.def; },
   set(k, v) { this.data[k] = v; Store.set("prefs", this.data); syncSettings(); EFFECTS[k]?.(); },
 };
 const bound = [];
@@ -890,18 +901,21 @@ function disarm(name) {
     b.classList.remove("armed");
   }
 }
-function askText({ title = "", label = "", value = "", placeholder = "", ok = "Save" }) {
+function askText({ title = "", label = "", value = "", placeholder = "", ok = "Save", max = 80, multi = false }) {
   const d = $("txtDlg");
   if (d.open) return Promise.resolve(null);
   $("txtTitle").textContent = title; $("txtLabel").textContent = label;
-  const inp = $("txtInput"); inp.value = value; inp.placeholder = placeholder; $("txtOk").textContent = ok;
+  const inp = $(multi ? "txtArea" : "txtInput"); $("txtArea").hidden = !multi; $("txtInput").hidden = multi;
+  if (multi) inp.removeAttribute("maxlength"); else inp.maxLength = max; // a command cut short could do anything: the server refuses one that's too long
+  inp.value = value; inp.placeholder = placeholder; $("txtOk").textContent = ok;
   d.returnValue = "";
   d.showModal(); requestAnimationFrame(() => { inp.focus(); inp.select(); });
   return new Promise((res) => {
     const form = $("txtForm"), cancel = $("txtCancel");
-    const done = (val) => { form.onsubmit = null; cancel.onclick = null; if (d.open) d.close(); res(val); };
+    const done = (val) => { form.onsubmit = cancel.onclick = d.onclose = inp.onkeydown = null; if (d.open) d.close(); res(val); };
     form.onsubmit = (e) => { e.preventDefault(); done(inp.value.trim()); };
-    cancel.onclick = () => done(null);
+    if (multi) inp.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); done(inp.value.trim()); } };
+    cancel.onclick = d.onclose = () => done(null); // Escape and the phone's back button close it too
   });
 }
 function ask({ msg, yes = "OK", no = "Cancel", danger = false }) {
@@ -918,30 +932,48 @@ function ask({ msg, yes = "OK", no = "Cancel", danger = false }) {
 // ================================================================ API
 let token = Store.get("auth", "");
 const PANE = self !== top ? new URLSearchParams(location.search).get("pane") : null; // one of several PCs side by side
+const API_WAIT = 15000; // the longest answer takes 8 s
 async function api(path, body, signal) {
-  let r;
+  let r, j;
+  const ac = new AbortController(), stop = () => ac.abort(), t = setTimeout(stop, API_WAIT);
+  signal?.addEventListener("abort", stop); if (signal?.aborted) stop();
   try {
     r = await fetch(path, {
-      method: body === undefined ? "GET" : "POST", signal,
+      method: body === undefined ? "GET" : "POST", signal: ac.signal,
       headers: { authorization: "Bearer " + token, "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    const text = await r.text();
+    try { j = JSON.parse(text); } catch { /* not from our server */ }
   } catch (e) {
-    if (e.name === "AbortError") throw e;
+    if (signal?.aborted) throw Object.assign(new Error("stopped"), { name: "AbortError" });
     throw Object.assign(new Error(NET_MSG), { code: "net" });
-  }
-  const j = await r.json().catch(() => ({}));
+  } finally { clearTimeout(t); signal?.removeEventListener("abort", stop); }
+  if (!j || typeof j !== "object") throw Object.assign(new Error(r.ok ? ODD_MSG : `The server isn't answering properly (${r.status}). Trying again usually helps.`), { code: "net", status: r.status });
   if (r.status === 401 && path !== "/api/login") { sessionExpired(); throw Object.assign(new Error("Signed out"), { code: "auth" }); }
   if (!r.ok) throw Object.assign(new Error(j.error || `Server error (${r.status})`), { status: r.status, body: j });
   return j;
 }
 function sessionExpired() {
   if (!token) return;
-  token = ""; Store.del("auth");
-  if (S.host) teardown(false);
-  closeAllDialogs();
-  show("login", "Your sign-in expired. Please sign in again.");
+  signOut("Your sign-in expired. Please sign in again.");
 }
+// Leaves nothing behind: no list, no pictures of screens, no open session.
+function signOut(msg) {
+  token = ""; Store.del("auth");
+  if (S.host) { teardown(true); S.host = null; }
+  closeAllDialogs(); closeChat(); $("split").replaceChildren();
+  loadHosts.seq = (loadHosts.seq || 0) + 1; // an answer still on its way must not bring the list back
+  Peeks.clear(); allHosts = []; renderHosts.next = null; $("hostlist").replaceChildren(el("p", { class: "empty", text: "Loading…" })); $("hostSum").textContent = ""; $("resume").hidden = true;
+  show("login", msg);
+}
+// Signing in or out in another tab, or in one of several PCs side by side, counts here too.
+addEventListener("storage", (e) => {
+  if (e.key !== "nr.v1.auth" && e.key !== null) return;
+  const t = Store.get("auth", "");
+  if (!t && token) signOut("You signed out in another tab.");
+  else if (t && !token) { token = t; if (!$("login").hidden) signedIn(); } else token = t;
+});
 function closeAllDialogs() { for (const d of $$("dialog")) if (d.open) d.close(); }
 
 // ================================================================ screens
@@ -966,14 +998,19 @@ $("loginForm").addEventListener("submit", async (e) => {
     const j = await api("/api/login", { password: $("pw").value, code: $("code").value.trim(), trust: $("trust").checked, device: Store.get("device", "") });
     if (j.need) { $("codeBox").hidden = false; $("code").focus(); return; }
     if (j.device) Store.set("device", j.device);
-    token = j.token; Store.set("auth", token); $("pw").value = $("code").value = ""; show("hosts");
+    token = j.token; Store.set("auth", token); $("pw").value = $("code").value = ""; signedIn();
   } catch (x) {
+    if (x.status === 429) { err.textContent = x.message; return; }
     if (x.body?.need) { err.textContent = "That code didn't work. Wait for the next one and try again."; $("code").select(); return; }
-    err.textContent = x.status === 401 ? "That password didn't work. Try again." : x.code === "net" ? NET_MSG : x.message;
+    err.textContent = x.status === 401 && x.code !== "net" ? "That password didn't work. Try again." : x.message;
     $("pw").select();
   } finally { btn.disabled = false; btn.textContent = "Sign in"; }
 });
-$("logout").addEventListener("click", () => { token = ""; Store.del("auth"); show("login"); });
+$("logout").addEventListener("click", () => signOut());
+// After signing in: the list, or the PC this pane was opened for.
+function signedIn() { const h = PANE && paneHost(); if (h) startSession(h); else show("hosts"); }
+function hashHost() { try { return decodeURIComponent((location.hash.match(/^#host=(.+)$/) || [])[1] || ""); } catch { return ""; } } // a damaged link is no link
+function paneHost() { const id = hashHost(); return id && { id, name: PANE }; }
 
 // ---------------------------------------------------------------- software updates
 let publishedVer = null;
@@ -1003,28 +1040,30 @@ $("addpcCancel").addEventListener("click", () => $("addpcDlg").close());
 $("addpcForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const name = $("addpcName").value.trim();
-  const err = $("addpcErr"), go = $("addpcGo");
+  const err = $("addpcErr"), go = $("addpcGo"), ac = new AbortController();
   if (!name) { err.textContent = "Give the PC a name first."; err.hidden = false; return; }
-  err.hidden = true; go.disabled = true; go.textContent = "Building…";
+  err.hidden = true; go.disabled = true; go.textContent = "Downloading…";
+  const quit = () => ac.abort(); $("addpcDlg").addEventListener("close", quit);
   try {
-    const r = await fetch("/api/installer?name=" + encodeURIComponent(name), { headers: { authorization: "Bearer " + token } });
+    const r = await fetch("/api/installer?name=" + encodeURIComponent(name), { headers: { authorization: "Bearer " + token }, signal: ac.signal });
     if (r.status === 401) { sessionExpired(); return; }
-    if (!r.ok) { err.textContent = (await r.text()) || ("Server error (" + r.status + ")"); err.hidden = false; return; }
-    const blob = await r.blob();
     const code = r.headers.get("x-setup-code");
+    if (!r.ok || !code) { const t = await r.text(); let m = ""; try { m = JSON.parse(t).error; } catch { if (!/</.test(t)) m = t; } err.textContent = m || "The server isn't answering properly. Try again in a minute."; err.hidden = false; return; }
+    const blob = await r.blob();
     const a = el("a", { href: URL.createObjectURL(blob), download: `neiner-remote-setup-${code}.exe` });
     document.body.append(a); a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-    $("addpcDlg").close();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
+    $("addpcDlg").removeEventListener("close", quit); $("addpcDlg").close();
     addedPc(name, code);
   } catch (x) {
+    if (ac.signal.aborted) return; // they closed the window
     err.textContent = NET_MSG; err.hidden = false;
-  } finally { go.disabled = false; go.textContent = "Download installer"; }
+  } finally { $("addpcDlg").removeEventListener("close", quit); go.disabled = false; go.textContent = "Download installer"; }
 });
 
 function addedPc(name, code) {
   const d = $("gen");
-  d.replaceChildren(el("h2", { class: "dtitle", text: `Now run it on ${name}` }),
+  d.replaceChildren(el("h2", { class: "dtitle", id: "genT", text: `Now run it on ${name}` }),
     el("p", { class: "dmsg", text: "Keep the file name as it is: it holds this PC's setup code. If setup ever asks for the code, it's:" }), el("div", { class: "secret", text: code }),
     el("p", { class: "hint", style: "margin-top:12px", text: `${name} shows up in your list a few seconds after setup finishes.` }),
     el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn pri", text: "Done", on: { click: () => d.close() } })));
@@ -1048,24 +1087,45 @@ async function loadHosts() {
   try {
     const { hosts } = await api("/api/hosts");
     if (seq !== loadHosts.seq) return;
-    renderHosts(hosts || []);
+    if (!Array.isArray(hosts)) throw new Error(ODD_MSG);
+    $("hostSum").classList.remove("old"); renderHosts(hosts);
   } catch (e) {
     if (e.code === "auth" || seq !== loadHosts.seq) return;
-    $("hostlist").replaceChildren(el("p", { class: "empty", text: e.message }));
+    // The list on screen is still the best there is, so keep it and say that it's old.
+    if (allHosts.length) { $("hostSum").textContent = "Can't refresh right now"; $("hostSum").classList.add("old"); }
+    else $("hostlist").replaceChildren(el("p", { class: "empty", text: e.message }));
   }
   if (!$("hosts").hidden && !document.hidden) loadHosts.t = setTimeout(loadHosts, 10000);
 }
+// Puts items ({ id, key, make }) into box and touches only those whose key changed, so focus, the
+// place you scrolled to and a screen reader's place all survive a refresh.
+function syncKids(box, items) {
+  const old = new Map([...box.children].map((c) => [c.nrId, c]));
+  const want = items.map(({ id, key, make }) => {
+    const o = old.get(id); if (o && o.nrKey === key) return o;
+    return Object.assign(make(o), { nrId: id, nrKey: key });
+  });
+  for (const c of [...box.children]) if (!want.includes(c)) c.remove();
+  want.forEach((c, i) => { if (box.children[i] !== c) box.insertBefore(c, box.children[i] || null); });
+}
+// While a finger or the mouse button is down on the list nothing may move under it.
+$("hostlist").addEventListener("pointerdown", () => { renderHosts.hold = true; });
+for (const ev of ["pointerup", "pointercancel", "blur"]) addEventListener(ev, () => { if (renderHosts.hold) setTimeout(() => { renderHosts.hold = false; if (renderHosts.next) renderHosts(renderHosts.next); }); });
 function renderHosts(hosts) {
+  if (renderHosts.hold) { renderHosts.next = hosts; return; }
+  renderHosts.next = null;
   const list = $("hostlist"), fid = document.activeElement?.dataset?.fid;
   hosts.sort((a, b) => (b.online - a.online) || String(a.name).localeCompare(String(b.name)));
-  list.replaceChildren(...(hosts.length ? hosts.map(hostRow)
-    : [el("p", { class: "empty", text: "No PCs yet. Send the installer to a PC; it appears here a few seconds after setup." })]));
+  syncKids(list, hosts.length ? hosts.map((h) => {
+    const p = Peeks.get(h.id);
+    return { id: h.id, make: () => hostRow(h), key: JSON.stringify([h.name, h.online, h.info, h.chat, h.wake, hostSub(h), publishedVer, Waking.has(h.id), Store.get("read:" + h.id, 0), p ? [p.at, ago(Date.now() - (p.at || 0)).replace(/^\d+s/, "s")] : 0]) };
+  }) : [{ id: "", key: "none", make: () => el("p", { class: "empty", text: "No PCs yet. Choose Add a PC to get an installer; the PC appears here a few seconds after setup." }) }]);
   const on = hosts.filter((h) => h.online).length;
   for (const h of hosts) if (h.online && Waking.has(h.id)) { clearTimeout(Waking.get(h.id)); Waking.delete(h.id); notify(`${h.name} is awake.`, { ms: 5000 }); }
   $("hostSum").textContent = hosts.length ? `${on} of ${hosts.length} online` : "";
   $("splitBtn").hidden = on < 2; allHosts = hosts;
   renderResume(hosts);
-  if (fid) $$("[data-fid]").find((x) => x.dataset.fid === fid)?.focus();
+  if (fid && document.activeElement?.dataset?.fid !== fid) $$("[data-fid]").find((x) => x.dataset.fid === fid)?.focus();
 }
 let allHosts = [];
 const uptime = (h) => h < 48 ? Math.round(h) + " h" : Math.round(h / 24) + " days";
@@ -1188,25 +1248,26 @@ function mountChat(box, id, name) {
     const text = inp.value.trim(); if (!text) return;
     inp.value = "";
     try { addChat((await api("/api/hosts/chat", { id, text, after: Chat.last })).msgs, log); }
-    catch (x) { inp.value = text; if (x.code !== "auth") notify(x.message, { level: "error" }); }
+    catch (x) { inp.value = [text, inp.value].filter(Boolean).join(" "); if (x.code !== "auth") notify(x.message, { level: "error" }); }
   } } }, inp, el("button", { class: "btn pri", type: "submit", text: "Send" }));
   box.replaceChildren(log, form);
   Object.assign(Chat, { id, last: 0, log });
-  pollChat(true);
+  pollChat();
 }
-async function pollChat(first) {
+async function pollChat() {
   clearTimeout(Chat.timer);
   const { id, log } = Chat; if (!id) return;
   if (!document.hidden) {
     try {
       const { msgs } = await api("/api/hosts/chat", { id, after: Chat.last });
       if (Chat.log !== log) return;
-      if (first && !msgs.length) log.replaceChildren(el("div", { class: "none", text: "Say hello. A chat window opens on their PC and they can write back." }));
+      if (!Chat.last && !msgs.length) chatNote(log, "Say hello. A chat window opens on their PC and they can write back.");
       addChat(msgs, log);
-    } catch (e) { if (e.code === "auth") return; }
+    } catch (e) { if (e.code === "auth") return; if (Chat.log === log && !Chat.last) chatNote(log, "Can't load the chat. Trying again…"); }
   }
   if (Chat.log === log) { clearTimeout(Chat.timer); Chat.timer = setTimeout(pollChat, 4000); }
 }
+function chatNote(log, text) { if (log.textContent !== text) log.replaceChildren(el("div", { class: "none", text })); }
 function addChat(msgs, log) {
   if (Chat.log !== log) return;
   const fresh = msgs.filter((m) => m.id > Chat.last); if (!fresh.length) return;
@@ -1233,11 +1294,12 @@ $("chatDlg").addEventListener("close", () => { closeChat(); loadHosts(); });
 $("splitBtn").addEventListener("click", () => {
   const d = $("gen"), on = allHosts.filter((h) => h.online), saved = Store.get("split", []) || [];
   let sel = saved.filter((id) => on.some((h) => h.id === id)); if (sel.length < 2) sel = on.slice(0, 2).map((h) => h.id);
+  if (d.open) return;
   const go = el("button", { type: "button", class: "btn pri", text: "Open", on: { click: () => { d.close(); openSplit(sel); } } });
   const list = el("div", {}, ...on.map((h) => el("label", { class: "pick" }, el("input", { type: "checkbox", value: h.id, on: { change: (e) => { sel = e.target.checked ? [...sel, h.id] : sel.filter((x) => x !== h.id); sync(); } } }), h.name || h.id)));
   const sync = () => { for (const i of list.querySelectorAll("input")) { i.checked = sel.includes(i.value); i.disabled = !i.checked && sel.length >= 4; } go.disabled = sel.length < 2; };
   sync();
-  d.replaceChildren(el("h2", { class: "dtitle", text: "Side by side" }), el("p", { class: "dmsg", text: "Pick two to four PCs. Tap one to control it." }), list,
+  d.replaceChildren(el("h2", { class: "dtitle", id: "genT", text: "Side by side" }), el("p", { class: "dmsg", text: "Pick two to four PCs. Tap one to control it." }), list,
     el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn", text: "Cancel", on: { click: () => d.close() } }), go));
   d.showModal();
 });
@@ -1249,7 +1311,7 @@ function openSplit(ids) {
     return el("iframe", { src: "/?pane=" + encodeURIComponent(h?.name || id) + "#host=" + encodeURIComponent(id), title: h?.name || id, allow: "fullscreen; clipboard-read; clipboard-write; autoplay; keyboard-map; screen-wake-lock" });
   }));
   box.dataset.n = ids.length;
-  if (!history.state?.nr) history.pushState({ nr: 2 }, "");
+  pushEntry({ nr: 2 }, "");
   show("split");
 }
 function closeSplit() { $("split").replaceChildren(); show("hosts"); }
@@ -1257,7 +1319,7 @@ addEventListener("message", (e) => { // a pane was disconnected
   if (e.origin !== location.origin || e.data !== "nr-pane-close") return;
   const f = [...$("split").children].find((x) => x.contentWindow === e.source); if (!f) return;
   f.remove(); $("split").dataset.n = $("split").children.length;
-  if (!$("split").children.length) { closeSplit(); if (history.state?.nr) { S.popSelf = true; history.back(); } }
+  if (!$("split").children.length) { closeSplit(); popEntry(); }
 });
 // ---------------------------------------------------------------- sign-in with an authenticator app
 // A QR code for one short link: version 5-L, byte mode, mask 0. That's always enough for the setup link.
@@ -1289,13 +1351,13 @@ async function loadTfa() {
   try {
     const t = await api("/api/2fa", {});
     $("tfaState").textContent = t.on ? `Signing in needs your password and a code from your phone. ${t.left} recovery code${t.left === 1 ? "" : "s"} left.` : "Right now your password alone opens every PC here. Add a code from an authenticator app so a leaked password isn't enough.";
-    const b = $("tfaBtn"); b.hidden = false; b.className = "btn" + (t.on ? "" : " pri"); b.textContent = t.on ? "Turn off codes" : "Set up codes"; b.onclick = t.on ? tfaOff : tfaSetup;
+    const b = $("tfaBtn"); b.hidden = false; b.className = "btn" + (t.on ? "" : " pri"); b.textContent = t.on ? "Turn off codes" : "Set up codes"; b.disabled = false; b.onclick = async () => { b.disabled = true; try { await (t.on ? tfaOff() : tfaSetup()); } finally { b.disabled = false; } };
   } catch (e) { if (e.code !== "auth") $("tfaState").textContent = e.message; }
 }
 $("security").addEventListener("toggle", () => { if ($("security").open) { loadTfa(); loadShared(); } });
 // The first version gave every PC the same key. This retires it once no PC needs it.
 async function loadShared(act) {
-  let k; try { k = await api("/api/sharedkey", act ? { act } : {}); } catch { return; }
+  let k; try { k = await api("/api/sharedkey", act ? { act } : {}); } catch (e) { if (act && e.code !== "auth") notify(e.message, { level: "error" }); return; }
   const st = $("skState"), b = $("skBtn"); st.hidden = false;
   st.textContent = k.off ? "Every PC signs in with its own key. The old shared key is retired." : k.left.length ? `Still on the old shared key: ${k.left.join(", ")}. They get their own as they update.` : "Every PC has its own key now, so the old shared key can be retired.";
   b.hidden = k.off || k.left.length > 0; b.textContent = "Retire the shared key";
@@ -1307,7 +1369,7 @@ async function tfaSetup() {
   if (!r.secret) return loadTfa();
   const link = `otpauth://totp/neiner%2F%2Fremote?secret=${r.secret}&issuer=neiner%2F%2Fremote`;
   const code = el("input", { class: "text", type: "text", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6 }), err = el("p", { class: "err", role: "alert" });
-  d.replaceChildren(el("h2", { class: "dtitle", text: "Set up sign-in codes" }),
+  d.replaceChildren(el("h2", { class: "dtitle", id: "genT", text: "Set up sign-in codes" }),
     touchOnly ? el("div", {}, el("p", { class: "dmsg", text: "Open this in your authenticator app, or copy the key into it." }), el("a", { class: "btn pri wide-btn", href: link, style: "text-decoration:none", text: "Open authenticator app" }))
       : el("div", {}, el("p", { class: "dmsg", text: "Scan this with your authenticator app, or type in the key." }), qrCanvas(link)),
     el("div", { class: "row" }, el("div", { class: "secret", style: "flex:1", text: r.secret.match(/.{4}/g).join(" ") }), el("button", { type: "button", class: "btn", text: "Copy", on: { click: () => navigator.clipboard.writeText(r.secret).then(() => notify("Key copied"), () => notify("Couldn't copy. Select the key instead.", { level: "warn" })) } })),
@@ -1320,7 +1382,7 @@ async function tfaSetup() {
 }
 function tfaCodes(codes) {
   const d = $("gen");
-  d.replaceChildren(el("h2", { class: "dtitle", text: "Save your recovery codes" }),
+  d.replaceChildren(el("h2", { class: "dtitle", id: "genT", text: "Save your recovery codes" }),
     el("p", { class: "dmsg", text: "Codes are on. If you lose your phone, each of these signs you in once. They're shown only now, so put them somewhere safe." }),
     el("div", { class: "secret codes" }, ...codes.map((c) => el("span", { text: c }))),
     el("p", { class: "hint", style: "margin-top:12px", text: "Devices that are already signed in stay signed in for up to 7 days." }),
@@ -1336,10 +1398,10 @@ async function tfaOff() {
 // ---------------------------------------------------------------- Manage (tile actions)
 // Runs on the PC's next check-in (seconds), no remote session needed.
 const MANAGE_ACTS = [
-  { grp: "Help them", cmd: "message", label: "Pop-up message…", ask: { title: "Message on their screen", label: "Message", placeholder: "Restarting your PC in a minute" } },
+  { grp: "Help them", cmd: "message", label: "Pop-up message…", ask: { title: "Message on their screen", label: "Message", placeholder: "Restarting your PC in a minute", max: 1000 } },
   { grp: "Help them", cmd: "lock", label: "Lock" },
-  { grp: "Help them", cmd: "kill", label: "End a process…", ask: { title: "End a process", label: "Process ID (from Top processes)", placeholder: "1234" } },
-  { grp: "Help them", cmd: "run", label: "Run PowerShell…", ask: { title: "Run PowerShell as SYSTEM", label: "Command", placeholder: "Get-ComputerInfo | Select OsName, CsModel" } },
+  { grp: "Help them", cmd: "kill", label: "End a process…", ask: { title: "End a process", label: "Process ID (from Top processes)", placeholder: "1234", max: 10 } },
+  { grp: "Help them", cmd: "run", label: "Run PowerShell…", ask: { title: "Run PowerShell as SYSTEM", label: "Command", placeholder: "Get-ComputerInfo | Select OsName, CsModel", multi: true } },
   { grp: "Check on it", cmd: "processes", label: "Top processes" },
   { grp: "Check on it", cmd: "services", label: "Services" },
   { grp: "Check on it", cmd: "stats", label: "Fresh stats" },
@@ -1352,45 +1414,51 @@ const MANAGE_ACTS = [
   { grp: "neiner//remote", cmd: "check-update", label: "Check for update" },
   { grp: "neiner//remote", cmd: "restart-agent", label: "Restart the app" },
 ];
-let manageTimer = null;
+let manageTimer = 0, manageSeq = 0;
 function manageHost(h) {
   const name = h.name || h.id;
   let d = $("mgDlg");
-  if (!d) { d = el("dialog", { id: "mgDlg", class: "sheet wide" }); document.body.append(d); }
+  if (!d) { d = el("dialog", { id: "mgDlg", class: "sheet wide", "aria-labelledby": "mgT" }); document.body.append(d); }
+  if (d.open) return;
   const out = el("div", { class: "mglog" });
   const grps = [...new Set(MANAGE_ACTS.map((a) => a.grp))].map((g) => el("section", { class: "mgrp" }, el("h3", { text: g }), el("div", { class: "mgacts" },
     ...MANAGE_ACTS.filter((a) => a.grp === g).map((a) => el("button", { type: "button", class: "btn" + (a.danger ? " danger" : ""), text: a.label, on: { click: () => runManage(h, a, out) } })),
-    ...(g !== "neiner//remote" ? [] : [el("button", { type: "button", class: "btn", text: "Rename…", on: { click: () => { d.close(); renameHost(h); } } })]))));
+    ...(g !== "neiner//remote" ? [] : [el("button", { type: "button", class: "btn", text: "Rename…", on: { click: () => { d.close(); renameHost(h); } } }),
+      el("button", { type: "button", class: "btn danger", text: "Remove…", on: { click: () => removeHost(h, d) } })]))));
   d.replaceChildren(
-    el("div", { class: "mghead" }, el("h2", { text: name }), el("button", { type: "button", class: "btn ibtn ghost", "aria-label": "Close", on: { click: () => d.close() } }, icon("x"))),
+    el("div", { class: "mghead" }, el("h2", { id: "mgT", text: name }), el("button", { type: "button", class: "btn ibtn ghost", "aria-label": "Close", on: { click: () => d.close() } }, icon("x"))),
     el("div", { class: "sub", text: [hostSub(h), hostStats(h)].filter(Boolean).join(" · ") }),
     el("h3", { class: "mgh", text: "Latest results" }), out, ...grps);
-  d.addEventListener("close", () => { clearInterval(manageTimer); manageTimer = null; }, { once: true });
+  d.addEventListener("close", () => { clearTimeout(manageTimer); manageSeq++; }, { once: true });
   d.showModal();
-  const refresh = () => loadManageResults(h, out);
-  refresh(); clearInterval(manageTimer); manageTimer = setInterval(refresh, 2500);
+  watchResults(h, out);
+}
+// Looks again every 2 s while something is running, otherwise now and then.
+async function watchResults(h, out) {
+  clearTimeout(manageTimer); const mine = ++manageSeq;
+  const busy = document.hidden ? false : await loadManageResults(h, out);
+  if (mine === manageSeq && $("mgDlg").open) manageTimer = setTimeout(() => watchResults(h, out), busy ? 2000 : 15000);
 }
 async function runManage(h, a, out) {
   let arg = a.arg ?? null;
   if (a.ask) { arg = await askText({ ...a.ask, ok: "Send" }); if (arg === null || arg === "") return; }
   if (a.confirm && !(await ask({ msg: a.confirm, yes: a.label, danger: !!a.danger }))) return;
-  try { await api("/api/hosts/cmd", { id: h.id, cmd: a.cmd, arg }); notify(`${a.label.replace("…", "")}: sent`); loadManageResults(h, out); }
+  try { await api("/api/hosts/cmd", { id: h.id, cmd: a.cmd, arg }); notify(`${a.label.replace("…", "")}: sent`); watchResults(h, out); }
   catch (e) { if (e.code !== "auth") notify(e.message, { level: "error" }); }
 }
 async function loadManageResults(h, out) {
-  let r; try { r = await api("/api/hosts/cmds", { id: h.id }); } catch { return; }
+  let r; try { r = await api("/api/hosts/cmds", { id: h.id }); } catch (e) { if (e.code !== "auth" && !out.children.length) out.append(el("div", { class: "sub", text: e.message })); return true; }
   const label = (c) => (MANAGE_ACTS.find((a) => a.cmd === c.cmd && (a.arg == null || a.arg === c.arg))?.label || c.cmd).replace("…", "");
   const when = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
-  const state = { queued: "waiting for the PC…", sent: "running…", done: "", failed: "failed", expired: "PC didn't pick it up" };
-  const opened = new Set([...out.querySelectorAll("details[open]")].map((x) => x.dataset.id));
-  const first = !out.dataset.loaded; out.dataset.loaded = "1";
-  const newest = r.cmds?.[0]?.id, isNew = newest && newest != out.dataset.newest; out.dataset.newest = newest || "";
-  out.replaceChildren(...(r.cmds || []).map((c) => el("details", { class: "mgitem " + c.status, "data-id": c.id,
-    open: opened.has(String(c.id)) || ((first || isNew) && c.id === newest) },
-    el("summary", {}, el("b", { text: label(c) }), c.arg && c.cmd !== "getlog" ? el("span", { class: "arg", text: " " + c.arg.slice(0, 60) }) : null,
+  const state = { queued: "waiting for the PC…", sent: "running…", done: "", failed: "failed", expired: "the PC didn't pick it up", lost: "no answer from the PC" };
+  const cmds = r.cmds || [], newest = cmds[0]?.id;
+  if (cmds.length && newest !== out.nrNewest) { for (const x of out.querySelectorAll("details[open]")) if (x.nrId === out.nrNewest) x.open = false; }
+  syncKids(out, cmds.length ? cmds.map((c) => ({ id: c.id, key: c.status, make: (old) => el("details", { class: "mgitem " + c.status, open: old ? old.open : c.id === newest },
+    el("summary", {}, el("b", { text: label(c) }), c.arg && c.cmd !== "getlog" ? el("span", { class: "arg", text: " " + c.arg.slice(0, 60) + (c.arg.length > 60 ? "…" : "") }) : null,
       el("span", { class: "when", text: " · " + when(c.created) + (state[c.status] ? " · " + state[c.status] : "") })),
-    c.result ? el("pre", { text: c.result }) : null)));
-  if (!r.cmds?.length) out.replaceChildren(el("div", { class: "sub", text: "Nothing run yet. Actions run on the PC within a few seconds." }));
+    c.result ? el("pre", { text: c.result, tabindex: 0 }) : null) })) : [{ id: "", key: "", make: () => el("div", { class: "sub", text: "Nothing run yet. Actions run on the PC within a few seconds." }) }]);
+  out.nrNewest = newest;
+  return cmds.some((c) => c.status === "queued" || c.status === "sent");
 }
 async function renameHost(h) {
   const name = await askText({ title: "Rename PC", label: "Shown as", value: h.name || "", placeholder: h.realName || "Mom PC", ok: "Save" });
@@ -1399,17 +1467,20 @@ async function renameHost(h) {
   catch (e) { if (e.code !== "auth") notify(e.message, { level: "error" }); }
   loadHosts();
 }
-async function removeHost(h) {
+async function removeHost(h, dlg) {
   const name = h.name || h.id;
-  if (!(await ask({ msg: `Remove ${name} from this list? It comes back if the PC is still set up and turns on.`, yes: "Remove", danger: true }))) return;
-  try { await api("/api/hosts/forget", { id: h.id }); notify(`Removed ${name}`); }
+  const what = h.info?.own ? "You can't connect to it any more after this. To use it again, run a new installer on it." : "It comes back if the PC is still set up and turns on.";
+  if (!(await ask({ msg: `Remove ${name} from this list? ${what}`, yes: "Remove", danger: true }))) return;
+  try { await api("/api/hosts/forget", { id: h.id }); dlg?.close(); Peeks.delete(h.id); notify(`Removed ${name}`); }
   catch (e) { if (e.code !== "auth") notify(e.message, { level: "error" }); }
   loadHosts();
 }
 let resumeId = null;
 function renderResume(hosts) {
-  const card = $("resume"), last = Store.get("last", null), id = resumeId || last?.id, h = id && hosts.find((x) => x.id === id);
-  if (!h || !resumeId) { card.hidden = true; return; }
+  const card = $("resume"), h = resumeId && hosts.find((x) => x.id === resumeId);
+  if (!h) { card.hidden = true; return; }
+  const key = JSON.stringify([h.id, h.name, h.online]); if (!card.hidden && card.nrKey === key) return;
+  card.nrKey = key;
   const name = h.name || h.id;
   const sub = !h.online ? "Offline (asleep or turned off)" : "Your session was interrupted. Pick up where you left off.";
   card.replaceChildren(
@@ -1451,21 +1522,20 @@ document.addEventListener("visibilitychange", () => {
 const S = {
   host: null, gen: 0, pc: null, sid: null, ctl: null, inp: null, keys: null, file: null, ms: null, pollAbort: null,
   info: null, hstats: null, connected: false, retries: 0, sent: null, awaitEcho: 0, switching: false, viewers: 0,
-  game: false, kbOpen: false, barOpen: false, pinned: Store.get("pinned", false), blocked: false, hostClip: "", clipNoticed: false, clipWriteNoticed: false,
+  game: false, kbOpen: false, barOpen: false, pinned: Store.get("pinned", false), blocked: false, hostClip: "", clipParts: "", clipNoticed: false, clipWriteNoticed: false,
   tick: 0, statsLast: null, stats: {}, ctlRtt: null, discT: 0, connT: 0, tuckT: 0, hintT: 0,
   eatUntilUp: false, btnDown: new Set(), wheel: { x: 0, y: 0 }, rel: { x: 0, y: 0 },
   shape: null, cursorScale: 0, sizedShape: null, lastLocalMove: 0, lastPadMove: 0, lastSent: null,
-  lastPointer: touchOnly ? "touch" : "mouse", popSelf: false,
-  vstream: null, forceTrack: false, sidTok: null, wasUp: false, retryT: 0,
+  lastPointer: touchOnly ? "touch" : "mouse", popSelf: false, afterBack: null,
+  vstream: null, forceTrack: false, sidTok: null, wasUp: false, upAt: 0, retryT: 0,
 };
 const remotePos = { x: 0.5, y: 0.5, v: 1, known: false };
 const zoom = { s: 1, x: 0, y: 0 };
 
 function startSession(h) {
   S.host = { id: h.id, name: h.name || h.id };
-  Store.set("last", { id: S.host.id, name: S.host.name });
-  resumeId = null; closeAllDialogs(); S.retries = 0; S.wasUp = false; S.forceTrack = false; // a fresh session may try the fast decoder again
-  if (!PANE && !history.state?.nr) history.pushState({ nr: 1 }, "", "#host=" + encodeURIComponent(h.id));
+  resumeId = null; closeAllDialogs(); S.retries = 0; S.wasUp = false; S.upAt = 0; S.forceTrack = false; // a fresh session may try the fast decoder again
+  if (!PANE) pushEntry({ nr: 1 }, "#host=" + encodeURIComponent(h.id));
   $("fTitle").textContent = `Files on ${S.host.name}`;
   show("session");
   connect();
@@ -1484,14 +1554,14 @@ function overlay(text, { spin = true, soft = false } = {}) {
 }
 function hideOverlay() { $("overlay").hidden = true; session.classList.remove("ov"); }
 function overlayFail(msg) { teardown(true); overlay(msg, { spin: false }); }
-$("ovRetry").addEventListener("click", () => { S.retries = 0; connect(); });
+$("ovRetry").addEventListener("click", () => { S.retries = 0; S.upAt = 0; connect(); });
 $("ovBack").addEventListener("click", () => disconnect());
 
 function signal(sid, data) { return api("/api/client/send", { host: S.host.id, sid, sidTok: S.sidTok, data }).catch(() => {}); }
 
 async function connect() {
   teardown(true);
-  const gen = ++S.gen, name = S.host.name, alive = () => gen === S.gen;
+  const gen = ++S.gen, name = S.host.name, hostId = S.host.id, alive = () => gen === S.gen;
   const fail = (msg, again) => S.wasUp ? autoRetry(again || msg) : overlayFail(msg); // a session that worked before is worth waiting for
   overlay(S.retries || S.wasUp ? `Reconnecting to ${name}…` : `Asking ${name} to start…`);
   let iceServers, sid, sidTok;
@@ -1503,7 +1573,7 @@ async function connect() {
     if (e.status === 409) return fail(`${name} is offline (asleep or turned off). Ask them to move the mouse, then tap Retry.`, `Waiting for ${name} to come back online.`);
     return fail(e.code === "net" ? NET_MSG : `Couldn't start the session. ${e.message}`);
   }
-  if (!alive()) return;
+  if (!alive()) { api("/api/client/send", { host: hostId, sid, sidTok, bye: true }).catch(() => {}); return; } // left in the meantime: don't leave the PC waiting
   S.sid = sid; S.sidTok = sidTok;
   const pc = new RTCPeerConnection({ iceServers, bundlePolicy: "max-bundle" });
   S.pc = pc; S.ms = new MediaStream();
@@ -1558,7 +1628,7 @@ async function connect() {
 function onPcState(st) {
   if (st === "connected") {
     clearTimeout(S.discT); clearTimeout(S.connT); S.pollAbort?.abort(); stopReofferListen();
-    S.connected = true; S.wasUp = true; S.retries = 0; hideOverlay(); refocus(); startTick(); scheduleTuck(); acquireWake();
+    S.connected = true; S.wasUp = true; S.upAt ||= now(); hideOverlay(); refocus(); startTick(); scheduleTuck(); acquireWake();
     if (touchOnly && !Store.get("coach", false)) openCoach();
   } else if (st === "disconnected") {
     if (!S.connected) return;
@@ -1598,6 +1668,8 @@ function stopReofferListen() { S.reofferAbort?.abort(); S.reofferAbort = null; }
 // back, or to walk out of a dead spot. Coming back online or to the tab tries again at once.
 const RETRY_MAX = 24;
 function autoRetry(msg) {
+  if (S.upAt && now() - S.upAt > 10000) S.retries = 0; // it held for a while, so this is a new problem. If not, keep slowing down.
+  S.upAt = 0;
   if (S.retries >= RETRY_MAX || (!S.wasUp && S.retries >= 2)) return overlayFail(`${msg} Tap Retry to try again.`);
   const n = ++S.retries, wait = n === 1 ? 0 : Math.min(1000 * 2 ** (n - 2), 15000);
   if (!wait) { connect(); return; }
@@ -1607,7 +1679,11 @@ function autoRetry(msg) {
   S.retryT = setTimeout(() => { S.retryT = 0; if (gen === S.gen && inSession) connect(); }, wait);
 }
 function retryNow() { if (S.retryT && inSession && S.host) { clearTimeout(S.retryT); S.retryT = 0; connect(); } }
-addEventListener("online", () => { if (S.retryT) setTimeout(retryNow, 500); if (!$("hosts").hidden) loadHosts(); });
+addEventListener("online", () => {
+  if (S.retryT) setTimeout(retryNow, 500);
+  else if (inSession && S.connected && S.pc?.connectionState === "connected") hideOverlay(); // the session never broke
+  if (!$("hosts").hidden) loadHosts();
+});
 addEventListener("offline", () => { if (inSession && S.connected) overlay("This device is offline. Reconnecting when it's back…", { soft: true }); });
 function onBye(reason) {
   if (/person at the pc/i.test(reason)) return overlayFail(`The person at ${S.host.name} ended the session.`);
@@ -1639,7 +1715,7 @@ function teardown(bye) {
   exitGame(); setBlocked(false);
   Kb.mods.clear(); renderMods();
   for (const n of [...Armed.keys()]) disarm(n);
-  S.hostClip = ""; renderTheirClip();
+  S.hostClip = S.clipParts = ""; renderTheirClip();
   Files.reset();
   $("secure").hidden = true; $("soundPill").hidden = true;
   renderStats(); renderMore();
@@ -1652,13 +1728,17 @@ function disconnect() {
   if (S.kbOpen) kbd.blur();
   hideOverlay(); show("hosts");
   S.host = null;
-  if (history.state?.nr) { S.popSelf = true; history.back(); }
+  popEntry();
 }
+// A session has its own history entry, so Back asks before it ends one. Going back takes a moment;
+// until it's done nothing else may go back too, or it would leave the page.
+function pushEntry(state, hash) { const push = () => { if (!history.state?.nr) history.pushState(state, "", hash || location.pathname + location.search); }; if (S.popSelf) S.afterBack = push; else push(); }
+function popEntry() { S.afterBack = null; if (!history.state?.nr || S.popSelf) return; S.popSelf = true; history.back(); }
 addEventListener("popstate", async () => {
-  if (S.popSelf) { S.popSelf = false; return; }
+  if (S.popSelf) { S.popSelf = false; const f = S.afterBack; S.afterBack = null; f?.(); return; }
   if (!$("split").hidden) {
     history.pushState({ nr: 2 }, "");
-    if (await ask({ msg: "Disconnect from these PCs?", yes: "Disconnect", no: "Stay", danger: true })) { closeSplit(); S.popSelf = true; history.back(); }
+    if (await ask({ msg: "Disconnect from these PCs?", yes: "Disconnect", no: "Stay", danger: true })) { closeSplit(); popEntry(); }
     return;
   }
   if (!inSession || !S.host) return;
@@ -1881,17 +1961,18 @@ function sendSettings() {
   S.sent = streamSettings(); S.awaitEcho = now();
   ctl({ cmd: "settings", ...S.sent });
 }
+const safely = (what, fn) => { try { const p = fn(); p?.catch?.((e) => console.warn("neiner//remote: odd " + what, e)); } catch (e) { console.warn("neiner//remote: odd " + what, e); } };
 function setupChannel(dc, gen) {
-  const alive = () => gen === S.gen;
+  const alive = () => gen === S.gen; // and nothing the PC sends may break the page
   dc.binaryType = "arraybuffer";
   if (dc.label === "ctl") {
     S.ctl = dc;
     const hi = () => { sendSettings(); ctl({ cmd: "sharp", on: !!Prefs.get("crisp") }); };
     dc.onopen = () => { if (alive()) hi(); };
     if (dc.readyState === "open") hi();
-    dc.onmessage = (e) => { if (!alive()) return; let m; try { m = JSON.parse(e.data); } catch { return; } onCtl(m); };
+    dc.onmessage = (e) => { if (!alive()) return; safely("message", () => { const m = JSON.parse(e.data); if (m && typeof m === "object") onCtl(m); }); };
     dc.onclose = () => { if (alive() && S.connected) autoRetry("The connection dropped."); };
-  } else if (dc.label === "sharp") { dc.onmessage = (e) => { if (alive()) sharpTile(e.data); };
+  } else if (dc.label === "sharp") { dc.onmessage = (e) => { if (alive()) safely("tile", () => sharpTile(e.data)); };
   } else if (dc.label === "input") { S.inp = dc; dc.onmessage = (e) => { if (alive()) onHostInput(e.data); }; }
   else if (dc.label === "keys") S.keys = dc;
   else if (dc.label === "vstream") {
@@ -1904,7 +1985,7 @@ function setupChannel(dc, gen) {
   }
   else if (dc.label === "file") {
     S.file = dc;
-    dc.onmessage = (e) => { if (alive()) onFileMsg(e); };
+    dc.onmessage = (e) => { if (alive()) safely("file message", () => onFileMsg(e)); };
     dc.onopen = () => { if (alive() && Panels.isOpen("files")) Files.open(); };
     dc.onclose = () => { if (alive()) Xfer.reset("The file connection closed."); };
   }
@@ -1916,23 +1997,26 @@ function onCtl(m) {
     case "tiles": sharpReset(m); break;
     case "stale": sharpStale(m); break;
     case "ocr": onReadText(m); break;
-    case "clip": onHostClip(String(m.text ?? "")); break;
+    case "clip": // long text comes in parts
+      S.clipParts += String(m.text ?? ""); if (m.more && S.clipParts.length < CLIP_MAX) break;
+      onHostClip(S.clipParts); S.clipParts = ""; break;
     case "shape": setCursorShape(m); break;
     case "hstats": S.hstats = m; break;
     case "pong": if (typeof m.ts === "number") S.ctlRtt = Math.max(0, now() - m.ts); break;
-    case "log": LOGS[m.which === "agent" ? "agent" : m.which === "service" ? "service" : m.which] = String(m.data ?? ""); renderLogs(); break;
+    case "log": LOGS[m.which === "service" ? "service" : "agent"] = String(m.data ?? ""); renderLogs(); break;
     case "chat": if (Chat.id) pollChat(); else notify(`${S.host?.name || "They"} sent a chat message. It's under Share.`, { ms: 6000 }); break;
     case "bye": onBye(String(m.reason || "")); break;
   }
 }
 function onInfo(m) {
   const prevViewers = S.info ? S.viewers : null;
+  if (!Array.isArray(m.monitors)) m.monitors = []; m.monitors = m.monitors.filter((x) => x && x.w > 0 && x.h > 0);
   S.info = m; S.viewers = m.viewers || 0;
   // WebCodecs: the encoded resolution changed (monitor switch or Max-resolution
   // change), so rebuild the decoder to reconfigure for the new size on the next keyframe.
   if (S.vstream && WC.dec && (m.outw !== WC.resW || m.outh !== WC.resH)) wcResetDecoder();
   WC.resW = m.outw; WC.resH = m.outh;
-  if (Array.isArray(m.monitors)) HostPref.set(S.host.id, { mons: m.monitors.map(({ i, w, h }) => ({ i, w, h })) });
+  HostPref.set(S.host.id, { mons: m.monitors.map(({ i, w, h }) => ({ i, w, h })) });
   if (S.switching) { S.switching = false; notifyClear(S.switchMsg); }
   invalidate();
   if (S.sent) {
@@ -1942,8 +2026,10 @@ function onInfo(m) {
       const same = st.fps === S.sent.fps && st.kbps === S.sent.kbps && st.maxw === S.sent.maxw && st.monitor === S.sent.monitor && !!st.audio === S.sent.audio;
       if (same) S.awaitEcho = 0;
       else if (!S.awaitEcho || now() - S.awaitEcho > 3000) {
+        const gone = st.monitor !== S.sent.monitor && !m.monitors.some((x) => x.i === S.sent.monitor) && S.sent.monitor;
         S.sent = { fps: st.fps, kbps: st.kbps, maxw: st.maxw, maxh: st.maxh, monitor: st.monitor, audio: !!st.audio }; S.awaitEcho = 0;
-        notify(`Someone else watching changed the stream to ${st.fps} fps, ${fmtMbps(st.kbps)}. Change a setting to take it back.`, { level: "warn", ms: 6000 });
+        if (gone) { HostPref.set(S.host.id, { monitor: st.monitor }); notify(`Monitor ${gone + 1} isn't there any more, so this is monitor ${st.monitor + 1}.`, { level: "warn", ms: 6000 }); }
+        else if (S.viewers > 1) notify(`Someone else watching changed the stream to ${st.fps} fps, ${fmtMbps(st.kbps)}. Change a setting to take it back.`, { level: "warn", ms: 6000 });
       }
     }
   }
@@ -1986,7 +2072,7 @@ function toggleBlock() {
 }
 function renderTheirClip() {
   const b = $("theirClip");
-  b.textContent = S.hostClip || "Nothing copied on their PC yet.";
+  b.textContent = S.hostClip.length > 5000 ? S.hostClip.slice(0, 5000) + `\n… and ${(S.hostClip.length - 5000).toLocaleString()} more characters` : S.hostClip || "Nothing copied on their PC yet.";
   b.classList.toggle("empty-clip", !S.hostClip);
 }
 function onHostClip(text) {
@@ -1995,16 +2081,29 @@ function onHostClip(text) {
   const fail = () => {
     if (S.clipWriteNoticed) return;
     S.clipWriteNoticed = true;
-    notify("Their PC copied some text. Open More, Clipboard to copy it here.", { ms: 5000 });
+    notify("Their PC copied some text. Open Share to copy it here.", { ms: 5000 });
   };
   if (document.hasFocus() && navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(fail); else fail();
 }
 function clipNotice() {
   if (S.clipNoticed) return;
   S.clipNoticed = true;
-  notify("This browser doesn't let pages read your clipboard. Paste into the Clipboard box in More, then tap Send.", { level: "warn", ms: 7000 });
+  notify("This browser doesn't let pages read your clipboard. Paste into the box under Share, then tap Send.", { level: "warn", ms: 7000 });
 }
-function pushClip(t) { ctl({ cmd: "clip", text: t }); S.hostClip = t; renderTheirClip(); }
+const CLIP_MAX = 1e6, CLIP_PART = 10000; // one message may be 64 KB at most, whatever is in it
+// Sends text to their clipboard, in parts if it's long. Says so and returns false when it can't.
+function pushClip(t) {
+  const old = !S.info?.version || verLt(S.info.version, "0.3.16");
+  if (t.length > CLIP_MAX || (old && new TextEncoder().encode(JSON.stringify(t)).length > 60000)) {
+    notify(`That's too much text for the clipboard${old && t.length <= CLIP_MAX ? " with the version on that PC. It updates by itself" : ""}. Send it as a file instead.`, { level: "warn", ms: 6000 }); return false;
+  }
+  if (old) ctl({ cmd: "clip", text: t });
+  else for (let i = 0; ;) {
+    let n = Math.min(i + CLIP_PART, t.length); if (n < t.length && /[\ud800-\udbff]/.test(t[n - 1])) n--; // never through the middle of an emoji
+    ctl({ cmd: "clip", text: t.slice(i, n), more: n < t.length }); i = n; if (i >= t.length) break;
+  }
+  S.hostClip = t; renderTheirClip(); return true;
+}
 const clipPaused = () => { if (!S.info?.secure) return false; notify("Clipboard is paused while a secure screen is showing.", { level: "warn" }); return true; };
 async function sendMyClipboard() {
   if (clipPaused()) return;
@@ -2012,14 +2111,15 @@ async function sendMyClipboard() {
   try {
     const t = await navigator.clipboard.readText();
     if (!t) { notify("Your clipboard has no text to send."); return; }
-    pushClip(t); notify("Sent your clipboard. Paste on their PC with Ctrl+V.");
+    if (pushClip(t)) notify("Sent your clipboard. Paste on their PC with Ctrl+V.");
   } catch { clipNotice(); Panels.open("share"); $("clipIn").focus(); }
 }
 function sendTypedClip() {
   if (clipPaused()) return;
   const t = $("clipIn").value;
   if (!t) { notify("Type or paste some text first."); return; }
-  pushClip(t); $("clipIn").value = ""; notify("Sent. Paste on their PC with Ctrl+V.");
+  if (!pushClip(t)) return;
+  $("clipIn").value = ""; notify("Sent. Paste on their PC with Ctrl+V.");
 }
 async function copyTheirClip() {
   if (!S.hostClip) { notify("Nothing copied on their PC yet."); return; }
@@ -2037,13 +2137,18 @@ function setCursorShape(m) {
   try {
     let c = CursorCache.get(m.id);
     if (!c) {
-      if (!m.rgba || !(m.w > 0) || !(m.h > 0) || m.w > 256 || m.h > 256) return;
-      const bin = atob(m.rgba), arr = new Uint8ClampedArray(bin.length); // throws on bad base64
-      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-      if (arr.length !== m.w * m.h * 4) return;
-      const cv = document.createElement("canvas"); cv.width = m.w; cv.height = m.h;
-      cv.getContext("2d").putImageData(new ImageData(arr, m.w, m.h), 0, 0);
-      const url = cv.toDataURL(), hx = clamp(m.hx | 0, 0, m.w - 1), hy = clamp(m.hy | 0, 0, m.h - 1);
+      if (!(m.rgba || m.png) || !(m.w > 0) || !(m.h > 0) || m.w > 256 || m.h > 256) return;
+      const bin = atob(m.rgba || m.png); // throws on bad base64
+      let url = "data:image/png;base64," + m.png; // an enlarged pointer
+      if (m.rgba) {
+        const arr = new Uint8ClampedArray(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        if (arr.length !== m.w * m.h * 4) return;
+        const cv = document.createElement("canvas"); cv.width = m.w; cv.height = m.h;
+        cv.getContext("2d").putImageData(new ImageData(arr, m.w, m.h), 0, 0);
+        url = cv.toDataURL();
+      }
+      const hx = clamp(m.hx | 0, 0, m.w - 1), hy = clamp(m.hy | 0, 0, m.h - 1);
       c = { url, w: m.w, h: m.h, hx, hy, css: m.w <= 128 && m.h <= 128 ? `url(${url}) ${hx} ${hy}, default` : "default" };
       if (CursorCache.size >= 64) CursorCache.delete(CursorCache.keys().next().value);
       CursorCache.set(m.id, c);
@@ -2145,7 +2250,10 @@ function sendRel(dx, dy) {
 function sendButton(btn, down, pos) { sendKeys(pack(3, "BBBHH", btn, down ? 1 : 0, pos ? 1 : 0, pos ? pos[0] : 0, pos ? pos[1] : 0)); }
 function sendWheel(dy, dx) { sendKeys(pack(4, "hh", dy, dx)); }
 function sendKey(sc, down) { sendKeys(pack(5, "BH", down ? 1 : 0, sc)); }
-function sendText(t) { const u = new TextEncoder().encode(t), b = new Uint8Array(u.length + 1); b[0] = 6; b.set(u, 1); sendKeys(b.buffer); }
+function sendText(t) { // the PC takes at most 8 KB at a time
+  const cs = [...t];
+  for (let i = 0; i < cs.length; i += 1500) { const u = new TextEncoder().encode(cs.slice(i, i + 1500).join("")), b = new Uint8Array(u.length + 1); b[0] = 6; b.set(u, 1); sendKeys(b.buffer); }
+}
 function flushWheel() {
   const dy = Math.trunc(S.wheel.y), dx = Math.trunc(S.wheel.x);
   if (dy || dx) { S.wheel.y -= dy; S.wheel.x -= dx; sendWheel(dy, dx); }
@@ -2192,7 +2300,7 @@ const active = () => inSession && S.connected;
 addEventListener("keydown", (e) => {
   if (!inSession || e.target.closest?.("dialog")) return;
   if (e.key === "Escape") { Tip.hide(); if (closeChrome()) { e.preventDefault(); refocus(); return; } }
-  if (e.ctrlKey && e.altKey && e.shiftKey && HK_BY_CODE[e.code]) {
+  if (e.ctrlKey && e.altKey && e.shiftKey && HK_BY_CODE[e.code] && !e.getModifierState?.("AltGraph")) { // AltGr types letters
     e.preventDefault(); e.stopPropagation();
     releaseSent();
     if (!e.repeat) HK_BY_CODE[e.code].run();
@@ -2208,7 +2316,7 @@ addEventListener("keydown", (e) => {
       let late = false;
       sleep(150).then(() => { late = true; });
       gateOn(Promise.race([
-        navigator.clipboard.readText().then((t) => { if (!late && t && t !== S.hostClip) { pushClip(t); return sleep(60); } }),
+        navigator.clipboard.readText().then((t) => { if (!late && t && t !== S.hostClip && pushClip(t)) return sleep(60 + Math.min(t.length / 1000, 400)); }),
         sleep(150),
       ]).catch(() => clipNotice()));
     } else clipNotice();
@@ -2331,9 +2439,6 @@ function mouseButton(e, isDown) {
 surfOn("contextmenu", (e) => e.preventDefault());
 surfOn("auxclick", (e) => e.preventDefault());
 for (const ev of ["mousedown", "mouseup"]) addEventListener(ev, (e) => { if (active() && e.button > 2 && isSurface(e.target)) e.preventDefault(); });
-session.addEventListener("pointermove", (e) => {
-  if (e.pointerType === "touch" || document.pointerLockElement) return;
-});
 surfOn("pointermove", (e) => {
   if (e.pointerType === "touch" || !active()) return;
   S.lastPointer = "mouse";
@@ -2366,6 +2471,10 @@ addEventListener("pointerup", (e) => {
   if (e.pointerType === "touch") return;
   if (S.eatUntilUp) { S.eatUntilUp = false; return; }
   mouseButton(e, false);
+});
+addEventListener("pointercancel", (e) => { // the browser took the pointer away: let go of everything
+  if (e.pointerType === "touch") return;
+  S.eatUntilUp = false; for (const b of S.btnDown) sendButton(b, false); S.btnDown.clear();
 });
 surfOn("wheel", (e) => {
   if (!active()) return;
@@ -2589,7 +2698,7 @@ new ResizeObserver(() => session.style.setProperty("--bar-h", bar.offsetHeight +
 
 // floating handle (touch devices)
 const fab = $("fab");
-const Fab = { pos: Store.get("fab", { fx: 1, fy: 1 }), drag: null, dragged: false, b: null };
+const Fab = { pos: ((f) => f.fx >= 0 && f.fx <= 1 && f.fy >= 0 && f.fy <= 1 ? f : { fx: 1, fy: 1 })(Store.get("fab", {})), drag: null, dragged: false, b: null };
 function syncFab() { fab.hidden = !(touchOnly && inSession && !S.barOpen && !S.kbOpen); if (!fab.hidden) { Fab.b = null; placeFab(); } }
 // safe-area insets + handle size are measured once per resize, never during a drag
 function fabBounds() {
@@ -2744,18 +2853,20 @@ $("coach").addEventListener("close", () => Store.set("coach", true));
 const Sharp = { w: 0, h: 0, cols: 0, size: 128, min: [], have: new Set(), base: 0, ctx: null };
 function sharpClear() { const c = $("sharp"); c.width = c.height = 1; Sharp.w = 0; Sharp.min = []; Sharp.have.clear(); }
 function sharpReset(m) {
+  if (!(m.w > 0 && m.h > 0 && m.w <= 16384 && m.h <= 16384 && m.size >= 16)) return sharpClear();
   const c = $("sharp"); c.width = m.w; c.height = m.h; // also clears it
   Object.assign(Sharp, { w: m.w, h: m.h, size: m.size, cols: Math.ceil(m.w / m.size), min: [], base: m.g, ctx: c.getContext("2d") });
   Sharp.have.clear();
 }
 function sharpStale(m) {
   if (!Sharp.w) return;
-  for (const i of m.i) {
+  for (const i of Array.isArray(m.i) ? m.i : []) {
     Sharp.min[i] = m.g;
     if (Sharp.have.delete(i)) Sharp.ctx.clearRect(i % Sharp.cols * Sharp.size, Math.floor(i / Sharp.cols) * Sharp.size, Sharp.size, Sharp.size);
   }
 }
 async function sharpTile(buf) {
+  if (!(buf instanceof ArrayBuffer) || buf.byteLength < 14) return;
   const d = new DataView(buf), g = d.getUint32(0, true), i = d.getUint16(4, true), base = Sharp.base;
   const old = () => !Sharp.w || base !== Sharp.base || g < Sharp.base || g < (Sharp.min[i] || 0);
   if (old()) return;
@@ -2813,7 +2924,7 @@ function onReadText(m) {
   notifyClear();
   if (m.err || !m.text) { notify(m.err || "No text found there.", { level: "warn", ms: 5000 }); return; }
   const d = $("gen"), t = el("textarea", { rows: Math.min(12, m.text.split("\n").length + 1), spellcheck: "false", "aria-label": "Text from their screen" }); t.value = m.text;
-  d.replaceChildren(el("h2", { class: "dtitle", text: "Text from their screen" }), el("p", { class: "dmsg", text: "Check it against the screen. Small print can be misread." }), t,
+  d.replaceChildren(el("h2", { class: "dtitle", id: "genT", text: "Text from their screen" }), el("p", { class: "dmsg", text: "Check it against the screen. Small print can be misread." }), t,
     el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn", text: "Close", on: { click: () => d.close() } }),
       el("button", { type: "button", class: "btn pri", text: "Copy", on: { click: () => navigator.clipboard.writeText(t.value).then(() => { d.close(); notify("Copied"); }, () => { t.select(); notify("Couldn't copy. Select it instead.", { level: "warn" }); }) } })));
   if (!d.open) d.showModal();
@@ -2826,9 +2937,10 @@ function toggleRec() {
   const type = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/webm;codecs=vp9,opus", "video/webm"].find((t) => window.MediaRecorder?.isTypeSupported(t));
   if (!type) { notify("This browser can't record video.", { level: "warn" }); return; }
   let mr; try { mr = new MediaRecorder(new MediaStream([...v.getVideoTracks(), ...au]), { mimeType: type, videoBitsPerSecond: 6e6 }); mr.start(1000); } catch (e) { notify("Couldn't start recording. " + e.message, { level: "error" }); return; }
-  const parts = [], at = now(), name = `${safeName(S.host.name)} ${new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-")}.${type.startsWith("video/mp4") ? "mp4" : "webm"}`;
+  const parts = [], at = now(), name = `${safeName(S.host.name)} ${stamp(new Date())}.${type.startsWith("video/mp4") ? "mp4" : "webm"}`;
   mr.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
   mr.onstop = () => { if (own) for (const t of v.getVideoTracks()) t.stop(); if (parts.length) { saveBlob(new Blob(parts, { type: type.split(";")[0] }), name); notify("Recording saved"); } };
+  mr.onerror = (e) => { if (Rec.mr === mr) { stopRec(); notify("The recording stopped early. " + (e.error?.message || ""), { level: "warn", ms: 6000 }); } };
   const show = () => { const s = Math.floor((now() - at) / 1000); $("recT").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
   Rec.mr = mr; Rec.t = setInterval(show, 1000); show(); $("recPill").hidden = false;
   ctl({ cmd: "rec", on: true }); closeChrome();
@@ -2840,10 +2952,10 @@ function screenshot() {
   const c = document.createElement("canvas"), g = c.getContext("2d");
   c.width = Sharp.w || mediaW(); c.height = Sharp.h || mediaH();
   g.drawImage(MEDIA, 0, 0, c.width, c.height); if (Sharp.w) g.drawImage($("sharp"), 0, 0);
-  const d = new Date(), p = (n) => String(n).padStart(2, "0");
-  const name = `${safeName(S.host.name)}-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}.png`;
+  const name = `${safeName(S.host.name)} ${stamp(new Date())}.png`;
   c.toBlob((b) => { if (b) { saveBlob(b, name); notify("Screenshot saved"); } }, "image/png");
 }
+const stamp = (d) => { const p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`; }; // this device's clock
 const safeName = (s) => String(s).replace(/[\\/:*?"<>|]+/g, "_").trim() || "pc";
 function saveBlob(b, name) {
   const a = el("a", { href: URL.createObjectURL(b), download: name });
@@ -2861,9 +2973,10 @@ function fmtDate(sec) {
 }
 const joinPath = (dir, name) => dir.replace(/\\+$/, "") + "\\" + name;
 const baseName = (p) => p.replace(/\\+$/, "").split("\\").pop() || p;
+const FMAX = 3000; // rows, so a huge folder can't freeze a phone
 const Files = {
-  path: null,
-  reset() { this.path = null; $("flist").replaceChildren(); $("fcrumbs").replaceChildren(); this.syncUpload(); },
+  path: null, parts: null,
+  reset() { this.path = this.parts = null; $("flist").replaceChildren(); $("fcrumbs").replaceChildren(); this.syncUpload(); },
   canUploadHere() { return !!this.path && this.path !== "drives"; },
   uploadDir() { return this.canUploadHere() ? this.path : ""; },
   syncUpload() { $("bUploadT").textContent = this.canUploadHere() ? "Upload here" : "Upload to Downloads"; },
@@ -2871,23 +2984,30 @@ const Files = {
   note(text, bad) { $("flist").replaceChildren(el("p", { class: "fnote" + (bad ? " bad" : ""), text })); },
   ls(p) {
     if (S.file?.readyState !== "open") { this.note("Waiting for the file connection…"); return; }
-    this.note("Loading…");
+    this.note("Loading…"); this.parts = null;
     S.file.send(JSON.stringify({ ls: p }));
   },
   onList(m) {
+    if (typeof m.ls !== "string") return;
+    if (m.more || this.parts) { // a big folder comes in parts
+      if (!this.parts || this.parts.ls !== m.ls) this.parts = { ls: m.ls, all: [] };
+      this.parts.all.push(...(m.entries || [])); if (m.more) return this.note(`Loading… ${this.parts.all.length.toLocaleString()} so far`);
+      m.entries = this.parts.all; this.parts = null;
+    }
     this.path = m.ls;
     if (!m.error) HostPref.set(S.host.id, { fpath: m.ls });
     this.syncUpload(); this.crumbs(m.ls);
     const frag = document.createDocumentFragment(), drives = m.ls === "drives";
     if (m.error) frag.append(el("p", { class: "fnote bad", role: "alert", text: m.error }));
     if (!drives) frag.append(this.row("folder-up", "Up one level", "", () => this.ls(m.parent || "drives")));
-    const ents = m.entries || [];
+    const ents = (Array.isArray(m.entries) ? m.entries : []).filter((x) => x && typeof x.name === "string"), rest = ents.splice(FMAX);
     if (!ents.length && !m.error) frag.append(el("p", { class: "fnote", text: "This folder is empty." }));
     for (const en of ents) {
       const full = drives ? en.name : joinPath(m.ls, en.name);
       const meta = en.dir ? (drives ? "" : fmtDate(en.mod)) : [fmtSize(en.size), fmtDate(en.mod)].filter(Boolean).join(" · ");
       frag.append(this.row(en.dir ? "folder" : "file", en.name, meta, () => en.dir ? this.ls(full) : download(full, en.name, en.size), en.dir));
     }
+    if (rest.length) frag.append(el("p", { class: "fnote", text: `Showing the first ${FMAX.toLocaleString()}. ${rest.length.toLocaleString()} more aren't listed.` }));
     $("flist").replaceChildren(frag);
     $("p-files").scrollTop = 0;
   },
@@ -2928,8 +3048,10 @@ async function download(path, name, size) {
 function onFileMsg(e) {
   if (typeof e.data !== "string") { Xfer.onChunk(e.data); return; }
   let m; try { m = JSON.parse(e.data); } catch { return; }
-  if (m.ls !== undefined) Files.onList(m);
-  else if (m.meta !== undefined) Xfer.onMeta(m);
+  if (!m || typeof m !== "object") return;
+  if (m.ls !== undefined) { Files.onList(m); return; }
+  if (m.id && m.id !== Xfer.cur?.id) return; // a late word about a transfer that was cancelled
+  if (m.meta !== undefined) Xfer.onMeta(m);
   else if (m.end) Xfer.onEnd();
   else if (m.put_ok !== undefined) Xfer.onPutOk(m);
   else if (m.error) Xfer.onError(String(m.error));
@@ -2937,8 +3059,8 @@ function onFileMsg(e) {
 
 // ---------------------------------------------------------------- transfer queue (one at a time)
 const Xfer = {
-  q: [], cur: null, n: 0, done: 0, idx: 0, gen: 0, timer: 0,
-  add(tasks) { this.q.push(...tasks); this.n += tasks.length; this.pump(); },
+  q: [], cur: null, n: 0, done: 0, idx: 0, gen: 0, timer: 0, lastId: 0,
+  add(tasks) { for (const t of tasks) t.id = ++this.lastId; this.q.push(...tasks); this.n += tasks.length; this.pump(); },
   async pump() {
     if (this.cur || !this.q.length) return;
     const gen = this.gen, t = (this.cur = this.q.shift());
@@ -2967,7 +3089,7 @@ const Xfer = {
     if (dc?.readyState !== "open") throw new Error(`Couldn't send ${f.name}. The file connection isn't ready.`);
     t.size = f.size; t.off = 0;
     dc.bufferedAmountLowThreshold = 1 << 20;
-    dc.send(JSON.stringify(t.dir ? { put: f.name, size: f.size, dir: t.dir } : { put: f.name, size: f.size }));
+    dc.send(JSON.stringify({ put: f.name, size: f.size, dir: t.dir || undefined, id: t.id }));
     const CH = 64 * 1024;
     while (t.off < f.size) {
       if (dc.bufferedAmount > 4 << 20) await new Promise((r) => { dc.onbufferedamountlow = r; t.wake = r; });
@@ -2993,7 +3115,7 @@ const Xfer = {
     const dc = S.file;
     if (dc?.readyState !== "open") throw new Error(`Couldn't download ${t.name}. The file connection isn't ready.`);
     t.got = 0; t.meta = false; t.parts = []; t.wchain = Promise.resolve();
-    dc.send(JSON.stringify({ get: t.path }));
+    dc.send(JSON.stringify({ get: t.path, id: t.id }));
     await t.settled;
   },
   onMeta(m) { const t = this.cur; if (t?.kind !== "get" || t.cancelled) return; t.meta = true; t.name = m.meta || t.name; t.size = m.size; t.got = 0; },
@@ -3016,7 +3138,7 @@ const Xfer = {
       t.res();
     } catch (e) { t.rej(new Error(`Couldn't save ${t.name}. ${e.message}`)); }
   },
-  onPutOk(m) { const t = this.cur; if (t?.kind === "put") t.res(m); },
+  onPutOk(m) { const t = this.cur; if (t?.kind === "put" && t.sentAll) t.res(m); },
   onError(msg) { const t = this.cur; if (t && !t.cancelled) { t.err = new Error(msg); t.rej(t.err); } else notify(msg, { level: "error" }); },
   cancel() {
     const t = this.cur; if (!t) return;
@@ -3233,9 +3355,9 @@ function init() {
   if (touchOnly) for (const b of $$('[data-act="game"]')) b.hidden = true;
   if (!hasTouch) for (const b of $$('[data-act="kbd"]')) b.hidden = true;
   buildXkeys();
-  const m = location.hash.match(/^#host=(.+)$/);
-  if (PANE && m && token) { startSession({ id: decodeURIComponent(m[1]), name: PANE }); return; }
-  if (m) { resumeId = decodeURIComponent(m[1]); history.replaceState(null, "", location.pathname + location.search); }
+  if (PANE) { if (token && paneHost()) signedIn(); else show("login"); return; }
+  if (hashHost()) resumeId = hashHost();
+  if (location.hash || history.state) history.replaceState(null, "", location.pathname + location.search);
   show(token ? "hosts" : "login");
 }
 init();

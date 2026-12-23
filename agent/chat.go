@@ -156,6 +156,7 @@ func (c *ChatWin) loop() {
 	c.input = child("EDIT", "", 0x00010000|0x0080, chatIDInput)
 	c.button = child("BUTTON", "Send", 0x00010000, chatIDSend)
 	procSendMessageW.Call(c.input, emLimitText, chatMaxText, 0)
+	procSendMessageW.Call(c.log, emLimitText, 0x7FFFFFFE, 0) // or it stops taking text after about 30,000 characters
 	c.layout(hwnd)
 	c.mu.Lock()
 	c.hwnd = hwnd

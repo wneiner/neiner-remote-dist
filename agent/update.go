@@ -5,12 +5,10 @@ package main
 // Self-update: the host checks a signed manifest on the Worker, downloads a new
 // build, verifies an Ed25519 signature AND the SHA-256, then swaps itself while
 // no one is connected. The signature is the trust anchor: a compromised Worker or
-// R2 bucket cannot push an unsigned binary to a SYSTEM service.
+// download site cannot push an unsigned binary to a SYSTEM service.
 //
-// Release flow (run the NEW build's exe):
-//   neiner-remote.exe keygen                 -> prints a keypair (once)
-//   neiner-remote.exe release <exe> <priv>   -> writes manifest.json
-// then upload the exe (as "neiner-remote.exe") and manifest.json to the R2 bucket.
+// Releases are made by GitHub Actions (.github/workflows/release.yml) with tools/keygen and
+// tools/sign; "keygen" and "release" below do the same by hand.
 
 import (
 	"crypto/ed25519"
@@ -117,7 +115,7 @@ func checkAndStage(cfg *Config) (string, error) {
 	if !ed25519.Verify(ed25519.PublicKey(pub), updateMsg(m.Version, m.SHA256), sig) {
 		return "", fmt.Errorf("update signature INVALID for %s - refusing", m.Version)
 	}
-	binResp, err := httpGetAuth(base+"/api/agent/bin", cfg.key(), 5*time.Minute)
+	binResp, err := httpGetAuth(base+"/api/agent/bin", cfg.key(), 30*time.Minute)
 	if err != nil {
 		return "", err
 	}
@@ -319,6 +317,6 @@ func doRelease(exePath, privB64 string) {
 		fmt.Println("write manifest:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("Signed release %s\n  sha256: %s\n  manifest: %s\n\nUpload BOTH to your R2 bucket (exact names):\n  - %s  ->  neiner-remote.exe\n  - %s  ->  manifest.json\n",
+	fmt.Printf("Signed release %s\n  sha256: %s\n  manifest: %s\n\nPublish BOTH together under these names:\n  - %s  ->  neiner-remote.exe\n  - %s  ->  manifest.json\n",
 		version, hexsum, out, exePath, out)
 }

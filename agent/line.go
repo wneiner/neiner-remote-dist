@@ -120,8 +120,10 @@ func holdLine(cfg *Config, st *Streamer, up func(), handle func(hostMsgs)) error
 		case <-t.C:
 		}
 		now := time.Now().Round(0) // wall clock: it keeps counting while the PC sleeps
-		if now.Sub(prev.Round(0)) > 6*step {
+		if d := now.Sub(prev.Round(0)); d > 6*step {
 			return errors.New("the PC was asleep")
+		} else if d < -step { // all the waiting below counts on this clock
+			return errors.New("the PC's clock was set back")
 		}
 		prev = now
 		if now.Sub(time.Unix(0, heard.Load())) > lineQuiet {
@@ -180,6 +182,7 @@ func talkToServer(sig *Signal, cfg *Config, st *Streamer, handle func(hostMsgs))
 			wait := min(time.Second<<min(fails-1, 6), 15*time.Second)
 			if strings.Contains(err.Error(), "HTTP 401") && fails > 5 {
 				wait = 2 * time.Minute // removed from the dashboard, or the key was retired
+				theTray.SetStatus(trayRemoved)
 			}
 			time.Sleep(wait)
 			continue

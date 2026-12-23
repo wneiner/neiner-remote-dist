@@ -140,7 +140,6 @@ static std::atomic<int> g_newKbps{0};
 // when DXGI refuses or only delivers black.
 static struct Grab {
     CRITICAL_SECTION cs;
-    bool init = false;
     HANDLE th = nullptr, req = nullptr, done = nullptr;
     HBITMAP bmp = nullptr;
     int left = 0, top = 0, w = 0, h = 0;
@@ -247,13 +246,13 @@ static DWORD WINAPI grab_thread(LPVOID) {
 // grab_secure copies the current input desktop (any desktop) into bmp.
 // Returns TRUE on success; err/desk report what happened.
 static BOOL grab_secure(HBITMAP bmp, int left, int top, int w, int h, DWORD* err, char* desk, int deskn) {
-    if (!G.init) {
+    static std::once_flag once;                      // a quick look and a session may start at the same moment
+    std::call_once(once, [] {
         InitializeCriticalSection(&G.cs);
         G.req = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         G.done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         G.th = CreateThread(nullptr, 0, grab_thread, nullptr, 0, nullptr);
-        G.init = true;
-    }
+    });
     EnterCriticalSection(&G.cs);
     G.bmp = bmp; G.left = left; G.top = top; G.w = w; G.h = h;
     ResetEvent(G.done);

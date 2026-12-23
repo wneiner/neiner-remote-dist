@@ -7,13 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/pion/webrtc/v4"
@@ -74,21 +75,38 @@ func cleanName(n string) string {
 		}
 		return r
 	}, n)
-	if n == "" || n == "." || n == ".." {
+	n = strings.TrimRight(n, ". ") // Windows drops these, and "a." would then be some other file
+	if r := []rune(n); len(r) > 180 {
+		ext := []rune(filepath.Ext(n))
+		if len(ext) > 20 {
+			ext = nil
+		}
+		n = string(r[:180-len(ext)]) + string(ext)
+	}
+	if n == "" {
 		n = "upload.bin"
+	}
+	if reservedName.MatchString(n) { // NUL.txt is not a file but a hole: what's sent there is gone
+		n = "_" + n
 	}
 	return n
 }
 
-func uniquePath(dir, name string) string {
-	p := filepath.Join(dir, name)
+var reservedName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$)(\.|$)`)
+
+// createNew makes a file that wasn't there yet: name, or "name (1)", "name (2)"...
+func createNew(dir, name string) (*os.File, string, error) {
 	ext := filepath.Ext(name)
 	base := strings.TrimSuffix(name, ext)
-	for i := 1; ; i++ {
-		if _, err := os.Stat(p); os.IsNotExist(err) {
-			return p
+	for i := 0; ; i++ {
+		p := filepath.Join(dir, name)
+		if i > 0 {
+			p = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", base, i, ext))
 		}
-		p = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", base, i, ext))
+		f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o666)
+		if err == nil || !os.IsExist(err) || i >= 999 {
+			return f, p, err
+		}
 	}
 }
 
@@ -124,6 +142,9 @@ func humanErr(err error) string {
 //	browser -> host: {"get":path}   host -> browser: {"meta":name,"size":n}, chunks..., {"end":true}
 //	browser -> host: {"ls":path}    host -> browser: {"ls":path,"parent":p,"entries":[...]}
 //	browser -> host: {"cancel":true} aborts the current upload (partial file deleted) and download
+//
+// put and get may carry an "id", which comes back in every answer about that transfer. A listing
+// too big for one message comes in several, all but the last with "more":true.
 type FileChannel struct {
 	dc *webrtc.DataChannel
 
@@ -133,11 +154,12 @@ type FileChannel struct {
 	path string
 	got  int64
 	want int64
+	upID int64
 
 	// download state
-	dlBusy   atomic.Bool
 	dlMu     sync.Mutex
-	dlCancel chan struct{}
+	dlCancel chan struct{} // nil when none is running or it was just cancelled
+	dlDone   chan struct{} // closed when the latest one has really stopped
 	done     chan struct{} // closed when the channel closes
 	doneOnce sync.Once
 	low      chan struct{}
@@ -167,7 +189,8 @@ func (fc *FileChannel) abortUpload() {
 	defer fc.upMu.Unlock()
 	if fc.f != nil {
 		fc.f.Close()
-		os.Remove(fc.path)
+		p := fc.path
+		asUser(func() { os.Remove(p) }) // like creating it: never more than the signed-in user may do
 		fc.f = nil
 	}
 }
@@ -184,6 +207,7 @@ func (fc *FileChannel) cancelDownload() {
 func (fc *FileChannel) onMessage(m webrtc.DataChannelMessage) {
 	if !m.IsString {
 		fc.upMu.Lock()
+		id := fc.upID
 		var failed error
 		if fc.f != nil {
 			n, err := fc.f.Write(m.Data)
@@ -195,7 +219,7 @@ func (fc *FileChannel) onMessage(m webrtc.DataChannelMessage) {
 		fc.upMu.Unlock()
 		if failed != nil {
 			fc.abortUpload()
-			fc.sendJSON(map[string]any{"error": "Couldn't save the file: " + humanErr(failed)})
+			fc.fail(id, "Couldn't save the file: "+humanErr(failed))
 		}
 		return
 	}
@@ -207,6 +231,7 @@ func (fc *FileChannel) onMessage(m webrtc.DataChannelMessage) {
 		Cancel bool    `json:"cancel"`
 		Get    string  `json:"get"`
 		Ls     *string `json:"ls"`
+		ID     int64   `json:"id"`
 	}
 	if json.Unmarshal(m.Data, &req) != nil {
 		return
@@ -228,19 +253,18 @@ func (fc *FileChannel) onMessage(m webrtc.DataChannelMessage) {
 			if err = os.MkdirAll(dir, 0o755); err != nil {
 				return
 			}
-			p = uniquePath(dir, cleanName(req.Put))
-			f, err = os.Create(p)
+			f, p, err = createNew(dir, cleanName(req.Put))
 		})
 		if err != nil {
-			fc.sendJSON(map[string]any{"error": "Couldn't save the file: " + humanErr(err)})
+			fc.fail(req.ID, "Couldn't save the file: "+humanErr(err))
 			return
 		}
 		fc.upMu.Lock()
-		fc.f, fc.path, fc.got, fc.want = f, p, 0, req.Size
+		fc.f, fc.path, fc.got, fc.want, fc.upID = f, p, 0, req.Size, req.ID
 		fc.upMu.Unlock()
 	case req.End:
 		fc.upMu.Lock()
-		f, p, got, want := fc.f, fc.path, fc.got, fc.want
+		f, p, got, want, id := fc.f, fc.path, fc.got, fc.want, fc.upID
 		fc.f = nil
 		fc.upMu.Unlock()
 		if f == nil {
@@ -248,25 +272,30 @@ func (fc *FileChannel) onMessage(m webrtc.DataChannelMessage) {
 		}
 		cerr := f.Close()
 		if got != want || cerr != nil {
-			os.Remove(p)
-			fc.sendJSON(map[string]any{"error": "Upload incomplete, file was not saved"})
+			asUser(func() { os.Remove(p) })
+			fc.fail(id, "Upload incomplete, file was not saved")
 			return
 		}
-		fc.sendJSON(map[string]any{"put_ok": p, "name": filepath.Base(p)})
+		fc.sendJSON(map[string]any{"put_ok": p, "name": filepath.Base(p), "id": id})
 	case req.Ls != nil:
 		fc.list(*req.Ls)
 	case req.Get != "":
-		if !fc.dlBusy.CompareAndSwap(false, true) {
-			fc.sendJSON(map[string]any{"error": "Another download is in progress"})
+		cancel, done := make(chan struct{}), make(chan struct{})
+		fc.dlMu.Lock()
+		if fc.dlCancel != nil {
+			fc.dlMu.Unlock()
+			fc.fail(req.ID, "Another download is in progress")
 			return
 		}
-		cancel := make(chan struct{})
-		fc.dlMu.Lock()
-		fc.dlCancel = cancel
+		prev := fc.dlDone
+		fc.dlCancel, fc.dlDone = cancel, done
 		fc.dlMu.Unlock()
 		go func() {
-			defer fc.dlBusy.Store(false)
-			fc.send(req.Get, cancel)
+			defer close(done)
+			if prev != nil {
+				<-prev // one that was just cancelled needs a moment to notice
+			}
+			fc.send(req.Get, req.ID, cancel)
 			fc.dlMu.Lock()
 			if fc.dlCancel == cancel {
 				fc.dlCancel = nil
@@ -299,8 +328,8 @@ func (fc *FileChannel) list(p string) {
 				}
 			}
 		})
-		out["ls"], out["parent"], out["entries"] = "drives", "drives", ents
-		fc.sendJSON(out)
+		out["ls"], out["parent"] = "drives", "drives"
+		fc.sendList(out, ents)
 		return
 	}
 	var des []os.DirEntry
@@ -326,33 +355,58 @@ func (fc *FileChannel) list(p string) {
 	if len(p) <= 3 { // drive root: parent is the drive list
 		out["parent"] = "drives"
 	}
+	fc.sendList(out, ents)
+}
+
+// sendList sends a listing in messages of under 64 KB, the most the channel takes.
+func (fc *FileChannel) sendList(out map[string]any, ents []entry) {
+	if len(ents) > 20000 {
+		ents = ents[:20000]
+	}
+	from, size := 0, 0
+	for i := range ents {
+		b, _ := json.Marshal(ents[i])
+		if size += len(b) + 1; size > 48<<10 {
+			fc.sendJSON(map[string]any{"ls": out["ls"], "parent": out["parent"], "entries": ents[from:i], "more": true})
+			from, size = i, len(b)+1
+		}
+	}
+	if ents = ents[from:]; ents == nil {
+		ents = []entry{}
+	}
 	out["entries"] = ents
 	fc.sendJSON(out)
 }
 
+func (fc *FileChannel) fail(id int64, msg string) {
+	fc.sendJSON(map[string]any{"error": msg, "id": id})
+}
+
 func (fc *FileChannel) sendJSON(v any) {
 	b, _ := json.Marshal(v)
-	fc.dc.SendText(string(b))
+	if err := fc.dc.SendText(string(b)); err != nil {
+		log.Printf("files: %v (%d bytes)", err, len(b))
+	}
 }
 
 // send streams one file. It never blocks forever: it gives up when the channel closes,
 // the browser cancels, or the channel makes no progress for 15 s.
-func (fc *FileChannel) send(p string, cancel chan struct{}) {
+func (fc *FileChannel) send(p string, id int64, cancel chan struct{}) {
 	var f *os.File
 	var err error
 	asUser(func() { f, err = os.Open(p) }) // read at the signed-in user's privilege, not SYSTEM's
 	if err != nil {
-		fc.sendJSON(map[string]any{"error": humanErr(err)})
+		fc.fail(id, humanErr(err))
 		return
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
-		fc.sendJSON(map[string]any{"error": humanErr(err)})
+		fc.fail(id, humanErr(err))
 		return
 	}
 	if st.IsDir() {
-		fc.sendJSON(map[string]any{"error": "That's a folder. Open it and pick a file instead"})
+		fc.fail(id, "That's a folder. Open it and pick a file instead")
 		return
 	}
 	// drain a stale low-water signal from an earlier download
@@ -360,7 +414,7 @@ func (fc *FileChannel) send(p string, cancel chan struct{}) {
 	case <-fc.low:
 	default:
 	}
-	fc.sendJSON(map[string]any{"meta": filepath.Base(p), "size": st.Size()})
+	fc.sendJSON(map[string]any{"meta": filepath.Base(p), "size": st.Size(), "id": id})
 	buf := make([]byte, 60*1024)
 	for {
 		n, err := f.Read(buf)
@@ -373,7 +427,7 @@ func (fc *FileChannel) send(p string, cancel chan struct{}) {
 				case <-cancel:
 					return
 				case <-time.After(15 * time.Second):
-					fc.sendJSON(map[string]any{"error": "The download stalled. Please try again"})
+					fc.fail(id, "The download stalled. Please try again")
 					return
 				}
 			}
@@ -392,9 +446,9 @@ func (fc *FileChannel) send(p string, cancel chan struct{}) {
 			break
 		}
 		if err != nil {
-			fc.sendJSON(map[string]any{"error": humanErr(err)})
+			fc.fail(id, humanErr(err))
 			return
 		}
 	}
-	fc.sendJSON(map[string]any{"end": true})
+	fc.sendJSON(map[string]any{"end": true, "id": id})
 }

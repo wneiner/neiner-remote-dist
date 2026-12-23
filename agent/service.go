@@ -648,8 +648,12 @@ func sasPipeServer(stop chan struct{}) {
 			var n uint32
 			windows.ReadFile(h, buf, &n, nil)
 			if n > 0 && buf[0] == 'S' {
-				r, _, e := procSendSAS.Call(0)
-				log.Printf("SendSAS -> %v %v", r, e)
+				if err := procSendSAS.Find(); err != nil { // calling it anyway would end the service
+					log.Printf("SendSAS: %v", err)
+				} else {
+					r, _, e := procSendSAS.Call(0)
+					log.Printf("SendSAS -> %v %v", r, e)
+				}
 			}
 		}
 		windows.DisconnectNamedPipe(h)
