@@ -18,10 +18,14 @@ from selenium import webdriver; from selenium.webdriver.safari.options import Op
 # Safari greets a new phone with a tip that lies over the page and takes the taps: let it have that out first
 sh('xcrun','simctl','openurl',UD,'http://localhost:8790/'); time.sleep(40); sh('xcrun','simctl','terminate',UD,'com.apple.mobilesafari'); time.sleep(3)
 o=Options(); o.set_capability('platformName','iOS'); o.set_capability('safari:useSimulator',True); o.set_capability('safari:deviceUDID',UD)
-for i in range(4): # the first start of a simulator can take longer than the driver waits
-    try: d=webdriver.Safari(options=o); break
-    except Exception as e: print('   no driver yet:',str(e)[:200],flush=True); time.sleep(20)
-d.set_script_timeout(30)
+for i in range(4): # the first start of a simulator can take longer than the driver waits, or lose the browser right away
+    try:
+        d=webdriver.Safari(options=o); d.set_script_timeout(30); d.get('http://localhost:8790/'); time.sleep(5); assert 'neiner' in d.title.lower(),d.title; break
+    except Exception as e:
+        print('   no browser yet:',repr(e)[:200],flush=True)
+        try: d.quit()
+        except Exception: pass
+        time.sleep(20)
 def pic(n): # small, and into the log: that's the one place it can be looked at from anywhere
     f=f'ios-{n}.png'; sh('xcrun','simctl','io',UD,'screenshot',f); from PIL import Image; import io,base64
     try: im=Image.open(f).convert('RGB'); im.thumbnail((430,940)); b=io.BytesIO(); im.save(b,'JPEG',quality=70); print(f'===JPG {n}\n'+base64.b64encode(b.getvalue()).decode()+'\n===END',flush=True)
