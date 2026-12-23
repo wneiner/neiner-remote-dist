@@ -55,11 +55,11 @@ func runTileCmds(cmds []tileCmd, sig *Signal, cfg *Config, st *Streamer) {
 		var out string
 		var err error
 		if c.Cmd == "chat" { // quick, and messages must appear in the order they were written
-			out, err = execTileCmd(c, st)
+			out, err = execTileCmd(c, st, cfg)
 		}
 		go func() {
 			if c.Cmd != "chat" {
-				out, err = execTileCmd(c, st)
+				out, err = execTileCmd(c, st, cfg)
 			}
 			ok := err == nil
 			if err != nil {
@@ -85,7 +85,7 @@ func runTileCmds(cmds []tileCmd, sig *Signal, cfg *Config, st *Streamer) {
 	}
 }
 
-func execTileCmd(c tileCmd, st *Streamer) (string, error) {
+func execTileCmd(c tileCmd, st *Streamer, cfg *Config) (string, error) {
 	switch c.Cmd {
 	case "wake":
 		return wakePC(c.Arg)
@@ -100,6 +100,18 @@ func execTileCmd(c tileCmd, st *Streamer) (string, error) {
 			return sendUserMessage("neiner//remote", text)
 		}
 		return "shown", nil
+	case "programs":
+		return programsJSON()
+	case "end":
+		return endProgram(c.Arg)
+	case "history":
+		return historyJSON(time.Now()), nil
+	case "checkup":
+		return checkupJSON(cfg)
+	case "fix":
+		return runFix(c.Arg, cfg)
+	case "helpicon":
+		return setHelpIcon(c.Arg == "on", cfg.Helper)
 	case "captest":
 		return st.screenTest(), nil
 	case "stats":

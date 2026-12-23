@@ -96,7 +96,7 @@ var longDash = regexp.MustCompile(`([0-9A-Za-z])\x{2014}`)
 
 func firstLine(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	return s
+	return strings.TrimSpace(s)
 }
 
 // enlarge scales src k times with smooth edges and adds a margin in its corner color.

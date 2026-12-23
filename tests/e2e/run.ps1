@@ -88,6 +88,8 @@ $b = New-Object Text.StringBuilder 60000; $null = [W.R]::SendMessage([W.R]::GetD
 $r = Cmd 'run' $read 60; $seen = ([regex]::Matches($r.out, 'message number (\d)') | ForEach-Object { $_.Groups[1].Value }) -join ''; Check ($seen -eq '12345678') "eight quick messages appear in order: $seen"
 Peek 'desktop'
 
+. "$PSScriptRoot\health.ps1"
+
 "--- lock screen: see it, type the password, get in"
 $pw = 'E2e-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
 net user $env:USERNAME $pw | Out-Null
@@ -131,6 +133,14 @@ Stop-Service NeinerRemote -Force
 Check (WaitFor 200 { (Get-Service NeinerRemote).Status -eq 'Running' }) 'watchdog restarted it'
 WaitFor 60 { (Ver) -eq '0.3.91' } | Out-Null
 
+"--- the daily look, five minutes after the app starts"
+Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+Remove-Item "$pd\told.json" -ErrorAction SilentlyContinue; if (-not (Test-Path "$pd\problems.json")) { Set-Content "$pd\problems.json" '[]' }; (Get-Item "$pd\problems.json").LastWriteTime = (Get-Date).AddDays(-2)
+$null = Cmd 'restart-agent' '' 30
+Check (WaitFor 480 { (Get-Item "$pd\problems.json").LastWriteTime -gt (Get-Date).AddMinutes(-9) }) 'checks itself once a day'; Get-Content "$pd\problems.json"
+Start-Sleep 5; $al = @((State).alerts); $al | Format-List | Out-String; $bad = @(Get-Content "$pd\problems.json" -Raw | ConvertFrom-Json | Where-Object s -eq 'bad')
+Check ($al.Count -eq $bad.Count) "tells the helper about what is serious: $($bad.Count) serious, $($al.Count) told"
+
 "--- broken update (this build crashes at startup)"
 Post '/t/release' @{dir = 'b/bad'} | Out-Null; Start-Sleep 35; (Cmd 'check-update').out
 Check (WaitFor 120 { (Get-FileHash "$pf\neiner-remote.exe").Hash -eq (Get-FileHash b/bad/neiner-remote.exe).Hash }) 'broken build was installed'
@@ -156,4 +166,5 @@ foreach ($f in 'service', 'agent', 'watchdog') { "== $f"; Get-Content "$pd\$f.lo
 '' | & "$pf\neiner-remote.exe" uninstall; Start-Sleep 5
 Check (-not (Get-Service NeinerRemote -ErrorAction SilentlyContinue)) 'service removed'
 Check (-not (Get-ScheduledTask 'NeinerRemote Watchdog' -ErrorAction SilentlyContinue)) 'watchdog removed'
+Check (-not (Test-Path "$env:PUBLIC\Desktop\Get help*.lnk")) 'help icon removed'
 "`n$fail failed"; exit $fail

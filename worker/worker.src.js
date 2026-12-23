@@ -19,6 +19,43 @@ const RELEASE = "https://github.com/wneiner/neiner-remote-dist/releases/latest/d
 // Public half of the update signing key: PCs only install updates signed with the private half.
 const UPDATE_PUBKEY = "YlZaMzbL2k7C7Gu9o4ZFKESxXKeaHJejZQG10E8SKQU=";
 const enc = new TextEncoder();
+// ---------------------------------------------------------------- the page as an app
+const ICONS = {
+  "/icon-192.png": "iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0AAAAMFBMVEVN4KBM3p5K2JpGy5JBu4Y8qXo2lW0ufl0nZk0iV0IdRjcYNSsTJSAOGRgMEBILDRAWGUEZAAADkUlEQVR42u2aTWsTURSGz+SrFjcDKuJuQBtx58JuBKEVf0CpuFZ0qQsV/4E/QPAPKLiUFleC4EdWRXTRgkuFZiUIhWahkjQf4yKTOzfJnXtO5r0Kwskml9PMPL3nvT1PKBOl9HdfFVKAAhSgAAUoQAEKUIACFKAABShAAf8MUFvgs6OXe6ubjuruyh3PVan4NbhNVLk3Wx0+JIruFl+1AOApEVHl2Uz1BRFR9KTwqkj8z5DeMSIiOvN9qtpvtomIlrp4yG/Gbz9aU9WP7TH9OZzBaC274OZU+VZWvQK3qN/IFsd/WtXhyc54sfwbbdFgbkFE1O+4qqUA38y5d2JHMGDbhGZXtwyggwJaTDUuuE4a8qA+WdWPrDFxtj0ZOX1wB3mIVbvaZu8jBRw4x+OAH5pSwDuzum5VP5vVJRSQp7lmVV+Z1To4KoaJ+Y32rfJFc5sP4KjIRikRNXqO8VF8iKQtGpTNWAp460zTjA86hQJazjTfm9UmCEhzwAZ7tMqMijxNe1AMTeerBzG2A3ea+cmpxWCL8jTPLXiIhAAjA7rqkgFdQwHuNCUZy0ZF3uzqoWt8RPsp9sWruzxZ2V+wjpZc46NUi3IZ1BfNWAYoLQMpoLwMZCGXl4Ew5PIyELaovAyEgPIyEALKy0AGAGQg8wEgA9kOABnIAIAMZABABjIAIgPJqEBkIBoViAxELUJkIAIgMhABIBkIQoZkIAkZkoGkRZAMJABIBhIAJAMBAJOBwAeYDAQ7wGQgAGAyEAAwGQgAoAzYUQHKgB8VoAz4FoEy4AGgDHgAKgMuZFQGbMioDNgWoTJgAagMWAAqAw4Ay4DzASwDbgewDDgALAMOAMuAA+Ay8I8KXAbMqMBlwLQIlwEDwGXAAALIwBtyABn4Qw4gA3+LAsjADwggAz8ggAy8gBAy8PoghAy8OwghAy8ghAy8gBAy8AKCyMAzKoLIwDcqgsjA16IgMvABgsjAB+AyXkcBbfMJG7C38CEqPEXm77RhV81ta9JnYop2kDJp1tBnvCJz4FftstnXCvwQWeJsduIaH+UAk/tGG66qPOPCkL+4Mk5/TSI4REOm5sx7hst6dDqGW9S4P/754+nD82D8/ojgFqXdmIjo8ky1lxARXZA/POf5Zvc6Jjo/N5R3EqLmrhzg+/r+afvEjWSu+nWr6qiCTyWQPm+qAAUoQAEKUIACFKAABShAAQpQwH8B+AOltDjT3pMCfgAAAABJRU5ErkJggg==",
+  "/icon-512.png": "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",
+  "/badge.png": "iVBORw0KGgoAAAANSUhEUgAAAGAAAABgBAMAAAAQtmoLAAAAMFBMVEUAAAD///////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAABOBIVFAAAAEHRSTlMA/gowbtGwTpEAAAAAAAAAGvFVowAAAjtJREFUeNrtlzFOHEEQRf/0LjKRmRBrbZjAIbLgAEay5NjiJD4LR+EAFuIIK07QshMHtrR2ACtZsAQ9i+t3VVcNGQGdzPb0vulfPfO/uoGX9hxaZ91Mn/f2vuVt7/2nP78ufeAkA+n32Jm9BnC4fHyY8f9ZBnB/PPY+AMCP/4MGMKwB4O9teeIaADb7K2eGQY4kea8B9HKki4F0BQDYlN7bcll5gKGvNdrW0jurdLAuwA0ApPH97eb2DGcQNewgrmEc+yhLnztvOl1IbiGnswEWcRYDLIL02cBCLt9W37EDjCL+kb4LB+ilsq5eVQ2k83L9CgB4UzqvchvgZ/b1ImmAVVNBNnBHIpZSnw0cSRGzq7pmDfRSRKdWtQl8kcBObgNbEb3U1zmOYxG9WqQWMIogfbZFD8mfPyt/GjOMnr+nwYwQOJWDcwcI/KmBwJ8aCPypARLB+mzADzED8ENMAxwSC+vdpifZTQGRoRVAIcH5YQNBJmkgSD0NUEjcqRBTAIfEkVUzA6E/G0DbnzVAIcH5YQNRiLWAZojVXxaHBOWHPQOHBOWHC8yzzg8biP1ZAbE/KyD2JwNxiFVAHGIVEIdYBQSbDA1MsBsDEwxNQLTJUMCETGJgQuoxEG0yFBBtMhQwxZ8W4PpTAuEmowamhBgBiUQMZogRsCHPr/SeobF14JDIcQ2nsvS5B1haNtap8PHXLgBgXYiuxN6tN8Mgjzzfy2kIXtHXAPBu+yUOANLSPx7TMZhPyC/t2bUH6WC2PT7U6CoAAAAASUVORK5CYII=",
+};
+const APP = JSON.stringify({
+  id: "/", start_url: "/", scope: "/", name: "neiner//remote", short_name: "remote", display: "standalone", background_color: "#0b0d10", theme_color: "#0b0d10",
+  icons: [192, 512].flatMap((n) => ["any", "maskable"].map((purpose) => ({ src: `/icon-${n}.png`, sizes: `${n}x${n}`, type: "image/png", purpose }))),
+});
+// Shows alerts while the page is closed. It stores nothing and never answers for the network, so
+// the page itself is always the newest one.
+const SW = `
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("push", (e) => e.waitUntil((async () => {
+  let m = {}; try { m = e.data.json(); } catch {}
+  const open = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter((c) => c.visibilityState === "visible" && c.focused);
+  for (const c of open) c.postMessage({ nrPush: m }); // they're looking at the page: it says so itself
+  if (open.length && !m.test) return;
+  await self.registration.showNotification(m.title || "neiner//remote", {
+    body: m.body || "", tag: m.tag || "nr", renotify: true, icon: "/icon-192.png", badge: "/badge.png", data: { host: m.host || "", kind: m.kind || "" },
+    requireInteraction: m.kind === "help", vibrate: m.kind === "help" ? [200, 100, 200, 100, 400] : [120],
+    actions: m.host ? [{ action: "connect", title: "Connect" }, m.kind === "problem" ? { action: "manage", title: "See what's wrong" } : { action: "chat", title: "Answer" }] : [],
+  });
+})()));
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const { host, kind } = e.notification.data || {};
+  const go = !host ? "" : e.action || (kind === "chat" ? "chat" : kind === "problem" ? "manage" : kind === "help" ? "chat" : "connect");
+  e.waitUntil((async () => {
+    const tabs = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const tab = tabs.find((c) => c.focused) || tabs.find((c) => c.visibilityState === "visible") || tabs[0];
+    if (tab) try { await tab.focus(); tab.postMessage({ nrGo: { go, host } }); return; } catch {}
+    await self.clients.openWindow(go ? "/#" + (go === "connect" ? "host" : go) + "=" + encodeURIComponent(host) : "/");
+  })());
+});`;
 const json = (v, status = 200) =>
   new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -32,7 +69,7 @@ async function ensureSchema(db) {
   // Fresh isolate: one cheap probe of the newest columns instead of re-running all
   // the DDL, which alone could blow the free plan's 10 ms CPU limit.
   try {
-    await db.prepare("SELECT (SELECT ip FROM hosts LIMIT 1), (SELECT alias FROM hosts LIMIT 1), (SELECT manifest_url FROM release LIMIT 1), (SELECT id FROM cmds LIMIT 1), (SELECT id FROM chat LIMIT 1), (SELECT id FROM msgs LIMIT 1), (SELECT n FROM authfail LIMIT 1), (SELECT v FROM settings LIMIT 1), (SELECT gen FROM pckeys LIMIT 1), (SELECT code FROM enroll LIMIT 1)").first();
+    await db.prepare("SELECT (SELECT ip FROM hosts LIMIT 1), (SELECT alias FROM hosts LIMIT 1), (SELECT manifest_url FROM release LIMIT 1), (SELECT id FROM cmds LIMIT 1), (SELECT id FROM chat LIMIT 1), (SELECT id FROM msgs LIMIT 1), (SELECT n FROM authfail LIMIT 1), (SELECT v FROM settings LIMIT 1), (SELECT gen FROM pckeys LIMIT 1), (SELECT code FROM enroll LIMIT 1), (SELECT endpoint FROM subs LIMIT 1), (SELECT host FROM watch LIMIT 1)").first();
     schemaReady = true;
     return;
   } catch { /* missing table or column: build it below */ }
@@ -52,8 +89,11 @@ async function ensureSchema(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS pckeys (id TEXT PRIMARY KEY, gen INTEGER NOT NULL)"),
     // Setup codes: what a downloaded installer trades for its PC's key. Only a hash is kept.
     db.prepare("CREATE TABLE IF NOT EXISTS enroll (code TEXT PRIMARY KEY, name TEXT, pc TEXT, exp INTEGER NOT NULL)"),
-    // settings: totp / totp_pending (sign-in codes, off until set up), pcsecret, sharedoff.
+    // settings: totp / totp_pending (sign-in codes, off until set up), pcsecret, sharedoff, vapid.
     db.prepare("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL)"),
+    // Devices that want alerts, and PCs someone wants to hear about as soon as they're back on.
+    db.prepare("CREATE TABLE IF NOT EXISTS subs (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS watch (host TEXT PRIMARY KEY, created INTEGER NOT NULL)"),
   ]);
   // manifest_url: when set, the signed manifest is fetched from there (e.g. a
   // GitHub release's latest/download/manifest.json) instead of the D1 columns,
@@ -189,6 +229,7 @@ export class Hub {
     if (m?.t !== "hb") return;
     try { // a hiccup in the database must not cost the PC its line; the next heartbeat makes up for it
       await saveHost(this.env.DB, id, m.name, m.info, ip, own).run();
+      if (m.first) await backOn(this.env, id, await this.env.DB.prepare(BACK).bind(id).all());
       for (let more = m.first ? 6 : 0; more > 0; more--) { // just connected: hand over whatever was waiting
         const { msgs, cmds } = await waiting(this.env.DB, id);
         if (msgs.length || cmds.length) ws.send(JSON.stringify({ msgs, cmds }));
@@ -231,7 +272,7 @@ const saveHost = (db, id, name, info, ip, own) => db
   .bind(id, (typeof name === "string" && name.trim() || id).slice(0, 80), packInfo(info), Date.now(), ip || "", own ? 1 : 0);
 // Commands wait up to ten minutes for a PC to come back, but restarting, shutting down or signing
 // someone out only makes sense right now, not when the PC happens to turn up later.
-const CMDS = "UPDATE cmds SET status = 'sent' WHERE id IN (SELECT id FROM cmds WHERE host = ?1 AND status = 'queued' AND created > ?2 - CASE WHEN cmd IN ('reboot', 'shutdown', 'logoff', 'lock', 'kill') THEN 60000 ELSE 600000 END ORDER BY id LIMIT 5) RETURNING id, cmd, arg";
+const CMDS = "UPDATE cmds SET status = 'sent' WHERE id IN (SELECT id FROM cmds WHERE host = ?1 AND status = 'queued' AND created > ?2 - CASE WHEN cmd IN ('reboot', 'shutdown', 'logoff', 'lock', 'kill', 'end', 'fix', 'programs', 'history', 'checkup') THEN 60000 ELSE 600000 END ORDER BY id LIMIT 5) RETURNING id, cmd, arg";
 async function waiting(db, id) {
   const [mail, cmds] = await db.batch([db.prepare(CLAIM).bind("host:" + id), db.prepare(CMDS).bind(id, Date.now())]);
   return { msgs: claimed(mail.results), cmds: cmds.results };
@@ -241,6 +282,70 @@ async function markOnline(env, rows) {
   if (!env.HUB) return rows;
   try { const now = Date.now(), ids = new Set((await hubCall(env, "/online")).ids); for (const h of rows) if (ids.has(h.id)) h.last_seen = Math.max(h.last_seen, now); } catch { /* check-in times still tell */ }
   return rows;
+}
+
+// ---------------------------------------------------------------- alerts on phones and computers
+// Web Push: the text is encrypted for the one device it goes to (RFC 8291), so the service that
+// carries it can't read it. The server's own key pair is made the first time and kept in settings.
+const b64u = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" })[c]);
+const unb64u = (t) => Uint8Array.from(atob(String(t).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const PUSH_HOSTS = /^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[a-z0-9-]+\.notify\.windows\.com)$/;
+const EC = (name) => ({ name, namedCurve: "P-256" });
+let vapid = null;
+async function getVapid(db) {
+  if (vapid) return vapid;
+  let v = await setting(db, "vapid");
+  if (!v) {
+    const k = await crypto.subtle.generateKey(EC("ECDSA"), true, ["sign", "verify"]);
+    await db.prepare("INSERT OR IGNORE INTO settings (k, v) VALUES ('vapid', ?)").bind(JSON.stringify({ jwk: await crypto.subtle.exportKey("jwk", k.privateKey), pub: b64u(await crypto.subtle.exportKey("raw", k.publicKey)) })).run();
+    v = await setting(db, "vapid"); // two servers may have made one at the same time: the first counts
+  }
+  return (vapid = { pub: v.pub, key: await crypto.subtle.importKey("jwk", v.jwk, EC("ECDSA"), false, ["sign"]), jwt: new Map() });
+}
+async function vapidHeader(db, aud) {
+  const v = await getVapid(db), now = Math.floor(Date.now() / 1000);
+  let j = v.jwt.get(aud);
+  if (!j || j.exp - now < 3600) {
+    const exp = now + 12 * 3600, head = b64u(enc.encode(JSON.stringify({ typ: "JWT", alg: "ES256" }))) + "." + b64u(enc.encode(JSON.stringify({ aud, exp, sub: "https://remote.neiner.cyou" })));
+    j = { exp, t: head + "." + b64u(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, v.key, enc.encode(head))) };
+    v.jwt.set(aud, j);
+  }
+  return `vapid t=${j.t}, k=${v.pub}`;
+}
+const join = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out; };
+async function mac256(key, data) { return new Uint8Array(await crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), data)); }
+async function sealFor(sub, text) {
+  const theirs = unb64u(sub.p256dh), one = new Uint8Array([1]);
+  const pair = await crypto.subtle.generateKey(EC("ECDH"), true, ["deriveBits"]), ours = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: await crypto.subtle.importKey("raw", theirs, EC("ECDH"), false, []) }, pair.privateKey, 256));
+  const ikm = await mac256(await mac256(unb64u(sub.auth), shared), join(enc.encode("WebPush: info\0"), theirs, ours, one));
+  const salt = crypto.getRandomValues(new Uint8Array(16)), prk = await mac256(salt, ikm);
+  const cek = (await mac256(prk, join(enc.encode("Content-Encoding: aes128gcm\0"), one))).slice(0, 16), iv = (await mac256(prk, join(enc.encode("Content-Encoding: nonce\0"), one))).slice(0, 12);
+  const body = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]), join(enc.encode(text), new Uint8Array([2]))));
+  return join(salt, new Uint8Array([0, 0, 16, 0, 65]), ours, body);
+}
+// Sends one alert to every device that wants them. Returns how many took it.
+async function tell(env, m) {
+  const db = env.DB, { results } = await db.prepare("SELECT endpoint, p256dh, auth FROM subs ORDER BY created DESC LIMIT 10").all();
+  if (!results.length) return 0;
+  const text = JSON.stringify(m), gone = [];
+  const sent = await Promise.all(results.map(async (s) => {
+    try {
+      const r = await fetch(s.endpoint, { method: "POST", signal: AbortSignal.timeout(5000), body: await sealFor(s, text),
+        headers: { authorization: await vapidHeader(db, new URL(s.endpoint).origin), "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: m.kind === "help" ? "14400" : "86400", urgency: m.kind === "help" ? "high" : "normal" } });
+      if (r.status === 404 || r.status === 410) gone.push(s.endpoint); // alerts were turned off there
+      else if (!r.ok) console.error("alert", new URL(s.endpoint).host, r.status, (await r.text()).slice(0, 200));
+      return r.ok;
+    } catch (e) { console.error("alert", e?.message || e); return false; }
+  }));
+  if (gone.length) await db.batch(gone.map((e) => db.prepare("DELETE FROM subs WHERE endpoint = ?").bind(e)));
+  return sent.filter(Boolean).length;
+}
+const pcName = async (db, id) => { const h = await db.prepare("SELECT COALESCE(NULLIF(alias,''), name) AS n FROM hosts WHERE id = ?").bind(id).first(); return h?.n || "A PC"; };
+// "Tell me when it's back on" is asked for once and answered once.
+const BACK = "DELETE FROM watch WHERE host = ? RETURNING host";
+async function backOn(env, id, rows) {
+  if (rows.results?.length) await tell(env, { kind: "on", host: id, tag: "on-" + id, title: (await pcName(env.DB, id)) + " is back on", body: "You asked to be told. Tap to connect." });
 }
 
 // ---------------------------------------------------------------- authenticator codes (TOTP)
@@ -330,8 +435,13 @@ const housekeeping = (db, now = Date.now()) => db.batch([
   db.prepare("DELETE FROM msgs WHERE created < ?").bind(now - 2 * 60000),
   db.prepare("DELETE FROM authfail WHERE until < ?").bind(now - 3600000),
   db.prepare("UPDATE cmds SET status = 'expired', done = ?2 WHERE status IN ('queued', 'sent') AND created < ?1").bind(now - 600000, now),
-  db.prepare("DELETE FROM cmds WHERE created < ?1 OR (cmd = 'peek' AND created < ?2)").bind(now - 7 * 86400000, now - 300000),
+  db.prepare("DELETE FROM cmds WHERE created < ?1 OR (cmd IN ('peek', 'programs', 'history') AND created < ?2)").bind(now - 7 * 86400000, now - 300000),
+  db.prepare("DELETE FROM chat WHERE created < ?").bind(now - 90 * 86400000),
+  db.prepare("DELETE FROM watch WHERE created < ?").bind(now - 7 * 86400000),
 ]);
+
+// A call for help is over once somebody connects, writes back or waves it off, on any device.
+const answered = (db, id) => db.prepare("UPDATE chat SET who = 'them' WHERE host = ? AND who = 'help'").bind(id).run();
 
 // Queues a tile command and nudges the PC's open check-in, so it runs in about 2 s instead of
 // waiting for the next one. Agents ignore a message without a session id, old ones included.
@@ -418,10 +528,13 @@ async function route(req, env, ctx) {
           "content-security-policy":
             "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; " +
             "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; " +
-            "font-src 'self'; form-action 'none'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'",
+            "font-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'",
         },
       });
     }
+    if (ICONS[p]) return new Response(unb64u(ICONS[p]), { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
+    if (p === "/app.webmanifest") return new Response(APP, { headers: { "content-type": "application/manifest+json", "cache-control": "public, max-age=86400" } });
+    if (p === "/sw.js") return new Response(SW, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" } });
     if (!p.startsWith("/api/")) return new Response("not found", { status: 404 });
     if (!env.DB) return json({ error: "D1 binding DB is missing" }, 500);
     if (!env.ADMIN_PASSWORD || !env.HOST_KEY) return json({ error: "ADMIN_PASSWORD and HOST_KEY must be set" }, 500);
@@ -484,20 +597,21 @@ async function route(req, env, ctx) {
     if (isClient) {
       if (p === "/api/hosts") {
         if (Math.random() < 0.05) ctx.waitUntil(housekeeping(db).catch(() => {}));
-        const { results } = await db.prepare("SELECT id, name, alias, info, last_seen, ip, (SELECT MAX(c.id) FROM chat c WHERE c.host = hosts.id AND c.who = 'them') AS chat FROM hosts ORDER BY COALESCE(NULLIF(alias,''), name) COLLATE NOCASE").all();
+        const { results } = await db.prepare("SELECT id, name, alias, info, last_seen, ip, (SELECT MAX(c.id) FROM chat c WHERE c.host = hosts.id AND c.who <> 'me') AS chat, " +
+          "(SELECT MAX(c.created) FROM chat c WHERE c.host = hosts.id AND c.who = 'help' AND c.created > ?) AS help, (SELECT 1 FROM watch w WHERE w.host = hosts.id) AS watch FROM hosts ORDER BY COALESCE(NULLIF(alias,''), name) COLLATE NOCASE").bind(Date.now() - 86400000).all();
         const now = Date.now();
         for (const h of results) h.info = parseInfo(h.info);
         await markOnline(env, results);
         return json({
           hosts: results.map((h) => {
             const age = Math.max(0, now - h.last_seen);
-            return { id: h.id, name: (h.alias && h.alias.trim()) || h.name, realName: h.name, info: h.info, online: age < ONLINE_MS, age, chat: h.chat || 0, wake: age >= ONLINE_MS && wakers(results, h, now).length > 0 };
+            return { id: h.id, name: (h.alias && h.alias.trim()) || h.name, realName: h.name, info: h.info, online: age < ONLINE_MS, age, chat: h.chat || 0, help: h.help ? Math.max(0, now - h.help) : undefined, watch: !!h.watch, wake: age >= ONLINE_MS && wakers(results, h, now).length > 0 };
           }),
         });
       }
       // Tile actions: queue a command for a PC, and read recent results.
       if (p === "/api/hosts/cmd" && req.method === "POST") {
-        const allowed = ["peek", "captest", "stats", "lock", "message", "reboot", "shutdown", "logoff", "restart-agent", "check-update", "getlog", "run", "processes", "kill", "services"];
+        const allowed = ["peek", "captest", "stats", "lock", "message", "reboot", "shutdown", "logoff", "restart-agent", "check-update", "getlog", "run", "processes", "kill", "services", "programs", "end", "history", "checkup", "fix", "helpicon"];
         const cmd = String(body.cmd || "");
         if (!body.id || !allowed.includes(cmd)) return json({ error: "bad command" }, 400);
         const arg = body.arg == null ? null : String(body.arg);
@@ -520,11 +634,35 @@ async function route(req, env, ctx) {
       if (p === "/api/hosts/cmdget") {
         const c = await db.prepare("SELECT cmd, status, result FROM cmds WHERE id = ?").bind(Number(body.cmdId) || 0).first();
         if (!c) return json({ error: "gone" }, 404);
-        if (c.cmd === "peek" && c.result) await db.prepare("DELETE FROM cmds WHERE id = ?").bind(Number(body.cmdId) || 0).run();
+        if (["peek", "programs", "history"].includes(c.cmd) && c.result) await db.prepare("DELETE FROM cmds WHERE id = ?").bind(Number(body.cmdId) || 0).run();
         return json(c);
+      }
+      // Alerts for the device that asks. Its address comes from the browser and is only ever a push service.
+      if (p === "/api/alerts") {
+        const e = String(body.endpoint || "").slice(0, 1000);
+        if (body.act === "on") {
+          let u; try { u = new URL(e); } catch { /* checked below */ }
+          if (!u || u.protocol !== "https:" || !PUSH_HOSTS.test(u.host)) return json({ error: "Alerts don't work in this browser." }, 400);
+          try { if (unb64u(body.p256dh).length !== 65 || unb64u(body.auth).length !== 16) throw 0; } catch { return json({ error: "This browser's alert key is damaged. Turn alerts off and on again." }, 400); }
+          await db.batch([db.prepare("INSERT INTO subs (endpoint, p256dh, auth, created) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(endpoint) DO UPDATE SET p256dh = ?2, auth = ?3, created = ?4").bind(e, String(body.p256dh), String(body.auth), Date.now()),
+            db.prepare("DELETE FROM subs WHERE endpoint NOT IN (SELECT endpoint FROM subs ORDER BY created DESC LIMIT 10)")]);
+        }
+        if (body.act === "off") await db.prepare("DELETE FROM subs WHERE endpoint = ?").bind(e).run();
+        if (body.act === "test") {
+          if (!(await mayTry(db, "alerttest", 10))) return json({ error: "That's a lot of tests. Wait a few minutes." }, 429);
+          return json({ told: await tell(env, { kind: "test", test: true, tag: "test", title: "Alerts work", body: "This is how you'll hear about it when someone needs help." }) });
+        }
+        return json({ key: (await getVapid(db)).pub, on: !!(e && (await db.prepare("SELECT 1 FROM subs WHERE endpoint = ?").bind(e).first())) });
+      }
+      if (p === "/api/hosts/watch") {
+        const id = String(body.id || "");
+        if (body.on) await db.prepare("INSERT INTO watch (host, created) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM hosts WHERE id = ?1) ON CONFLICT(host) DO UPDATE SET created = ?2").bind(id, Date.now()).run();
+        else await db.prepare("DELETE FROM watch WHERE host = ?").bind(id).run();
+        return json({ ok: true });
       }
       if (p === "/api/hosts/chat") {
         const hid = String(body.id || ""), text = String(body.text || "").trim().slice(0, 1000);
+        if (text || body.seen) await answered(db, hid);
         if (text) {
           const h = await db.prepare("SELECT id, info, last_seen FROM hosts WHERE id = ?").bind(hid).first();
           if (h && Date.now() - h.last_seen >= ONLINE_MS) await markOnline(env, [h]);
@@ -576,10 +714,11 @@ async function route(req, env, ctx) {
       }
       if (p === "/api/hosts/cmds") {
         const hid = String(url.searchParams.get("id") || body.id || "");
-        const { results } = await db.prepare("SELECT id, cmd, arg, status, result, created, done FROM cmds WHERE host = ? AND cmd NOT IN ('peek', 'chat', 'wake') ORDER BY id DESC LIMIT 20").bind(hid).all();
+        const { results } = await db.prepare("SELECT id, cmd, arg, status, result, created, done FROM cmds WHERE host = ? AND cmd NOT IN ('peek', 'chat', 'wake', 'programs', 'history', 'checkup') ORDER BY id DESC LIMIT 20").bind(hid).all();
         // The longest command may take 90 s. After three minutes without an answer there won't be one.
         for (const c of results) if (c.status === "sent" && Date.now() - c.created > 180000) c.status = "lost";
-        return json({ cmds: results });
+        const last = await db.prepare("SELECT result FROM cmds WHERE host = ? AND cmd = 'checkup' AND status = 'done' ORDER BY id DESC LIMIT 1").bind(hid).first();
+        return json({ cmds: results, checkup: last?.result || null });
       }
       if (p === "/api/hosts/rename") {
         const alias = String(body.name || "").trim().slice(0, 80);
@@ -623,6 +762,7 @@ async function route(req, env, ctx) {
           if (age >= ONLINE_MS) return json({ error: "offline", age }, 409);
           await put(db, "host:" + id, msg);
         }
+        ctx.waitUntil(answered(db, id).catch(() => {}));
         return json({ sid, sidTok: await sidToken(env, sid) });
       }
       if (p === "/api/client/send") {
@@ -636,7 +776,7 @@ async function route(req, env, ctx) {
       }
       if (p === "/api/hosts/forget") {
         const id = String(body.id || "");
-        await db.batch([db.prepare("DELETE FROM hosts WHERE id = ?").bind(id), db.prepare("DELETE FROM pckeys WHERE id = ?").bind(id), db.prepare("DELETE FROM chat WHERE host = ?").bind(id), db.prepare("DELETE FROM cmds WHERE host = ?").bind(id)]);
+        await db.batch([db.prepare("DELETE FROM hosts WHERE id = ?").bind(id), db.prepare("DELETE FROM pckeys WHERE id = ?").bind(id), db.prepare("DELETE FROM chat WHERE host = ?").bind(id), db.prepare("DELETE FROM cmds WHERE host = ?").bind(id), db.prepare("DELETE FROM watch WHERE host = ?").bind(id)]);
         genCache.delete(id);
         if (env.HUB) try { await hubCall(env, "/drop?id=" + encodeURIComponent(id)); } catch { /* its key is gone either way */ }
         return json({ ok: true });
@@ -680,7 +820,8 @@ async function route(req, env, ctx) {
         // One round trip for heartbeat, queued commands and the first look in the mailbox:
         // every separate D1 call costs CPU, and the free plan stops a request at 10 ms.
         const now = Date.now(), box = "host:" + hid;
-        const [, cmdRows, mail] = await db.batch([saveHost(db, hid, body.name, body.info, req.headers.get("cf-connecting-ip"), !!host.id), db.prepare(CMDS).bind(hid, now), db.prepare(CLAIM).bind(box)]);
+        const [, cmdRows, mail, back] = await db.batch([saveHost(db, hid, body.name, body.info, req.headers.get("cf-connecting-ip"), !!host.id), db.prepare(CMDS).bind(hid, now), db.prepare(CLAIM).bind(box), db.prepare(BACK).bind(hid)]);
+        if (back.results.length) ctx.waitUntil(backOn(env, hid, back).catch(() => {}));
         if (Math.random() < 0.05) await housekeeping(db);
         const cq = cmdRows.results;
         if (mail.results.length || cq.length) return json({ msgs: claimed(mail.results), cmds: cq }); // hand it over now, not after the wait
@@ -696,7 +837,20 @@ async function route(req, env, ctx) {
       if (p === "/api/host/chat") { // the person at the PC answered
         const text = String(body.text || "").trim().slice(0, 1000);
         if (!body.id || !text) return json({ error: "id and text required" }, 400);
-        await db.prepare("INSERT INTO chat (host, who, body, created) VALUES (?, 'them', ?, ?)").bind(String(body.id).slice(0, 128), text, Date.now()).run();
+        const hid = String(body.id).slice(0, 128), now = Date.now(), help = body.help === true;
+        const n = (await db.prepare("SELECT COUNT(*) AS n FROM chat WHERE host = ? AND who <> 'me' AND created > ?").bind(hid, now - 60000).first()).n;
+        if (n >= 30) return json({ error: "Too many messages at once. Wait a minute." }, 429);
+        await db.prepare("INSERT INTO chat (host, who, body, created) VALUES (?, ?, ?, ?)").bind(hid, help ? "help" : "them", text, now).run();
+        const name = await pcName(db, hid), alert = help ? { kind: "help", host: hid, tag: "help-" + hid, title: name + " asks for help", body: "Tap to answer, or connect right away." } : { kind: "chat", host: hid, tag: "chat-" + hid, title: name, body: text.slice(0, 300) };
+        if (!help) { ctx.waitUntil(tell(env, alert).catch(() => {})); return json({ ok: true }); }
+        return json({ ok: true, told: await tell(env, alert).catch(() => 0) }); // the person is waiting to hear whether it got through
+      }
+      // The PC's daily checkup found something serious.
+      if (p === "/api/host/alert") {
+        const hid = String(body.id || "").slice(0, 128), title = String(body.title || "").trim().slice(0, 120);
+        if (!hid || !title) return json({ error: "id and title required" }, 400);
+        if (!(await mayTry(db, "alert " + hid, 12))) return json({ error: "Too many alerts." }, 429);
+        ctx.waitUntil((async () => tell(env, { kind: "problem", host: hid, tag: "p-" + hid + "-" + String(body.key || "").slice(0, 30), title: (await pcName(db, hid)) + ": " + title, body: String(body.text || "").slice(0, 300) }))().catch(() => {}));
         return json({ ok: true });
       }
       if (p === "/api/host/send") {

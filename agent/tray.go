@@ -80,6 +80,8 @@ type Tray struct {
 
 var theTray *Tray
 
+const trayClass = "NeinerRemoteTray" // the desktop icon looks for this window
+
 var taskbarCreated uintptr // registered message id, set before the message loop starts
 
 // NewTray starts the tray thread and adds the icon. Safe to call once per agent.
@@ -214,7 +216,7 @@ func (t *Tray) loop(ready chan struct{}) {
 		}
 	}
 	hinst, _, _ := procGetModuleHandleW.Call(0)
-	cls := windows.StringToUTF16Ptr("NeinerRemoteTray")
+	cls := windows.StringToUTF16Ptr(trayClass)
 	wc := wndClassEx{WndProc: windows.NewCallback(trayProc), Instance: hinst, ClassName: cls}
 	wc.Size = uint32(unsafe.Sizeof(wc))
 	procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
@@ -233,6 +235,8 @@ func (t *Tray) loop(ready chan struct{}) {
 	r1, _, _ := procRegisterWindowMsg.Call(uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("TaskbarCreated"))))
 	taskbarCreated = r1
 	procChangeMsgFilter.Call(hwnd, r1, 1 /*MSGFLT_ALLOW*/, 0)
+	helpAsked, _, _ = procRegisterWindowMsg.Call(uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(helpMsgName))))
+	procChangeMsgFilter.Call(hwnd, helpAsked, 1, 0) // it comes from a program without our rights
 	t.add()
 	ready <- struct{}{}
 	var m winMsg
@@ -389,12 +393,16 @@ func (t *Tray) showMenu(hwnd uintptr) {
 		add(0, mfGrayed, helper+" can help you")
 	}
 	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
+	add(3, 0, "Ask "+t.helperName()+" for help")
 	add(2, 0, "Chat with "+t.helperName())
 	add(1, 0, "What is this?")
 	var p winPoint
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
 	procSetForegroundWindow.Call(hwnd) // so the menu closes when clicked away
 	cmd, _, _ := procTrackPopupMenu.Call(menu, tpmRightBtn|tpmReturnCmd, uintptr(p.X), uintptr(p.Y), 0, hwnd, 0)
+	if cmd == 3 && theChat != nil {
+		askForHelp()
+	}
 	if cmd == 2 && theChat != nil {
 		theChat.post(2)
 	}
@@ -415,6 +423,12 @@ func trayProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 	}
 	if taskbarCreated != 0 && msg == taskbarCreated {
 		t.add()
+		return 0
+	}
+	if helpAsked != 0 && msg == helpAsked {
+		if theChat != nil {
+			askForHelp()
+		}
 		return 0
 	}
 	switch msg {

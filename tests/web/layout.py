@@ -2,7 +2,8 @@
 # layouts, keyboard, screen readers, leaks, monkey
 from qa import *
 import random
-seed.seed(); only=sys.argv[1:]
+import fakepc
+seed.seed(); PC=fakepc.PC(problems=[dict(k='virus',s='bad',t='Virus protection is turned off'),dict(k='printer',s='warn',t='3 print jobs stuck')]); time.sleep(.6); fakepc.post('/api/host/chat',dict(id='b2',text='I need some help, please.',help=True)); only=sys.argv[1:]
 def T(k): return not only or k in only
 AXE=open(ROOT+'tests/web/node_modules/axe-core/axe.min.js').read()
 def axe(g,where):
@@ -15,7 +16,7 @@ FIT="""(small)=>{const out=[],W=innerWidth,H=innerHeight;const root=[...document
  for(const e of root.querySelectorAll('button,input,select,textarea,a,.btn')){ if(!e.checkVisibility?.({opacityProperty:true,visibilityProperty:true}))continue; const r=e.getBoundingClientRect(); if(!r.width||e.id==='kbd'||e.classList.contains('vh'))continue; const n=(e.id||e.getAttribute('aria-label')||e.textContent.trim()||e.tagName).slice(0,30);
   const sc=e.closest('#bar,#xkeys,.panel,dialog,#modebar'); if((r.right>W+1||r.left<-1)&&!(sc&&getComputedStyle(sc).overflowX==='auto'))out.push(n+' sticks out sideways '+Math.round(r.left)+'..'+Math.round(r.right));
   if(small&&(r.height<27.5||r.width<27.5)&&e.type!=='checkbox')out.push(n+' is small: '+Math.round(r.width)+'x'+Math.round(r.height));
-  if(e.scrollWidth>e.clientWidth+2&&e.tagName==='BUTTON'&&getComputedStyle(e).overflow!=='auto'&&!e.querySelector('.fname'))out.push(n+' text is cut: '+e.scrollWidth+'>'+e.clientWidth); }
+  if(e.scrollWidth>e.clientWidth+2&&e.tagName==='BUTTON'&&getComputedStyle(e).overflow!=='auto'&&!e.querySelector('.fname,.badge'))out.push(n+' text is cut: '+e.scrollWidth+'>'+e.clientWidth); }
  return [...new Set(out)]}"""
 SIZES=[('small phone',320,568,True),('phone',390,844,True),('phone sideways',844,390,True),('fold open',884,1104,True),('tablet',1024,768,True),('laptop',1280,720,False),('200% zoom',640,360,False),('400% zoom',320,256,False),('wide',2560,1080,False)]
 with sync_playwright() as p:
@@ -24,7 +25,8 @@ with sync_playwright() as p:
             g=page(p,w,h,t); bad=[]; chk=lambda k:bad.extend(k+': '+x for x in g.evaluate(FIT,t))
             chk('sign-in'); login(g); g.wait_for_timeout(300); chk('list'); g.evaluate("document.querySelectorAll('details.prefs').forEach(d=>d.open=true)"); g.wait_for_timeout(300); chk('settings')
             g.evaluate("$('addpc').click()"); g.wait_for_timeout(200); chk('add a PC'); g.evaluate("closeAllDialogs()"); g.evaluate("addedPc('Mom PC','ABCD-EFGH-JKLM')"); g.wait_for_timeout(100); chk('added'); g.evaluate("closeAllDialogs()")
-            g.evaluate("manageHost(allHosts.find(h=>h.online))"); g.wait_for_timeout(300); chk('manage'); g.evaluate("closeAllDialogs()"); g.evaluate("openChat(allHosts.find(h=>h.online))"); g.wait_for_timeout(300); chk('chat'); g.evaluate("closeAllDialogs()")
+            g.evaluate("manageHost(allHosts.find(h=>h.id==='c3'))"); g.wait_for_timeout(300); chk('manage'); g.evaluate("closeAllDialogs()"); g.wait_for_timeout(100)
+            g.evaluate("manageHost(allHosts.find(h=>h.id==='a1'))"); until(g,"!!document.querySelector('.graph')",9000); g.evaluate("showCheckup(Mg.h,document.querySelector('#mgPane>div'),{at:Date.now(),items:"+json.dumps(PC.items)+"})"); chk('checkup'); g.evaluate("$('mgt-programs').click()"); until(g,"!!document.querySelector('.progs tbody tr')",9000); chk('programs'); g.evaluate("$('mgt-actions').click()"); g.wait_for_timeout(200); chk('actions'); g.evaluate("closeAllDialogs()"); g.evaluate("openChat(allHosts.find(h=>h.online))"); g.wait_for_timeout(300); chk('chat'); g.evaluate("closeAllDialogs()")
             g.evaluate("void askText({title:'Run PowerShell',label:'Command',multi:true})"); g.wait_for_timeout(100); chk('PowerShell'); g.evaluate("closeAllDialogs()"); g.evaluate("$('splitBtn').click()"); g.wait_for_timeout(100); chk('side by side'); g.evaluate("closeAllDialogs()"); g.evaluate("tfaCodes(Array.from({length:8},()=>'ABCDEFGHJK'))"); g.wait_for_timeout(100); chk('recovery codes'); g.evaluate("closeAllDialogs()")
             if session(g): 
                 g.evaluate("closeAllDialogs()"); g.wait_for_timeout(200); chk('session')
@@ -36,7 +38,7 @@ with sync_playwright() as p:
             ok(f'{n} {w}x{h}: everything fits',not bad,'\n      '.join(bad[:14])); ok(f'   no errors',not errs(g),errs(g)); g.context.close()
     if T('axe'):
         g=page(p); axe(g,'sign-in'); login(g); g.wait_for_timeout(500); axe(g,'list'); g.evaluate("document.querySelectorAll('details.prefs').forEach(d=>d.open=true)"); g.wait_for_timeout(400); axe(g,'settings')
-        g.evaluate("manageHost(allHosts.find(h=>h.online))"); g.wait_for_timeout(400); axe(g,'manage'); g.evaluate("closeAllDialogs()"); g.evaluate("$('addpc').click()"); axe(g,'add a PC'); g.evaluate("closeAllDialogs()"); g.evaluate("addedPc('Mom PC','ABCD')"); axe(g,'added'); g.evaluate("closeAllDialogs()"); g.evaluate("openChat(allHosts.find(h=>h.online))"); g.wait_for_timeout(300); axe(g,'chat'); g.evaluate("closeAllDialogs()"); g.evaluate("void askText({title:'Run',label:'Command',multi:true})"); axe(g,'question'); g.evaluate("closeAllDialogs()"); g.evaluate("void ask({msg:'Sure?'})"); axe(g,'yes or no'); g.evaluate("closeAllDialogs()"); g.evaluate("$('splitBtn').click()"); axe(g,'side by side'); g.evaluate("closeAllDialogs()"); g.evaluate("void tfaSetup()"); g.wait_for_timeout(400); axe(g,'sign-in codes'); g.evaluate("closeAllDialogs()")
+        g.evaluate("manageHost(allHosts.find(h=>h.id==='a1'))"); until(g,"!!document.querySelector('.graph')",9000); g.evaluate("showCheckup(Mg.h,document.querySelector('#mgPane>div'),{at:Date.now(),items:"+json.dumps(PC.items)+"})"); g.wait_for_timeout(400); axe(g,'checkup'); g.evaluate("$('mgt-programs').click()"); until(g,"!!document.querySelector('.progs tbody tr')",9000); axe(g,'programs'); g.evaluate("$('mgt-actions').click()"); g.wait_for_timeout(600); axe(g,'actions'); g.evaluate("closeAllDialogs()"); g.evaluate("$('addpc').click()"); axe(g,'add a PC'); g.evaluate("closeAllDialogs()"); g.evaluate("addedPc('Mom PC','ABCD')"); axe(g,'added'); g.evaluate("closeAllDialogs()"); g.evaluate("openChat(allHosts.find(h=>h.online))"); g.wait_for_timeout(300); axe(g,'chat'); g.evaluate("closeAllDialogs()"); g.evaluate("void askText({title:'Run',label:'Command',multi:true})"); axe(g,'question'); g.evaluate("closeAllDialogs()"); g.evaluate("void ask({msg:'Sure?'})"); axe(g,'yes or no'); g.evaluate("closeAllDialogs()"); g.evaluate("$('splitBtn').click()"); axe(g,'side by side'); g.evaluate("closeAllDialogs()"); g.evaluate("void tfaSetup()"); g.wait_for_timeout(400); axe(g,'sign-in codes'); g.evaluate("closeAllDialogs()")
         session(g); g.wait_for_timeout(300); axe(g,'session')
         for pn in ['tools','share','settings','files']: g.evaluate("n=>Panels.open(n)",pn); g.wait_for_timeout(300); axe(g,pn)
         g.evaluate("openHelp()"); axe(g,'help'); g.evaluate("closeAllDialogs()"); g.evaluate("startDraw()"); axe(g,'draw')
@@ -44,7 +46,7 @@ with sync_playwright() as p:
         g=page(p); login(g); g.wait_for_timeout(300); seen=[]
         for _ in range(60):
             g.keyboard.press('Tab'); seen.append(g.evaluate("()=>{const e=document.activeElement;return (e.id||e.getAttribute('aria-label')||e.textContent||'').trim().slice(0,28)}"))
-        need=['Connect','Chat with wtbpc','Manage wtbpc','splitBtn','addpc','Rename']; ok('every control is reachable with Tab',all(any(k in s for s in seen) for k in need),[k for k in need if not any(k in s for s in seen)])
+        need=['Connect','Chat with wtbpc','Manage wtbpc','splitBtn','addpc','Manage Garage PC']; ok('every control is reachable with Tab',all(any(k in s for s in seen) for k in need),[k for k in need if not any(k in s for s in seen)])
         v=g.evaluate("()=>{const e=document.querySelector('.host .btn.pri');e.focus();return 1}"); g.keyboard.press('Tab'); ok('focus is visible',g.evaluate("getComputedStyle(document.activeElement).outlineStyle")!='none')
         f=g.evaluate("document.activeElement.dataset.fid"); g.evaluate("()=>{const h=structuredClone(allHosts);for(const x of h)if(x.info?.stats)x.info.stats.cpu=99;renderHosts(h)}"); ok('focus stays put through a refresh',g.evaluate("document.activeElement.dataset.fid")==f,(f,g.evaluate("document.activeElement.outerHTML.slice(0,90)")))
         session(g); g.wait_for_timeout(200); g.evaluate("rx.keys.length=0"); g.keyboard.press('Control+Alt+Shift+KeyO'); g.wait_for_timeout(200); ok('shortcut opens Files',g.evaluate("Panels.isOpen('files')")); g.keyboard.press('Escape'); g.wait_for_timeout(100); ok('Escape closes it and isn\'t sent to the PC',not g.evaluate("Panels.any()") and not g.evaluate("rx.keys.some(m=>m[0]===5&&m[2]===1)"),g.evaluate("rx.keys"))

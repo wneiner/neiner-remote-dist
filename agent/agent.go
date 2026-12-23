@@ -1602,12 +1602,24 @@ func runAgent(foreground bool) {
 		return nil
 	})
 
+	sendHelp = func() (int, error) {
+		var r struct{ Told int }
+		err := sig.post("/api/host/chat", map[string]any{"id": cfg.ID, "text": "I need some help, please.", "help": true}, &r)
+		if err == nil {
+			st.broadcast(map[string]any{"t": "chat"})
+		}
+		return r.Told, err
+	}
+	go keepHistory()
+	go watchHealth(cfg, sig)
+
 	var shutOnce sync.Once
 	shutdown := func(reason string) {
 		shutOnce.Do(func() {
 			log.Printf("shutting down: %s", reason)
 			theTray.remove() // take the tray icon down cleanly (also on update restart)
 			st.Shutdown(reason)
+			saveHistory()
 			os.Exit(0)
 		})
 	}

@@ -392,6 +392,9 @@ func uninstall() error {
 		k.DeleteValue("SoftwareSASGeneration")
 		k.Close()
 	}
+	for _, p := range helpIcons() {
+		os.Remove(p)
+	}
 	os.RemoveAll(dataDir)
 	// The running exe may be the installed one; schedule its folder for deletion.
 	exec.Command(sys32("cmd.exe"), "/c", "timeout /t 2 >nul & rmdir /s /q \""+installDir+"\"").Start()

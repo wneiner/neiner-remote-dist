@@ -6,6 +6,9 @@
 <meta name="theme-color" content="#0b0d10">
 <meta name="color-scheme" content="dark">
 <title>neiner//remote</title>
+<link rel="manifest" href="/app.webmanifest">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-title" content="remote">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0d10'/%3E%3Cpath d='M9 24 15 8M17 24 23 8' stroke='%234de0a0' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root{
@@ -118,7 +121,7 @@ header.top{display:flex;align-items:center;justify-content:space-between;gap:var
 .note{display:flex;gap:var(--s2);align-items:flex-start;padding:var(--s2) var(--s3);border-radius:var(--r2);background:var(--warn-soft);color:var(--warn);font-size:var(--fs-13)}
 .note.info{background:var(--panel2);color:var(--dim)}
 .note .linkbtn{margin:-4px 0 -4px auto;flex:none;color:inherit;text-decoration:underline;font-size:var(--fs-13)}
-.host .acts{width:100%}.host .acts .pri{flex:1}
+.host .acts{width:100%}.host .acts .pri,.host .acts .tell{flex:1;min-width:0}.host .acts .tell span{overflow:hidden;text-overflow:ellipsis}
 .host .btn{position:relative}
 .badge{position:absolute;top:-4px;right:-4px;width:12px;height:12px;border-radius:50%;background:var(--warn);border:2px solid var(--panel)}
 .peek{position:relative;display:block;width:100%;padding:0;border:1px solid var(--line);border-radius:var(--r2);overflow:hidden;background:var(--black);aspect-ratio:16/9;color:var(--dim)}
@@ -128,6 +131,44 @@ header.top{display:flex;align-items:center;justify-content:space-between;gap:var
 .peek.wait::before{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.05) 50%,transparent 70%) 0 0/250% 100%;animation:sweep 1.4s linear infinite}
 @keyframes sweep{from{background-position:120% 0}to{background-position:-60% 0}}
 @keyframes fadein{from{opacity:0}}
+.resume.quiet{background:var(--panel);border-color:var(--line);margin-bottom:var(--s3)}.resume.quiet>.icon{color:var(--acc)}
+.host.help{border-color:var(--warn);box-shadow:0 0 0 3px var(--warn-soft)}
+.host.help::after{content:"";position:absolute;inset:-1px;border-radius:14px;border:1px solid var(--warn);animation:ring 2s var(--ease) infinite;pointer-events:none}
+@keyframes ring{from{opacity:.9}to{opacity:0;inset:-9px;border-radius:22px}}
+.note.bad{background:var(--bad-soft);color:var(--bad)}
+.note.help{font-weight:600;font-size:var(--fs-14)}
+.tabs{display:flex;gap:2px;margin:var(--s4) 0;padding:3px;background:var(--bg);border:1px solid var(--line);border-radius:var(--r3)}
+.tabs button{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:var(--s2);min-height:var(--ctl);padding:0 var(--s2);background:none;border:0;border-radius:var(--r2);color:var(--dim);font-size:var(--fs-13);font-weight:600;transition:background-color var(--t-fast),color var(--t-fast)}
+.tabs button:is([aria-selected="true"],[aria-checked="true"]){background:var(--panel2);color:var(--text)}.tabs button[aria-selected="true"] .icon{color:var(--acc)}
+@media (hover:hover){.tabs button:hover{color:var(--text)}}
+@media (max-width:359px){.tabs .icon{display:none}}
+.tabs.sm{display:inline-flex;margin:0}.tabs.sm button{min-height:28px;padding:0 var(--s3);flex:none;font-size:var(--fs-12)}
+@media (pointer:coarse){.tabs.sm button{min-height:36px}}
+.barline{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);flex-wrap:wrap;min-height:var(--ctl)}
+.barline h3{font-size:var(--fs-15);font-weight:600}.finds+*,#mgPane>div+div{margin-top:var(--s5)}#mgPane>.barline+div{margin-top:0}
+.strip{position:relative;margin-top:var(--s2)}.strip .cap{display:flex;justify-content:space-between;font-size:var(--fs-12);color:var(--dim)}.strip .cap b{font-weight:400;font-variant-numeric:tabular-nums}.graph.on .cap b{color:var(--text);font-weight:600}
+.graph{outline-offset:4px;border-radius:var(--r1);touch-action:pan-y}
+.graph canvas{display:block;width:100%;height:52px;margin-top:var(--s1)}
+.graph .hours{position:relative;height:18px;margin-top:2px;font-size:var(--fs-11);color:var(--dim)}.graph .hours span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.finds{display:flex;flex-direction:column;gap:var(--s2);margin-top:var(--s2)}
+.find{display:flex;gap:var(--s3);align-items:flex-start;padding:var(--s3);background:var(--bg);border:1px solid var(--line);border-radius:var(--r2);animation:pop var(--t-med) var(--ease)}
+.find>.icon{margin-top:1px}.find.bad>.icon{color:var(--bad)}.find.warn>.icon{color:var(--warn)}.find.ok>.icon{color:var(--acc)}
+.find .t{font-weight:600}.find .grow{flex:1;min-width:0}.find .btn{flex:none;align-self:center}
+@media (max-width:479px){.find{flex-wrap:wrap}.find .grow{flex-basis:calc(100% - 40px)}.find:has(>.icon) .btn{margin-left:32px}.find:not(:has(>.icon)) .btn{width:100%}}
+.fine{border:1px solid var(--line);border-radius:var(--r2);background:var(--bg)}
+.fine>summary{display:flex;align-items:center;gap:var(--s3);padding:var(--s3);cursor:pointer;list-style:none;min-height:var(--tap)}.fine>summary::-webkit-details-marker{display:none}
+.fine>summary .icon{color:var(--acc)}.fine>summary::after{content:"";width:7px;height:7px;margin:0 var(--s1) 0 auto;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:rotate(45deg)}.fine[open]>summary::after{transform:rotate(-135deg)}
+.fine ul{margin:0;padding:0 var(--s3) var(--s3) 44px;list-style:none;font-size:var(--fs-13)}.fine li{padding:3px 0}.fine li span{color:var(--dim)}
+.busyline{display:flex;align-items:center;gap:var(--s3);padding:var(--s3);color:var(--dim)}.busyline .spin{width:18px;height:18px;border-width:2px;flex:none}
+.progs{width:100%;border-collapse:collapse;margin-top:var(--s2);font-size:var(--fs-13);font-variant-numeric:tabular-nums;table-layout:fixed}
+.progs th{padding:var(--s1) var(--s2);text-align:right;font-weight:600;font-size:var(--fs-12);color:var(--dim)}.progs th:first-child,.progs td:first-child{text-align:left;padding-left:0}
+.progs td{padding:var(--s1) var(--s2);height:var(--ctl);border-top:1px solid var(--line);text-align:right;white-space:nowrap}
+.progs .nm{display:flex;flex-direction:column;justify-content:center;min-width:0}.progs .nm b{font-weight:500;overflow:hidden;text-overflow:ellipsis}.progs .nm span{color:var(--dim);font-size:var(--fs-11);overflow:hidden;text-overflow:ellipsis}
+.progs .hot{color:var(--warn);font-weight:600}
+.progs .btn{min-height:28px;min-width:0;padding:0 var(--s3);font-size:var(--fs-12)}@media (pointer:coarse){.progs .btn{min-height:36px}}
+.progs col.n{width:64px}.progs col.m{width:74px}.progs col.e{width:66px}.progs td:last-child{padding-right:0}
+.progs .btn .icon{display:none}
+@media (max-width:479px){.progs col.n{width:50px}.progs col.m{width:66px}.progs col.e{width:44px}.progs td,.progs th{padding-left:var(--s1);padding-right:var(--s1)}.progs .btn{padding:0;width:36px;min-height:36px}.progs .btn .icon{display:block;width:16px;height:16px}.progs .btn span{display:none}}
 .mgrp{margin-top:var(--s4)}.mgrp h3{margin-bottom:var(--s2);font-size:var(--fs-12);font-weight:600;color:var(--dim)}
 .chat{display:flex;flex-direction:column;gap:var(--s2)}
 #chatDlg .chatlog{height:min(46dvh,380px);max-height:none}
@@ -202,15 +243,17 @@ body.in-session{overflow:hidden;overscroll-behavior:none}
 @media (min-width:600px){.psec.narrow+.psec{border-top:0}}
 .psec h3{margin-bottom:var(--s2);font-size:var(--fs-11);font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
 .quick{display:flex;flex-wrap:wrap;gap:var(--s2);margin-bottom:var(--s2)}
-.actions{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s2)}
+.gap{margin-top:var(--s2)}
+.actions{margin:var(--s2) 0 var(--s4);display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s2)}
 .actions .btn{justify-content:flex-start}
+.toast .linkbtn{pointer-events:auto;margin:-6px -6px -6px var(--s3);min-height:32px;font-size:var(--fs-13)}
 dl.kv{display:grid;grid-template-columns:auto 1fr;gap:var(--s1) var(--s3);margin:0;font:var(--fs-12)/1.5 var(--mono)}
 dl.kv dt{color:var(--dim)}
 dl.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .clipbox{max-height:120px;overflow:auto;padding:var(--s2) var(--s3);background:var(--bg);border:1px solid var(--line);border-radius:var(--r2);font:var(--fs-12)/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
-.mghead{display:flex;align-items:center;justify-content:space-between;gap:var(--s3)}.mghead h2{margin:0}
+.mghead{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);margin-bottom:var(--s1)}.mghead h2{margin:0;min-width:0;overflow-wrap:anywhere;font-size:var(--fs-18)}
 .mgacts{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:var(--s2)}
-.mgacts .danger{color:var(--bad,#e5484d)}
+.mgacts .btn{justify-content:flex-start;min-width:0;white-space:normal;text-align:left;line-height:1.25}.mgacts .icon{width:18px;height:18px;color:var(--dim)}.mgacts .danger,.mgacts .danger .icon{color:var(--bad)}
 .mgh{margin:var(--s3) 0 var(--s2);font-size:var(--fs-14)}
 .mglog{display:flex;flex-direction:column;gap:var(--s2)}
 .mgitem{border:1px solid var(--line);border-radius:var(--r2);padding:var(--s2) var(--s3);background:var(--bg)}
@@ -268,7 +311,7 @@ button.pill{min-height:var(--ctl);color:var(--text)}
 .toast{max-width:min(520px,100%);padding:var(--s2) var(--s3);background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--acc);border-radius:var(--r2);font-size:var(--fs-13);box-shadow:var(--shadow);animation:pop var(--t-med) var(--ease)}
 .toast[data-level="warn"]{border-left-color:var(--warn)}
 .toast[data-level="error"]{border-left-color:var(--bad)}
-.toast.body{position:fixed;left:50%;bottom:calc(var(--s5) + var(--sab));z-index:var(--z-toast);width:max-content;max-width:calc(100vw - var(--s8));transform:translateX(-50%);animation:none}
+.toast.body{position:fixed;inset:auto auto calc(var(--s5) + var(--sab)) 50%;margin:0;color:var(--text);overflow:visible;z-index:var(--z-toast);width:max-content;max-width:calc(100vw - var(--s8));transform:translateX(-50%);animation:none}
 
 #xfer{position:absolute;left:calc(var(--s3) + var(--sal));bottom:calc(var(--s3) + var(--sab));z-index:var(--z-hud);display:flex;align-items:center;gap:var(--s2);
   max-width:min(440px,calc(100% - var(--tap) - var(--s8) - var(--sal) - var(--sar)));padding:var(--s1) var(--s2) var(--s1) var(--s3);overflow:hidden;
@@ -366,6 +409,15 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-split" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12.4 2.7 2.7L16 9.6"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.6 2.6 19.8h18.8z"/><path d="M12 10v4M12 16.8h.01"/></symbol>
+  <symbol id="i-bad" viewBox="0 0 24 24"><path d="M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3z"/><path d="M12 7.8v5M12 16.2h.01"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2.5h-15z"/><path d="M10 21h4"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="m7 9.5 3 2.5-3 2.5M12.5 15H17"/></symbol>
+  <symbol id="i-exit" viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 8l-4 4 4 4M6 12h9"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-tools" viewBox="0 0 24 24"><path d="M14 6a3.5 3.5 0 0 0 4.6 4.6L21 13l-4 4-2.4-2.4A3.5 3.5 0 0 0 10 10L6 6l2-2 4 4"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 13a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V20a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 7 18.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0-1.1-2.7H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.7 7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H10a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V7a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></symbol>
@@ -376,7 +428,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   <div class="brand">neiner<b>//</b>remote</div>
   <form class="card" id="loginForm" autocomplete="on">
     <input class="vh" type="text" name="username" autocomplete="username" value="remote" tabindex="-1" aria-hidden="true">
-    <label class="field">Console password<input class="text" id="pw" name="password" type="password" autocomplete="current-password" required></label>
+    <label class="field">Password<input class="text" id="pw" name="password" type="password" autocomplete="current-password" required></label>
     <div id="codeBox" hidden>
       <label class="field">Code from your authenticator app<input class="text" id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12"></label>
       <p class="hint">No phone? Use one of your recovery codes.</p>
@@ -397,6 +449,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     </div>
   </header>
   <div id="resume" class="resume" hidden></div>
+  <div id="alertTip" class="resume quiet" hidden><svg class="icon"><use href="#i-bell"/></svg><div class="meta"><div class="sub">Hear about it on this device when someone asks for help, writes back, or a PC has a problem.</div></div><div class="acts"><button class="btn pri" id="alertYes" type="button">Turn on alerts</button><button class="btn ghost" id="alertNo" type="button">Not now</button></div></div>
   <h1 class="h1">Your PCs<span id="hostSum" role="status"></span></h1>
   <div class="hostlist" id="hostlist"><p class="empty">Loading…</p></div>
   <details class="prefs">
@@ -404,6 +457,14 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     <div class="prefbody">
       <p class="hint">Used every time you connect. Changes you make during a session are saved here too.</p>
       <div class="prefgrid" id="defaultsBody"></div>
+    </div>
+  </details>
+  <details class="prefs" id="alerts">
+    <summary>Alerts</summary>
+    <div class="prefbody">
+      <label class="set"><span class="lbl">Alerts on this device</span><input type="checkbox" class="switch" id="alertSw"></label>
+      <p class="hint" id="alertState">You hear about it when someone asks for help, writes back in the chat, or a PC has a serious problem, even with this page closed.</p>
+      <div class="row"><button class="btn" id="alertTest" type="button" hidden>Send a test</button><button class="btn" id="installApp" type="button" hidden>Install as an app</button></div>
     </div>
   </details>
   <details class="prefs" id="security">
@@ -497,7 +558,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     </section>
     <section class="psec"><h3>Files</h3>
       <button class="btn" type="button" data-act="files"><svg class="icon"><use href="#i-folder"/></svg><span class="lbl">Browse their files</span></button>
-      <p class="hint fine-only">Or drop files anywhere on their screen to send them.</p>
+      <p class="hint fine-only gap">Or drop files anywhere on their screen to send them.</p>
     </section>
   </div>
 
@@ -535,7 +596,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   <textarea id="kbd" aria-label="On-screen keyboard input" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false"></textarea>
 </section>
 
-<div id="toast" class="toast body" role="status" aria-live="polite" hidden></div>
+<div id="toast" class="toast body" role="status" aria-live="polite" popover="manual" hidden></div>
 <div id="tip" role="tooltip" popover="manual" hidden></div>
 <div id="probe" aria-hidden="true"></div>
 
@@ -597,7 +658,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 
 <script>
 "use strict";
-const VERSION = "0.3.16";
+const VERSION = "0.4.0";
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -776,10 +837,12 @@ function streamSettings() {
 }
 
 // ================================================================ notify
-function notify(msg, { level = "info", ms = 3200 } = {}) {
+function notify(msg, { level = "info", ms = 3200, act = null } = {}) {
   const inS = !session.hidden, t = inS ? $("stoast") : $("toast");
   (inS ? $("toast") : $("stoast")).hidden = true;
   t.textContent = msg; t.dataset.level = level; t.hidden = false;
+  if (act) t.append(el("button", { type: "button", class: "linkbtn", text: act.text, on: { click: () => { notifyClear(); act.fn(); } } }));
+  if (!inS && t.showPopover) try { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } catch { /* shows below an open dialog then */ } // showing it again puts it on top
   clearTimeout(notify.t); notify.cur = msg;
   notify.t = setTimeout(() => { t.hidden = true; notify.cur = null; }, ms);
 }
@@ -1003,7 +1066,7 @@ function show(which, loginMsg) {
   notifyClear(); Tip.hide();
   clearTimeout(loadHosts.t);
   if (which === "login") { $("loginErr").textContent = loginMsg || ""; $("codeBox").hidden = true; $("code").value = ""; requestAnimationFrame(() => $("pw").focus()); }
-  if (which === "hosts") { loadHosts(); loadRelease(); }
+  if (which === "hosts") { loadHosts(); loadRelease(); keepAlerts(); showAlertState(); }
   if (inSession) enterSessionUI();
 }
 
@@ -1024,7 +1087,7 @@ $("loginForm").addEventListener("submit", async (e) => {
     $("pw").select();
   } finally { btn.disabled = false; btn.textContent = "Sign in"; }
 });
-$("logout").addEventListener("click", () => signOut());
+$("logout").addEventListener("click", async () => { $("logout").disabled = true; try { if (Store.get("alerts", 0)) await Promise.race([alertsOff(), sleep(4000)]); } finally { $("logout").disabled = false; } signOut(); });
 // After signing in: the list, or the PC this pane was opened for.
 function signedIn() { const h = PANE && paneHost(); if (h) startSession(h); else show("hosts"); }
 function hashHost() { try { return decodeURIComponent((location.hash.match(/^#host=(.+)$/) || [])[1] || ""); } catch { return ""; } } // a damaged link is no link
@@ -1096,6 +1159,7 @@ function ago(ms) {
   const h = Math.floor(m / 60); if (h < 24) return h + "h ago";
   return Math.floor(h / 24) + "d ago";
 }
+const lately = (ms) => ms < 60000 ? "just now" : ago(ms);
 const hostAge = (h) => typeof h.age === "number" ? h.age : h.last_seen ? Date.now() - h.last_seen : null;
 const offlineReason = (name) => `${name} is offline (asleep or turned off). It shows up as online a few seconds after the PC wakes up.`;
 async function loadHosts() {
@@ -1133,16 +1197,17 @@ function renderHosts(hosts) {
   if (renderHosts.hold) { renderHosts.next = hosts; return; }
   renderHosts.next = null;
   const list = $("hostlist"), fid = document.activeElement?.dataset?.fid;
-  hosts.sort((a, b) => (b.online - a.online) || String(a.name).localeCompare(String(b.name)));
+  hosts.sort((a, b) => ((b.help != null) - (a.help != null)) || (b.online - a.online) || String(a.name).localeCompare(String(b.name)));
   syncKids(list, hosts.length ? hosts.map((h) => {
     const p = Peeks.get(h.id);
-    return { id: h.id, make: () => hostRow(h), key: JSON.stringify([h.name, h.online, h.info, h.chat, h.wake, hostSub(h), publishedVer, Waking.has(h.id), Store.get("read:" + h.id, 0), p ? [p.at, ago(Date.now() - (p.at || 0)).replace(/^\d+s/, "s")] : 0]) };
+    return { id: h.id, make: () => hostRow(h), key: JSON.stringify([h.name, h.online, h.info, h.chat, h.wake, h.watch, h.help == null ? "" : lately(h.help), hostSub(h), publishedVer, Waking.has(h.id), Store.get("read:" + h.id, 0), p ? [p.at, ago(Date.now() - (p.at || 0)).replace(/^\d+s/, "s")] : 0]) };
   }) : [{ id: "", key: "none", make: () => el("p", { class: "empty", text: "No PCs yet. Choose Add a PC to get an installer; the PC appears here a few seconds after setup." }) }]);
   const on = hosts.filter((h) => h.online).length;
   for (const h of hosts) if (h.online && Waking.has(h.id)) { clearTimeout(Waking.get(h.id)); Waking.delete(h.id); notify(`${h.name} is awake.`, { ms: 5000 }); }
   $("hostSum").textContent = hosts.length ? `${on} of ${hosts.length} online` : "";
   $("splitBtn").hidden = on < 2; allHosts = hosts;
-  renderResume(hosts);
+  renderResume(hosts); countWaiting(hosts); syncAlertTip();
+  if (goNext) { const g = goNext; goNext = null; goTo(g); }
   if (fid && document.activeElement?.dataset?.fid !== fid) $$("[data-fid]").find((x) => x.dataset.fid === fid)?.focus();
 }
 let allHosts = [];
@@ -1166,8 +1231,27 @@ function hostNotes(h) {
   if (i.cap === "failed") note("Screen capture isn't working: " + (i.capErr || "no details") + ". Run the screen test under Manage.");
   else if (/black/.test(i.capHow || "")) note("The screen looks black: " + i.capHow);
   if (i.rolledBack) note("Undid an update that didn't work: " + i.rolledBack);
-  if (t.diskTotalGB && t.diskFreeGB / t.diskTotalGB < .1) note(`Drive C: is almost full, ${t.diskFreeGB} GB left.`);
+  const full = t.diskTotalGB && t.diskFreeGB / t.diskTotalGB < .1;
+  const ps = (Array.isArray(i.problems) ? i.problems : []).filter((p) => p && typeof p.t === "string" && !(full && p.k === "disk-C"));
+  if (full) note(`Drive C: is almost full, ${t.diskFreeGB} GB left.`, "", ps.length || !canCheck(h) ? null : seeBtn(h));
+  if (ps.length) note(ps[0].t + (ps.length > 1 ? `, and ${ps.length - 1} more thing${ps.length > 2 ? "s" : ""} to look at` : ""), ps[0].s === "bad" ? "bad" : "", seeBtn(h));
   return out;
+}
+const seeBtn = (h) => el("button", { type: "button", class: "linkbtn", text: "See", "aria-label": `See what's wrong with ${h.name || h.id}`, "data-fid": "see:" + h.id, on: { click: () => manageHost(h, "health") } });
+const canCheck = (h) => h.online && !!h.info?.version && !verLt(h.info.version, "0.4.0");
+function helpNote(h) {
+  if (h.help == null) return null;
+  return el("div", { class: "note help" }, icon("bell"), el("span", { text: `${h.info?.user || "Someone"} asked for help ${lately(h.help)}` }),
+    el("button", { type: "button", class: "linkbtn", text: "Got it", "data-tip": "Take this note away without answering", "data-fid": "gi:" + h.id, on: { click: async () => {
+      h.help = null; renderHosts(allHosts); try { await api("/api/hosts/chat", { id: h.id, seen: true }); } catch (e) { if (e.code !== "auth") notify(e.message, { level: "error" }); } } } }));
+}
+// "Tell me when it's on": one alert, the next time that PC turns up.
+async function watchFor(h) {
+  const on = !h.watch;
+  if (on && !(await alertsOn())) return;
+  try { await api("/api/hosts/watch", { id: h.id, on }); } catch (e) { if (e.code !== "auth") notify(e.message, { level: "error" }); return; }
+  h.watch = on; renderHosts(allHosts);
+  if (on) notify(`You'll get an alert when ${h.name} is back on.`, { ms: 5000 });
 }
 function connectBtn(h, label, fid) {
   const name = h.name || h.id;
@@ -1191,14 +1275,15 @@ function hostRow(h) {
     acts.append(iconBtn("more", `Manage ${name}`, "Lock, restart, run commands, rename, without connecting", "m:" + h.id, () => manageHost(h)));
   } else {
     if (h.wake) acts.append(el("button", { type: "button", class: "btn pri", text: Waking.has(h.id) ? "Waking…" : "Wake it up", disabled: Waking.has(h.id), "data-fid": "w:" + h.id, on: { click: () => wake(h) } }));
-    acts.append(el("button", { type: "button", class: "btn ghost", text: "Rename", "data-fid": "rn:" + h.id, on: { click: () => renameHost(h) } }),
-      el("button", { type: "button", class: "btn ghost", text: "Remove…", "data-fid": "r:" + h.id, on: { click: () => removeHost(h) } }));
+    if (canAlert) acts.append(el("button", { type: "button", class: "btn tell", "aria-pressed": String(!!h.watch), "data-fid": "wa:" + h.id, on: { click: () => watchFor(h) } }, icon("bell"), el("span", { text: h.watch ? "You'll hear when it's on" : "Tell me when it's on" })));
+    acts.append(iconBtn("more", `Manage ${name}`, "Rename or remove this PC", "m:" + h.id, () => manageHost(h)));
   }
-  return el("div", { class: "host" + (h.online ? " on" : "") },
+  return el("div", { class: "host" + (h.online ? " on" : "") + (h.help != null ? " help" : "") },
     el("div", {},
       el("div", { class: "nameline" }, el("span", { class: "dot", "aria-hidden": "true" }), el("span", { class: "name", text: name }), el("span", { class: "vh", text: h.online ? "online" : "offline" }),
         h.online && t?.uptimeH != null ? el("span", { class: "up", text: "up " + uptime(t.uptimeH) }) : null),
       el("div", { class: "sub", text: hostSub(h) })),
+    helpNote(h),
     h.online ? peekBox(h) : null,
     h.online && t ? hostMeters(t) : null,
     ...hostNotes(h), acts);
@@ -1231,13 +1316,14 @@ function peekBox(h) {
   return el("button", { type: "button", class: "peek" + (Date.now() - p.at < 500 ? " new" : ""), "aria-label": "Connect to " + (h.name || h.id), on: { click: () => startSession(h) } },
     el("img", { src: p.src, alt: "The screen of " + (h.name || h.id) }), el("span", { class: "cap", text: ago(Date.now() - p.at) + ". Tap to connect" }));
 }
-async function runAndWait(id, cmd, secs = 30) {
-  const { cmdId } = await api("/api/hosts/cmd", { id, cmd });
-  for (let i = 0; i < secs; i++) {
-    await sleep(1000);
-    const c = await api("/api/hosts/cmdget", { cmdId });
+async function runAndWait(id, cmd, { arg = null, secs = 30, live = null } = {}) {
+  const { cmdId } = await api("/api/hosts/cmd", { id, cmd, arg }), t0 = Date.now();
+  for (let i = 0; Date.now() - t0 < secs * 1000; i++) {
+    await sleep(i < 2 ? 600 : i < 12 ? 1000 : 2000);
+    if (live && !live()) throw Object.assign(new Error("stopped"), { code: "stopped" }); // nobody is waiting for it any more
+    let c; try { c = await api("/api/hosts/cmdget", { cmdId }); } catch (e) { if (e.code === "net" && Date.now() - t0 < secs * 1000) continue; throw e; }
     if (c.status === "done") return c.result;
-    if (c.status === "failed" || c.status === "expired") throw new Error(c.result || "The PC couldn't do that.");
+    if (c.status === "failed" || c.status === "expired") throw new Error((c.result || "The PC couldn't do that.").replace(/^error: /, ""));
   }
   throw new Error("The PC didn't answer in time.");
 }
@@ -1415,60 +1501,320 @@ async function tfaOff() {
   try { await api("/api/2fa", { act: "off", code }); Store.del("device"); notify("Sign-in codes are off"); } catch (e) { if (e.code !== "auth") notify(e.message, { level: "error" }); }
   loadTfa();
 }
-// ---------------------------------------------------------------- Manage (tile actions)
-// Runs on the PC's next check-in (seconds), no remote session needed.
+// ---------------------------------------------------------------- alerts
+// Shown by the browser even when this page is closed (Web Push). Each device decides for itself.
+const canAlert = !PANE && "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let swReady = null, installAsk = null;
+if (canAlert) {
+  swReady = navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready).catch(() => null);
+  navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.nrGo) goTo(e.data.nrGo); else if (e.data?.nrPush) onAlert(e.data.nrPush); });
+}
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installAsk = e; $("installApp").hidden = false; });
+addEventListener("appinstalled", () => { installAsk = null; $("installApp").hidden = true; });
+$("installApp").addEventListener("click", async () => { const p = installAsk; if (!p) return; installAsk = null; $("installApp").hidden = true; p.prompt(); });
+const keyBytes = (t) => Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+async function alertSub() { const r = await swReady; return r ? r.pushManager.getSubscription() : null; }
+// Turns alerts on if they aren't yet. False: they stay off, and the reason was shown.
+async function alertsOn() {
+  if (!canAlert) return false;
+  try {
+    if (Notification.permission !== "granted" && (await Notification.requestPermission()) !== "granted") { notify("Alerts are blocked for this page. Allow notifications in your browser's settings for this site, then try again.", { level: "warn", ms: 8000 }); return false; }
+    const reg = await swReady; if (!reg) throw new Error("Alerts couldn't start in this browser.");
+    const { key } = await api("/api/alerts", {});
+    let sub = await reg.pushManager.getSubscription();
+    const has = sub?.options?.applicationServerKey, want = keyBytes(key);
+    if (has && String(new Uint8Array(has)) !== String(want)) { await sub.unsubscribe(); sub = null; } // made for an earlier server key
+    if (!sub) try { sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want }); } catch { throw new Error("This browser wouldn't turn on alerts. Check your connection, or try Chrome or Edge."); }
+    await sendSub(sub);
+    Store.set("alerts", Date.now());
+    return true;
+  } catch (e) { if (e.code !== "auth") notify(e.message, { level: "error", ms: 7000 }); return false; } finally { showAlertState(); syncAlertTip(); }
+}
+const sendSub = (sub) => { const j = sub.toJSON(); return api("/api/alerts", { act: "on", endpoint: j.endpoint, p256dh: j.keys?.p256dh, auth: j.keys?.auth }); };
+async function alertsOff() {
+  Store.del("alerts");
+  try { const sub = await alertSub(); if (sub) { await api("/api/alerts", { act: "off", endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); } } catch { /* off either way: the server drops it on its next try */ }
+  showAlertState();
+}
+// The browser may change the address alerts go to, so it's sent again once a day.
+async function keepAlerts() {
+  if (!canAlert || !Store.get("alerts", 0) || Date.now() - Store.get("alerts", 0) < 864e5) return;
+  try { const sub = Notification.permission === "granted" && await alertSub(); if (sub) { await sendSub(sub); Store.set("alerts", Date.now()); } else Store.del("alerts"); } catch { /* tomorrow */ }
+}
+async function showAlertState() {
+  const st = $("alertState"), on = canAlert && Notification.permission === "granted" && !!Store.get("alerts", 0);
+  $("alertSw").checked = on; $("alertSw").disabled = !canAlert; $("alertTest").hidden = !on;
+  if (!canAlert) st.textContent = isIOS ? "On an iPhone or iPad, first put this page on your Home Screen: tap Share, then Add to Home Screen. Open it from there and turn alerts on." : "This browser can't show alerts. Chrome, Edge and Firefox can.";
+  else if (Notification.permission === "denied") st.textContent = "Alerts are blocked for this page. Allow notifications in your browser's settings for this site, then turn this on.";
+}
+$("alerts").addEventListener("toggle", () => { if ($("alerts").open) showAlertState(); });
+$("alertSw").addEventListener("change", async (e) => { e.target.disabled = true; await (e.target.checked ? alertsOn() : alertsOff()); showAlertState(); });
+$("alertTest").addEventListener("click", async () => {
+  const b = $("alertTest"); b.disabled = true;
+  try { const { told } = await api("/api/alerts", { act: "test" }); notify(told ? "Sent. It should show up in a few seconds." : "The alert didn't get through. Turn alerts off and on again.", { level: told ? "info" : "warn", ms: 5000 }); }
+  catch (e) { if (e.code !== "auth") notify(e.message, { level: "error" }); } finally { b.disabled = false; }
+});
+function syncAlertTip() { $("alertTip").hidden = !(canAlert && allHosts.length && Notification.permission === "default" && !Store.get("alerts", 0) && !Store.get("noalerts", 0)); }
+$("alertYes").addEventListener("click", async () => { $("alertYes").disabled = true; try { if (await alertsOn()) notify("Alerts are on for this device."); } finally { $("alertYes").disabled = false; } });
+$("alertNo").addEventListener("click", () => { Store.set("noalerts", 1); syncAlertTip(); notify("You can turn them on later under Alerts."); });
+// An alert that came in while this page is on screen: say it here instead.
+function onAlert(m) {
+  if (m.test || !token) return;
+  if (m.kind === "chat" && Chat.id === m.host) { pollChat(); return; } // they're looking at that chat
+  notify(m.kind === "chat" ? `${m.title}: ${m.body}` : m.title, { level: m.kind === "on" ? "info" : "warn", ms: 12000, act: { text: m.kind === "problem" ? "See" : m.kind === "on" ? "Connect" : "Answer", fn: () => goTo({ go: m.kind === "problem" ? "manage" : m.kind === "on" ? "connect" : "chat", host: m.host }) } });
+  if (!$("hosts").hidden) loadHosts();
+}
+// How many PCs wait for an answer: in the tab's title and on the app's icon.
+function countWaiting(hosts) {
+  const n = hosts.filter((h) => h.help != null || h.chat > (Store.get("read:" + h.id, 0) || 0)).length;
+  document.title = (n ? `(${n}) ` : "") + "neiner//remote";
+  try { (n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.())?.catch?.(() => {}); } catch { /* not an installed app */ }
+}
+// Goes where an alert points: { go: connect | chat | manage, host }.
+let goNext = null;
+async function goTo(g) {
+  if (!g || !/^(connect|chat|manage)$/.test(g.go || "") || typeof g.host !== "string") return;
+  if (!token || (!inSession && !allHosts.length)) { goNext = g; return; } // once the list is there
+  if (inSession) {
+    if (S.host?.id === g.host) { if (g.go === "chat") { if (touchOnly) openBar(); Panels.open("share"); } return; }
+    if (!(await ask({ msg: `Leave ${S.host?.name || "this PC"}?`, yes: "Leave" })) || !inSession) return;
+    goNext = g; disconnect(); return;
+  }
+  const h = allHosts.find((x) => x.id === g.host);
+  if (!h) { notify("That PC isn't in your list any more.", { level: "warn" }); return; }
+  if (!$("split").hidden) return;
+  closeAllDialogs();
+  if (g.go === "chat") openChat(h);
+  else if (g.go === "manage") manageHost(h, "health");
+  else if (h.online) startSession(h); else notify(offlineReason(h.name || h.id), { level: "warn", ms: 5000 });
+}
+// ---------------------------------------------------------------- Manage
+// Everything here runs on the PC within a second or two, no remote session needed.
 const MANAGE_ACTS = [
-  { grp: "Help them", cmd: "message", label: "Pop-up message…", ask: { title: "Message on their screen", label: "Message", placeholder: "Restarting your PC in a minute", max: 1000 } },
-  { grp: "Help them", cmd: "lock", label: "Lock" },
-  { grp: "Help them", cmd: "kill", label: "End a process…", ask: { title: "End a process", label: "Process ID (from Top processes)", placeholder: "1234", max: 10 } },
-  { grp: "Help them", cmd: "run", label: "Run PowerShell…", ask: { title: "Run PowerShell as SYSTEM", label: "Command", placeholder: "Get-ComputerInfo | Select OsName, CsModel", multi: true } },
-  { grp: "Check on it", cmd: "processes", label: "Top processes" },
-  { grp: "Check on it", cmd: "services", label: "Services" },
-  { grp: "Check on it", cmd: "stats", label: "Fresh stats" },
-  { grp: "Check on it", cmd: "captest", label: "Screen test" },
-  { grp: "Check on it", cmd: "getlog", label: "Agent log", arg: "agent" },
-  { grp: "Check on it", cmd: "getlog", label: "Service log", arg: "service" },
-  { grp: "Power", cmd: "reboot", label: "Restart PC", confirm: "Restart this PC in 10 seconds?", danger: true },
-  { grp: "Power", cmd: "shutdown", label: "Shut down", confirm: "Shut this PC down? It won't come back until someone turns it on.", danger: true },
-  { grp: "Power", cmd: "logoff", label: "Sign out user", confirm: "Sign the current user out? Unsaved work is lost.", danger: true },
-  { grp: "neiner//remote", cmd: "check-update", label: "Check for update" },
-  { grp: "neiner//remote", cmd: "restart-agent", label: "Restart the app" },
+  { grp: "Help them", cmd: "message", label: "Pop-up message…", ic: "chat", ask: { title: "Message on their screen", label: "Message", placeholder: "Restarting your PC in a minute", max: 1000 } },
+  { grp: "Help them", cmd: "lock", label: "Lock", ic: "lock" },
+  { grp: "Help them", cmd: "kill", label: "End a process…", ic: "x", old: true, ask: { title: "End a process", label: "Process ID (from Top processes)", placeholder: "1234", max: 10 } },
+  { grp: "Help them", cmd: "run", label: "Run PowerShell…", ic: "term", ask: { title: "Run PowerShell as SYSTEM", label: "Command", placeholder: "Get-ComputerInfo | Select OsName, CsModel", multi: true } },
+  { grp: "Power", cmd: "reboot", label: "Restart PC", ic: "refresh", confirm: "Restart this PC in 10 seconds?", danger: true },
+  { grp: "Power", cmd: "shutdown", label: "Shut down", ic: "power", confirm: "Shut this PC down? It won't come back until someone turns it on.", danger: true },
+  { grp: "Power", cmd: "logoff", label: "Sign out user", ic: "exit", confirm: "Sign the current user out? Unsaved work is lost.", danger: true },
+  { grp: "Look inside", cmd: "processes", label: "Top processes", ic: "list", old: true },
+  { grp: "Look inside", cmd: "stats", label: "Fresh stats", ic: "pulse", old: true },
+  { grp: "Look inside", cmd: "services", label: "Services", ic: "gear" },
+  { grp: "Look inside", cmd: "captest", label: "Screen test", ic: "monitor" },
+  { grp: "Look inside", cmd: "getlog", label: "Agent log", arg: "agent", ic: "file" },
+  { grp: "Look inside", cmd: "getlog", label: "Service log", arg: "service", ic: "file" },
+  { grp: "neiner//remote", cmd: "check-update", label: "Check for update", ic: "download" },
+  { grp: "neiner//remote", cmd: "restart-agent", label: "Restart the app", ic: "refresh" },
 ];
+const CMD_NAMES = { end: "End program", fix: "Fix", helpicon: "Help icon", kill: "End a process", processes: "Top processes", stats: "Fresh stats" };
+const FIXES = { cleanup: "Free up space", wuscan: "Get updates", avupdate: "Update it", avon: "Turn it on", avscan: "Scan now", firewall: "Turn it on", spooler: "Clear and restart", clock: "Set the clock", reboot: "Restart PC" };
 let manageTimer = 0, manageSeq = 0;
-function manageHost(h) {
-  const name = h.name || h.id;
+const Mg = { h: null, tab: "", progT: 0, sort: "cpu", all: false, last: null };
+function manageHost(h, tab) {
   let d = $("mgDlg");
   if (!d) { d = el("dialog", { id: "mgDlg", class: "sheet wide", "aria-labelledby": "mgT" }); document.body.append(d);
-    d.addEventListener("close", () => { if (d.open) return; clearTimeout(manageTimer); manageSeq++; }); }
+    d.addEventListener("close", () => { if (d.open) return; clearTimeout(manageTimer); clearTimeout(Mg.progT); manageSeq++; Mg.h = null; loadHosts(); }); }
   if (d.open) return;
-  const out = el("div", { class: "mglog" });
-  const grps = [...new Set(MANAGE_ACTS.map((a) => a.grp))].map((g) => el("section", { class: "mgrp" }, el("h3", { text: g }), el("div", { class: "mgacts" },
-    ...MANAGE_ACTS.filter((a) => a.grp === g).map((a) => el("button", { type: "button", class: "btn" + (a.danger ? " danger" : ""), text: a.label, on: { click: () => runManage(h, a, out) } })),
-    ...(g !== "neiner//remote" ? [] : [el("button", { type: "button", class: "btn", text: "Rename…", on: { click: () => { d.close(); renameHost(h); } } }),
-      el("button", { type: "button", class: "btn danger", text: "Remove…", on: { click: () => removeHost(h, d) } })]))));
+  const name = h.name || h.id, check = canCheck(h); Mg.h = h; Mg.last = null; Mg.all = false; Mg.tab = "";
+  const pane = el("div", { id: "mgPane", role: check ? "tabpanel" : null });
+  const TABS = [["health", "Checkup", "pulse"], ["programs", "Programs", "list"], ["actions", "Actions", "tools"]];
+  const bar = check ? el("div", { class: "tabs", role: "tablist", "aria-label": "Manage " + name, on: { keydown: (e) => {
+    const i = TABS.findIndex((t) => t[0] === Mg.tab), n = { ArrowRight: i + 1, ArrowLeft: i + 2, Home: 0, End: 2 }[e.key]; if (n === undefined) return;
+    e.preventDefault(); const b = bar.children[n % 3]; b.focus(); b.click();
+  } } }, ...TABS.map(([id, text, ic]) => el("button", { type: "button", role: "tab", id: "mgt-" + id, "aria-controls": "mgPane", on: { click: () => go(id) } }, icon(ic, "sm"), text))) : null;
+  const go = (id) => {
+    if (Mg.tab === id) return;
+    Mg.tab = id; clearTimeout(Mg.progT); clearTimeout(manageTimer); manageSeq++; pane.replaceChildren(); d.scrollTop = 0;
+    if (bar) for (const b of bar.children) { const on = b.id === "mgt-" + id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; if (on) pane.setAttribute("aria-labelledby", b.id); }
+    ({ health: healthTab, programs: programsTab, actions: actionsTab })[id](h, pane);
+  };
   d.replaceChildren(
     el("div", { class: "mghead" }, el("h2", { id: "mgT", text: name }), el("button", { type: "button", class: "btn ibtn ghost", "aria-label": "Close", on: { click: () => d.close() } }, icon("x"))),
-    el("div", { class: "sub", text: [hostSub(h), hostStats(h)].filter(Boolean).join(" · ") }),
-    el("h3", { class: "mgh", text: "Latest results" }), out, ...grps);
+    el("div", { class: "sub", text: check ? hostSub(h) : [hostSub(h), hostStats(h)].filter(Boolean).join(" · ") }), bar || "", pane);
   d.showModal();
+  go(check ? tab || "health" : "actions");
+  if (bar) bar.querySelector('[aria-selected="true"]').focus();
+}
+const mgLive = (h, pane) => () => Mg.h === h && pane.isConnected && !!pane.firstChild;
+const errLine = (text) => el("div", { class: "note" }, el("span", { text }));
+// ---- checkup
+function healthTab(h, pane) {
+  const graph = el("div", {}, el("div", { class: "busyline" }, el("div", { class: "spin", "aria-hidden": "true" }), "Getting the last 24 hours…"));
+  const body = el("div", { "aria-live": "polite" });
+  pane.append(body, graph);
+  const alive = () => graph.isConnected;
+  runAndWait(h.id, "history", { secs: 20, live: alive }).then((r) => { if (alive()) drawHistory(graph, JSON.parse(r)); }).catch((e) => { if (alive()) graph.replaceChildren(errLine("Couldn't get the last 24 hours: " + e.message)); });
+  api("/api/hosts/cmds", { id: h.id }).then((r) => { if (!body.isConnected || body.firstChild) return; let c = null; try { c = JSON.parse(r.checkup); } catch { /* none yet */ } showCheckup(h, body, c); })
+    .catch((e) => { if (body.isConnected && !body.firstChild) showCheckup(h, body, null); });
+}
+async function doCheckup(h, body) {
+  const line = el("span", { text: "Checking the drive, updates and virus protection…" });
+  body.replaceChildren(el("div", { class: "find busyline", role: "status" }, el("div", { class: "spin", "aria-hidden": "true" }), line));
+  const steps = ["Looking for crashes in the last two weeks…", "Checking the printer, battery and devices…", "Timing the internet connection…", "Still going. Older PCs take a little longer…"];
+  const t = setInterval(() => { if (steps.length) line.textContent = steps.shift(); }, 4500);
+  try { const c = JSON.parse(await runAndWait(h.id, "checkup", { secs: 90, live: () => body.isConnected })); showCheckup(h, body, c); }
+  catch (e) { if (body.isConnected && e.code !== "auth") { showCheckup(h, body, null); body.prepend(errLine("The checkup didn't finish: " + e.message)); } } finally { clearInterval(t); }
+}
+function showCheckup(h, body, c) {
+  const items = Array.isArray(c?.items) ? c.items.filter((i) => i && typeof i.t === "string") : null;
+  if (!items) {
+    body.replaceChildren(el("div", { class: "find" }, el("div", { class: "grow" }, el("div", { class: "t", text: "Is this PC all right?" }), el("div", { class: "sub", text: "Looks at the drive, updates, virus protection, crashes, printer, battery, clock and internet. Takes about 15 seconds and changes nothing." })),
+      el("button", { type: "button", class: "btn pri", text: "Check this PC", on: { click: () => doCheckup(h, body) } })));
+    return;
+  }
+  const todo = items.filter((i) => i.s !== "ok"), fine = items.filter((i) => i.s === "ok");
+  body.replaceChildren(
+    el("div", { class: "barline" }, el("div", {}, el("h3", { text: todo.length ? `${todo.length} thing${todo.length > 1 ? "s" : ""} to look at` : "Everything looks good" }), el("p", { class: "hint", text: "Checked " + lately(Date.now() - c.at) })),
+      el("button", { type: "button", class: "btn", text: "Check again", on: { click: () => doCheckup(h, body) } })),
+    el("div", { class: "finds" }, ...todo.map((i) => findRow(h, i)),
+      fine.length ? el("details", { class: "fine", open: !todo.length }, el("summary", {}, icon("ok"), el("span", { text: todo.length ? `${fine.length} thing${fine.length > 1 ? "s are" : " is"} fine` : `All ${fine.length} checks passed` })),
+        el("ul", {}, ...fine.map((i) => el("li", { text: i.t + " " }, i.d ? el("span", { text: i.d }) : null)))) : null));
+}
+function findRow(h, i) {
+  const lv = i.s === "bad" ? "bad" : "warn", more = el("div", { class: "sub", text: i.d || "" });
+  const row = el("div", { class: "find " + lv }, icon(lv), el("div", { class: "grow" }, el("div", { class: "t" }, el("span", { class: "vh", text: lv === "bad" ? "Serious: " : "Worth a look: " }), i.t), more));
+  if (FIXES[i.fix]) {
+    const b = el("button", { type: "button", class: "btn", text: FIXES[i.fix], on: { click: async () => {
+      if (i.fix === "reboot") { await runManage(h, MANAGE_ACTS.find((a) => a.cmd === "reboot"), null); return; }
+      b.disabled = true; b.textContent = "Working…";
+      try {
+        const r = await runAndWait(h.id, "fix", { arg: i.fix, secs: 200, live: () => row.isConnected });
+        row.className = "find ok"; row.querySelector(".icon").replaceWith(icon("ok")); more.textContent = r; b.remove();
+      } catch (e) { if (e.code === "stopped" || e.code === "auth") return; more.textContent = e.message; b.disabled = false; b.textContent = "Try again"; }
+    } } });
+    row.append(b);
+  }
+  return row;
+}
+// ---- the last 24 hours: two strips that share one time axis. One byte a minute, 255 where the PC was off.
+function drawHistory(box, d) {
+  const N = 1440, bytes = (t) => { try { return Uint8Array.from(atob(t), (c) => c.charCodeAt(0)); } catch { return new Uint8Array(0); } };
+  const rows = [["Processor", bytes(d.cpu)], ["Memory", bytes(d.mem)]], have = rows[0][1].reduce((n, v) => n + (v <= 100), 0);
+  if (rows.some((r) => r[1].length !== N) || have < 5) { box.replaceChildren(el("p", { class: "sub", style: "margin-bottom:12px", text: "A graph of the last 24 hours fills in here while the PC is on." })); return; }
+  const at = (i) => d.end - (N - 1 - i) * 60000, clock = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const strips = rows.map(([name, v]) => {
+    let sum = 0, n = 0, top = 0; v.forEach((x, i) => { if (x <= 100) { sum += x; n++; if (x > v[top] || v[top] > 100) top = i; } });
+    const val = el("b"), cv = el("canvas", { "aria-hidden": "true" });
+    return { name, v, val, cv, rest: `average ${Math.round(sum / n)}%, highest ${v[top]}% at ${clock(at(top))}`, box: el("div", { class: "strip" }, el("div", { class: "cap" }, el("span", { text: name }), val), cv) };
+  });
+  const hours = el("div", { class: "hours", "aria-hidden": "true" });
+  const g = el("div", { class: "graph", tabindex: 0, role: "img", "aria-label": "The last 24 hours. " + strips.map((s) => `${s.name}: ${s.rest}`).join(". ") + ". Arrow keys move through the day." }, ...strips.map((s) => s.box), hours);
+  let pick = -1;
+  const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const paint = () => {
+    const w = g.clientWidth, r = Math.min(devicePixelRatio || 1, 3); if (!w) return;
+    for (const s of strips) {
+      const H = 52, c = s.cv.getContext("2d"); s.cv.width = Math.round(w * r); s.cv.height = Math.round(H * r); c.scale(r, r);
+      const cols = Math.min(Math.floor(w / 2), 480), cw = w / cols, y = (v) => H - 1 - v / 100 * (H - 4), pts = [];
+      for (let i = 0; i < cols; i++) { let a = 0, n = 0; for (let k = Math.floor(i * N / cols); k < Math.floor((i + 1) * N / cols); k++) if (s.v[k] <= 100) { a += s.v[k]; n++; } pts.push(n ? a / n : null); }
+      c.fillStyle = css("--panel2"); pts.forEach((p, i) => { if (p === null) c.fillRect(i * cw, 0, cw + .5, H); }); // off or asleep
+      c.strokeStyle = css("--line"); c.lineWidth = 1; for (const v of [50, 100]) { const Y = Math.round(y(v)) + .5; c.beginPath(); c.moveTo(0, Y); c.lineTo(w, Y); c.stroke(); }
+      const X = (i) => (i + .5) * cw;
+      for (let i = 0; i < cols; i++) {
+        if (pts[i] === null) continue;
+        let j = i; while (j + 1 < cols && pts[j + 1] !== null) j++;
+        const line = () => { c.beginPath(); c.moveTo(i === j ? i * cw : X(i), y(pts[i])); for (let k = i + 1; k <= j; k++) c.lineTo(X(k), y(pts[k])); if (i === j) c.lineTo((i + 1) * cw, y(pts[i])); };
+        line(); c.lineTo(i === j ? (i + 1) * cw : X(j), H); c.lineTo(i === j ? i * cw : X(i), H); c.closePath(); c.fillStyle = css("--acc-soft"); c.fill();
+        line(); c.strokeStyle = css("--acc"); c.lineWidth = 1.5; c.lineJoin = "round"; c.stroke(); i = j;
+      }
+      if (pick >= 0) { const x = (pick + .5) / N * w; c.strokeStyle = css("--dim"); c.lineWidth = 1; c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke(); if (s.v[pick] <= 100) { c.fillStyle = css("--text"); c.beginPath(); c.arc(x, y(s.v[pick]), 3.5, 0, 7); c.fill(); } }
+      s.val.textContent = pick < 0 ? s.rest : s.v[pick] > 100 ? "off or asleep at " + clock(at(pick)) : `${s.v[pick]}% at ${clock(at(pick))}`;
+    }
+    const ticks = []; const t = new Date(at(0)); t.setMinutes(0, 0, 0); t.setHours(Math.ceil((t.getHours() + 1) / 6) * 6);
+    for (; t <= d.end; t.setHours(t.getHours() + 6)) { const x = (t - at(0)) / (N * 60000) * w; if (x > 22 && x < w - 22) ticks.push(el("span", { style: `left:${x}px`, text: t.getHours() === 0 ? "midnight" : t.getHours() === 12 ? "noon" : t.toLocaleTimeString([], { hour: "numeric" }) })); }
+    hours.replaceChildren(...ticks);
+  };
+  const move = (i) => { pick = i < 0 ? -1 : clamp(Math.round(i), 0, N - 1); g.classList.toggle("on", pick >= 0); paint(); };
+  g.addEventListener("pointermove", (e) => { const r = g.getBoundingClientRect(); move((e.clientX - r.left) / r.width * N); });
+  for (const ev of ["pointerleave", "pointercancel", "blur"]) g.addEventListener(ev, () => move(-1));
+  g.addEventListener("keydown", (e) => { const n = { ArrowLeft: -15, ArrowRight: 15, Home: -N, End: N }[e.key]; if (n) { e.preventDefault(); move(clamp((pick < 0 ? N - 1 : pick) + n, 0, N - 1)); } });
+  box.replaceChildren(el("div", { class: "barline" }, el("h3", { text: "Last 24 hours" })), g);
+  new ResizeObserver(() => paint()).observe(g); paint();
+}
+// ---- programs
+function programsTab(h, pane) {
+  const head = el("span", { class: "sub", text: " " }), body = el("div", {}, el("div", { class: "busyline" }, el("div", { class: "spin", "aria-hidden": "true" }), "Getting the list…"));
+  const by = (k, text) => el("button", { type: "button", role: "radio", "aria-checked": String(Mg.sort === k), text, on: { click: () => { Mg.sort = k; for (const b of seg.children) { const on = b.textContent === text; b.setAttribute("aria-checked", String(on)); } if (Mg.last) paintPrograms(h, body, head); } } });
+  const seg = el("div", { class: "tabs sm", role: "radiogroup", "aria-label": "Sort by" }, by("cpu", "Processor"), by("mem", "Memory"));
+  pane.append(el("div", { class: "barline" }, head, seg), body);
+  const t0 = Date.now();
+  const load = async () => {
+    clearTimeout(Mg.progT);
+    if (!body.isConnected) return;
+    if (Date.now() - t0 > 180000) { body.prepend(el("div", { class: "note info", style: "margin-top:8px" }, el("span", { text: "Paused to save data." }), el("button", { type: "button", class: "linkbtn", text: "Go on", on: { click: () => { pane.replaceChildren(); programsTab(h, pane); } } }))); return; }
+    if (!document.hidden) try {
+      const r = JSON.parse(await runAndWait(h.id, "programs", { secs: 25, live: () => body.isConnected }));
+      if (!Array.isArray(r.programs)) throw new Error(ODD_MSG);
+      Mg.last = r; if (body.isConnected) paintPrograms(h, body, head);
+    } catch (e) { if (e.code === "stopped" || e.code === "auth" || !body.isConnected) return; if (!Mg.last) body.replaceChildren(errLine("Couldn't get the list: " + e.message + " Trying again…")); }
+    if (body.isConnected) { clearTimeout(Mg.progT); Mg.progT = setTimeout(load, 5000); }
+  };
+  Mg.reload = load; load();
+}
+function paintPrograms(h, body, head) {
+  const { programs, cpu, used, total } = Mg.last, k = Mg.sort, list = [...programs].sort((a, b) => b[k] - a[k] || b.mem - a.mem || String(a.name).localeCompare(String(b.name)));
+  head.textContent = [cpu != null && `Processor ${Math.round(cpu)}%`, total && `memory ${used} of ${total} GB`].filter(Boolean).join(" · ");
+  const show = Mg.all ? list : list.slice(0, 20), mb = (m) => m >= 1024 ? (m / 1024).toFixed(1) + " GB" : m + " MB";
+  let tb = body.querySelector("tbody");
+  if (!tb) {
+    tb = el("tbody");
+    body.replaceChildren(el("table", { class: "progs" }, el("colgroup", {}, el("col"), el("col", { class: "n" }), el("col", { class: "m" }), el("col", { class: "e" })),
+      el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Program" }), el("th", { scope: "col", text: "CPU" }), el("th", { scope: "col", text: "Memory" }), el("th", { scope: "col" }, el("span", { class: "vh", text: "End it" })))), tb), el("div", { class: "row more" }));
+  }
+  syncKids(tb, show.map((x) => ({ id: x.exe, key: JSON.stringify(x), make: () => {
+    const name = String(x.name || x.exe);
+    return el("tr", {}, el("td", {}, el("div", { class: "nm" }, el("b", { text: name + (x.n > 1 ? ` (${x.n})` : "") }), name.toLowerCase() + ".exe" === String(x.exe).toLowerCase() ? null : el("span", { text: x.exe }))),
+      el("td", { class: x.cpu >= 25 ? "hot" : null, text: x.cpu >= 10 ? Math.round(x.cpu) + "%" : x.cpu + "%" }), el("td", { class: total && x.mem / 1024 / total > .3 ? "hot" : null, text: mb(x.mem) }),
+      el("td", {}, x.sys ? null : el("button", { type: "button", class: "btn danger", "aria-label": "End " + name, on: { click: (e) => endProgram(h, x, name, e.currentTarget) } }, icon("x"), el("span", { text: "End" }))));
+  } })));
+  const more = body.querySelector(".more"), left = list.length - 20;
+  more.replaceChildren(...(left > 0 ? [el("button", { type: "button", class: "btn ghost", text: Mg.all ? "Show fewer" : `Show ${left} more`, on: { click: () => { Mg.all = !Mg.all; paintPrograms(h, body, head); } } })] : []));
+}
+async function endProgram(h, x, name, btn) {
+  if (!(await ask({ msg: `End ${name} on ${h.name || h.id}? Anything unsaved in it is lost.`, yes: "End it", danger: true }))) return;
+  btn.disabled = true;
+  try { notify(await runAndWait(h.id, "end", { arg: x.exe, secs: 20 })); if (Mg.h === h && Mg.tab === "programs") Mg.reload(); }
+  catch (e) { if (e.code !== "auth") notify(e.message, { level: "error", ms: 6000 }); btn.disabled = false; }
+}
+// ---- actions and their results
+function actionsTab(h, pane) {
+  const d = $("mgDlg"), out = el("div", { class: "mglog" }), res = el("section", { hidden: true }, el("h3", { class: "mgh", text: "Latest results" }), out), check = canCheck(h);
+  const acts = !h.online ? [] : MANAGE_ACTS.filter((a) => !(check && a.old));
+  const grps = [...new Set([...acts.map((a) => a.grp), "neiner//remote"])].map((g) => el("section", { class: "mgrp" }, el("h3", { text: g }), el("div", { class: "mgacts" },
+    ...acts.filter((a) => a.grp === g).map((a) => el("button", { type: "button", class: "btn" + (a.danger ? " danger" : ""), on: { click: () => runManage(h, a, out) } }, icon(a.ic), el("span", { text: a.label }))),
+    ...(g !== "neiner//remote" ? [] : [el("button", { type: "button", class: "btn", on: { click: () => { d.close(); renameHost(h); } } }, icon("pen"), el("span", { text: "Rename…" })),
+      el("button", { type: "button", class: "btn danger", on: { click: () => removeHost(h, d) } }, icon("trash"), el("span", { text: "Remove…" }))])),
+    g === "neiner//remote" && check ? helpIconRow(h) : null));
+  if (!check && h.online) grps.unshift(el("p", { class: "hint gap", text: "The checkup and the program list show up here once this PC has updated itself to version 0.4.0." }));
+  pane.append(res, ...grps);
   watchResults(h, out);
+}
+function helpIconRow(h) {
+  const sw = el("input", { type: "checkbox", class: "switch", checked: !!h.info?.helpIcon, on: { change: async () => {
+    sw.disabled = true; const on = sw.checked;
+    try { notify(await runAndWait(h.id, "helpicon", { arg: on ? "on" : "off", secs: 45 }), { ms: 5000 }); if (h.info) h.info.helpIcon = on; } catch (e) { sw.checked = !on; if (e.code !== "auth") notify(e.message, { level: "error", ms: 6000 }); }
+    sw.disabled = false;
+  } } });
+  return el("label", { class: "set gap" }, el("span", { class: "lbl" }, "Help icon on their desktop", el("span", { class: "hint", style: "display:block", text: "One double-click and you get an alert that they need you." })), sw);
 }
 // Looks again every 2 s while something is running, otherwise now and then.
 async function watchResults(h, out) {
   clearTimeout(manageTimer); const mine = ++manageSeq;
   const busy = document.hidden ? false : await loadManageResults(h, out);
-  if (mine === manageSeq && $("mgDlg").open) manageTimer = setTimeout(() => watchResults(h, out), busy ? 2000 : 15000);
+  if (mine === manageSeq && $("mgDlg").open && out.isConnected) manageTimer = setTimeout(() => watchResults(h, out), busy ? 2000 : 15000);
 }
 async function runManage(h, a, out) {
   let arg = a.arg ?? null;
   if (a.ask) { arg = await askText({ ...a.ask, ok: "Send" }); if (arg === null || arg === "") return; }
   if (a.confirm && !(await ask({ msg: a.confirm, yes: a.label, danger: !!a.danger }))) return;
-  try { await api("/api/hosts/cmd", { id: h.id, cmd: a.cmd, arg }); notify(`${a.label.replace("…", "")}: sent`); watchResults(h, out); }
+  try { await api("/api/hosts/cmd", { id: h.id, cmd: a.cmd, arg }); notify(`${a.label.replace("…", "")}: sent`); if (out) { watchResults(h, out); $("mgDlg").scrollTo({ top: 0, behavior: "smooth" }); } }
   catch (e) { if (e.code !== "auth") notify(e.message, { level: "error" }); }
 }
 async function loadManageResults(h, out) {
-  let r; try { r = await api("/api/hosts/cmds", { id: h.id }); } catch (e) { if (e.code !== "auth" && !out.children.length) out.append(el("div", { class: "sub", text: e.message })); return true; }
-  const label = (c) => (MANAGE_ACTS.find((a) => a.cmd === c.cmd && (a.arg == null || a.arg === c.arg))?.label || c.cmd).replace("…", "");
+  let r; try { r = await api("/api/hosts/cmds", { id: h.id }); } catch (e) { if (e.code !== "auth" && !out.children.length) { out.append(el("div", { class: "sub", text: e.message })); out.parentElement.hidden = false; } return true; }
+  const label = (c) => (MANAGE_ACTS.find((a) => a.cmd === c.cmd && (a.arg == null || a.arg === c.arg))?.label || CMD_NAMES[c.cmd] || c.cmd).replace("…", "");
   const when = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
   const state = { queued: "waiting for the PC…", sent: "running…", done: "", failed: "failed", expired: "the PC didn't pick it up", lost: "no answer from the PC" };
   const cmds = r.cmds || [], newest = cmds[0]?.id;
@@ -1476,7 +1822,8 @@ async function loadManageResults(h, out) {
   syncKids(out, cmds.length ? cmds.map((c) => ({ id: c.id, key: c.status, make: (old) => el("details", { class: "mgitem " + c.status, open: old ? old.open : c.id === newest },
     el("summary", {}, el("b", { text: label(c) }), c.arg && c.cmd !== "getlog" ? el("span", { class: "arg", text: " " + c.arg.slice(0, 60) + (c.arg.length > 60 ? "…" : "") }) : null,
       el("span", { class: "when", text: " · " + when(c.created) + (state[c.status] ? " · " + state[c.status] : "") })),
-    c.result ? el("pre", { text: c.result, tabindex: 0 }) : null) })) : [{ id: "", key: "", make: () => el("div", { class: "sub", text: "Nothing run yet. Actions run on the PC within a few seconds." }) }]);
+    c.result ? el("pre", { text: c.result, tabindex: 0 }) : null) })) : []);
+  out.parentElement.hidden = !cmds.length;
   out.nrNewest = newest;
   return cmds.some((c) => c.status === "queued" || c.status === "sent");
 }
@@ -3377,6 +3724,8 @@ function init() {
   buildXkeys();
   if (PANE) { if (token && paneHost()) signedIn(); else show("login"); return; }
   if (hashHost()) resumeId = hashHost();
+  const to = location.hash.match(/^#(connect|chat|manage)=(.+)$/); // from an alert
+  if (to) try { goNext = { go: to[1], host: decodeURIComponent(to[2]) }; } catch { /* a damaged link is no link */ }
   if (location.hash || history.state) history.replaceState(null, "", location.pathname + location.search);
   show(token ? "hosts" : "login");
 }

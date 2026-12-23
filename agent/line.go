@@ -47,6 +47,12 @@ func heartbeat(cfg *Config, st *Streamer) map[string]any {
 		h["mac"] = mac // so another PC on the same network can wake this one
 	}
 	h["stats"] = systemStats(false) // CPU / RAM / disk / uptime for the dashboard tile (refreshed each minute)
+	if ps := problems.Load(); ps != nil && len(*ps) > 0 {
+		h["problems"] = *ps // from the last checkup
+	}
+	if hasHelpIcon() {
+		h["helpIcon"] = true
+	}
 	if rb := rolledBackInfo(); rb != "" {
 		h["rolledBack"] = rb // the watchdog undid a bad update; surfaced in the dashboard
 	}

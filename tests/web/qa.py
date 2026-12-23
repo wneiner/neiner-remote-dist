@@ -10,11 +10,12 @@ def ok(n,c,x=''):
     else: F+=1
     print(('PASS ' if c else 'FAIL ')+n+('' if c else '   '+str(x)[:400]),flush=True)
 def done(): print(f'\n{P} pass, {F} fail'); sys.stdout.flush(); import os; os._exit(1 if F else 0)
-_b=None
+_b={}
+# A phone has no mouse: without this the styles for fingers would never be tested.
+FINGER='--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1'
 def ctx(p,w=1100,h=800,touch=False,**k):
-    global _b
-    if _b is None: _b=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--js-flags=--expose-gc','--enable-precise-memory-info','--autoplay-policy=no-user-gesture-required'])
-    return _b.new_context(viewport={'width':w,'height':h},device_scale_factor=2 if touch else 1,has_touch=touch,is_mobile=touch,**k)
+    if touch not in _b: _b[touch]=p.chromium.launch(executable_path='/usr/bin/google-chrome',args=['--js-flags=--expose-gc','--enable-precise-memory-info','--autoplay-policy=no-user-gesture-required']+([FINGER] if touch else []))
+    return _b[touch].new_context(viewport={'width':w,'height':h},device_scale_factor=2 if touch else 1,has_touch=touch,is_mobile=touch,**k)
 def page(p,w=1100,h=800,touch=False,url=U,init=None,go=True,**k):
     c=ctx(p,w,h,touch,**k)
     if init: c.add_init_script(init)

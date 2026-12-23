@@ -29,7 +29,7 @@ const (
 	serviceName = "NeinerRemote"
 	displayName = "neiner//remote Host"
 	pipeName    = `\\.\pipe\neinerremote`
-	version     = "0.3.16"
+	version     = "0.4.0"
 
 	defaultServer = "https://remote.neiner.cyou"
 	// Public half of the update signing key: this PC installs only what the private half signed.
@@ -226,6 +226,8 @@ func main() {
 		}
 		setupLog("run")
 		runAgent(true)
+	case "help": // the desktop icon
+		helpCommand()
 	case "status":
 		fmt.Println(serviceStatus())
 	case "keygen":
