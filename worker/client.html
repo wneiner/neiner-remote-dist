@@ -1923,7 +1923,18 @@ function releaseWake() { try { wakeLock?.release(); } catch { /* already gone */
 // Coming back from an app switch: re-grab the wake lock, refocus for the
 // keyboard, and if the path went idle while backgrounded, nudge it back now
 // instead of waiting out the reconnect timers so the session feels held.
+// After a while in the background, or asleep, this device may still call the line good although the PC gave up on it
+// long ago. Ask, and don't leave a frozen picture standing for the ten seconds a browser takes to notice.
+function checkLine() {
+  if (!inSession || !S.connected || S.ctl?.readyState !== "open" || !S.pongAt) return;
+  const gen = S.gen, t0 = now(), dead = () => gen === S.gen && inSession && S.connected && !document.hidden && !(S.pongAt > t0) && navigator.onLine && !Xfer.cur;
+  ctl({ cmd: "ping", ts: t0 });
+  setTimeout(() => { if (dead()) overlay("Reconnecting…", { soft: true }); }, 900);
+  setTimeout(() => { if (dead()) autoRetry("The connection dropped."); else if (gen === S.gen && S.connected && S.pc?.connectionState === "connected") hideOverlay(); }, 2500);
+}
+let hiddenAt = 0;
 function onReturnToSession() {
+  if (hiddenAt && Date.now() - hiddenAt > 3000) checkLine();
   retryNow();
   acquireWake();
   refocus();
@@ -1935,6 +1946,7 @@ function onReturnToSession() {
 }
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("hosts").hidden) loadHosts();
+  if (document.hidden) hiddenAt = Date.now();
   if (document.hidden && inSession) releaseInputs();
   if (!document.hidden && inSession) onReturnToSession();
 });
@@ -1944,7 +1956,7 @@ const S = {
   host: null, gen: 0, pc: null, sid: null, ctl: null, inp: null, keys: null, file: null, ms: null, pollAbort: null,
   info: null, hstats: null, connected: false, retries: 0, sent: null, awaitEcho: 0, switching: false, viewers: 0,
   game: false, kbOpen: false, barOpen: false, pinned: Store.get("pinned", false), blocked: false, hostClip: "", clipParts: "", clipNoticed: false, clipWriteNoticed: false,
-  tick: 0, statsLast: null, stats: {}, ctlRtt: null, discT: 0, connT: 0, tuckT: 0, hintT: 0,
+  tick: 0, tickAt: 0, statsLast: null, stats: {}, ctlRtt: null, pongAt: 0, discT: 0, connT: 0, tuckT: 0, hintT: 0,
   eatUntilUp: false, btnDown: new Set(), wheel: { x: 0, y: 0 }, rel: { x: 0, y: 0 },
   shape: null, cursorScale: 0, sizedShape: null, lastLocalMove: 0, lastPadMove: 0, lastSent: null,
   lastPointer: touchOnly ? "touch" : "mouse", popSelf: false, afterBack: null,
@@ -2181,7 +2193,7 @@ function teardown(bye) {
   stopRec(); endMode(); sharpClear();
   wcReset(); setSurface(false);
   video.srcObject = null; video.muted = true;
-  S.connected = false; S.info = S.hstats = S.sent = S.statsLast = S.ctlRtt = null; S.stats = {}; S.awaitEcho = 0; S.switching = false; S.viewers = 0;
+  S.connected = false; S.info = S.hstats = S.sent = S.statsLast = S.ctlRtt = null; S.stats = {}; S.awaitEcho = S.tickAt = S.pongAt = 0; S.switching = false; S.viewers = 0;
   S.shape = S.sizedShape = S.lastSent = null; S.cursorScale = 0; video.style.cursor = ""; vcanvas.style.cursor = ""; rcur.hidden = true; rcur.removeAttribute("src");
   Object.assign(remotePos, { x: 0.5, y: 0.5, v: 1, known: false });
   S.wheel.x = S.wheel.y = S.rel.x = S.rel.y = 0;
@@ -2477,7 +2489,7 @@ function onCtl(m) {
       onHostClip(S.clipParts); S.clipParts = ""; break;
     case "shape": setCursorShape(m); break;
     case "hstats": S.hstats = m; break;
-    case "pong": if (typeof m.ts === "number") S.ctlRtt = Math.max(0, now() - m.ts); break;
+    case "pong": S.pongAt = now(); if (typeof m.ts === "number") S.ctlRtt = Math.max(0, now() - m.ts); break;
     case "log": LOGS[m.which === "service" ? "service" : "agent"] = String(m.data ?? ""); renderLogs(); break;
     case "chat": if (Chat.id) pollChat(); else notify(`${S.host?.name || "They"} sent a chat message. It's under Share.`, { ms: 6000 }); break;
     case "bye": onBye(String(m.reason || "")); break;
@@ -3566,7 +3578,7 @@ const Upd = {
   hide() { this.gen++; this.h = null; $("upd").hidden = true; },
   async ask(h) {
     const name = h.name || h.id;
-    if (!h.info?.user) { notify(`Nobody is signed in on ${name}. Sign in to Windows there first, then update it.`, { level: "warn", ms: 6000 }); return; }
+    if (h.info?.user === "") { notify(`Nobody is signed in on ${name}. Sign in to Windows there first, then update it.`, { level: "warn", ms: 6000 }); return; }
     if (await ask({ msg: `Update ${name} now? You'll see its screen while the new version is sent over and started. From then on it updates itself.`, yes: "Update" })) this.run(h);
   },
   async until(gen, test, ms) { // true once test holds, false when the time is up
@@ -3591,10 +3603,9 @@ const Upd = {
         await sleep(3000);
       }
       this.show(2);
-      const { path } = await new Promise((saved, fail) => Xfer.add([{ kind: "put", file, saved: (ok) => saved({ path: ok?.put_ok || "" }), fail }]));
+      const { path } = await new Promise((saved, fail) => Xfer.add([{ kind: "put", file, saved: (ok) => saved({ path: ok?.put_ok }), fail }]));
       if (gen !== this.gen) return;
-      if (!path) throw new Error("That PC didn't say where it put the file.");
-      this.show(3); await this.start(path); if (gen !== this.gen) return;
+      this.show(3); await this.start(/\\/.test(path) ? path : `%USERPROFILE%\\Downloads\\${file.name}`); if (gen !== this.gen) return; // it is where they all put it
       await this.watch(gen, () => S.connected && S.info && !old(S.info.version), () => S.connected && S.info && old(S.info.version)); if (gen === this.gen) this.finish();
     } catch (e) {
       if (gen !== this.gen || e.code === "auth") return;
@@ -3817,7 +3828,9 @@ function parseStats(rep) {
   return { v, pair, lc: pair && cands.get(pair.localCandidateId), rc: pair && cands.get(pair.remoteCandidateId) };
 }
 async function tick() {
-  const gen = S.gen;
+  const gen = S.gen, t = Date.now();
+  if (S.tickAt && t - S.tickAt > 8000 && !document.hidden) checkLine(); // this computer was asleep
+  S.tickAt = t;
   ctl({ cmd: "ping", ts: now() });
   if (S.vstream) { tickWC(gen); return; } // WebCodecs path has no RTCInboundRtp video stats; use our own
   const rx = S.pc?.getReceivers().find((r) => r.track?.kind === "video");
