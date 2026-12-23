@@ -17,6 +17,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg && pip install playwright pillow
+      - run: for i in 1 2 3; do sudo timeout -k 5 200 sh -c "apt-get -o DPkg::Lock::Timeout=60 update && apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends ffmpeg" && break; sleep 5; done; command -v ffmpeg && pip install playwright pillow
       - run: cd agent && go test judge.go judge_test.go routes.go routes_test.go
       - run: ./tests/web/run.sh
