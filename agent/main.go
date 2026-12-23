@@ -1,70 +1,132 @@
+//go:build windows
+
+// neiner//remote host agent.
+//
+//	neiner-remote.exe install -server https://remote.example.workers.dev -key HOSTKEY [-name "Mom PC"] [-helper "Wade"]
+//	neiner-remote.exe uninstall
+//	neiner-remote.exe run        (foreground, for testing as admin; no UAC/login screen)
+//	neiner-remote.exe service    (started by the Service Control Manager)
+//	neiner-remote.exe agent      (started by the service inside the console session)
 package main
-import("encoding/json";"fmt";"os";"path/filepath";"regexp";"strings")
-func cleanName(n string) string {
-	n = n[strings.LastIndexAny(n, `/\`)+1:] // not filepath.Base: it takes the "12:" of "12:30 notes.txt" for a drive
-	n = strings.Map(func(r rune) rune {
-		if strings.ContainsRune(`<>:"/\|?*`, r) || r < 32 {
-			return '_'
-		}
-		return r
-	}, n)
-	n = strings.TrimRight(n, ". ") // Windows drops these, and "a." would then be some other file
-	if r := []rune(n); len(r) > 180 {
-		ext := []rune(filepath.Ext(n))
-		if len(ext) > 20 {
-			ext = nil
-		}
-		n = string(r[:180-len(ext)]) + string(ext)
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+
+	"golang.org/x/sys/windows/registry"
+)
+
+const (
+	serviceName = "NeinerRemote"
+	displayName = "neiner//remote Host"
+	pipeName    = `\\.\pipe\neinerremote`
+	version     = "0.3.16"
+
+	defaultServer = "https://remote.neiner.cyou"
+	// Public half of the update signing key: this PC installs only what the private half signed.
+	defaultUpdateKey = "YlZaMzbL2k7C7Gu9o4ZFKESxXKeaHJejZQG10E8SKQU="
+)
+
+// setupCode finds the one-time code in the installer's file name. Browsers may add " (1)".
+var setupCodeRe = regexp.MustCompile(`(?i)(?:^|[^A-Z2-7])([A-Z2-7]{4}-[A-Z2-7]{4}-[A-Z2-7]{4})(?:[^A-Z2-7]|$)`)
+
+func setupCode() string {
+	exe, _ := os.Executable()
+	if m := setupCodeRe.FindStringSubmatch(filepath.Base(exe)); m != nil {
+		return strings.ToUpper(m[1])
 	}
-	if n == "" {
-		n = "upload.bin"
-	}
-	if reservedName.MatchString(n) { // NUL.txt is not a file but a hole: what's sent there is gone
-		n = "_" + n
-	}
-	return n
+	return ""
 }
-func createNew(dir, name string) (*os.File, string, error) {
-	ext := filepath.Ext(name)
-	base := strings.TrimSuffix(name, ext)
-	for i := 0; ; i++ {
-		p := filepath.Join(dir, name)
-		if i > 0 {
-			p = filepath.Join(dir, fmt.Sprintf("%s (%d)%s", base, i, ext))
-		}
-		f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o666)
-		if err == nil || !os.IsExist(err) || i >= 999 {
-			return f, p, err
-		}
-	}
+
+var (
+	dataDir    = filepath.Join(os.Getenv("ProgramData"), "NeinerRemote")
+	configPath = filepath.Join(dataDir, "config.json")
+	installDir = filepath.Join(os.Getenv("ProgramFiles"), "NeinerRemote")
+)
+
+type Config struct {
+	Server       string `json:"server"`                  // https://xxx.workers.dev
+	Key          string `json:"key"`                     // HOST_KEY shared with the Worker
+	Name         string `json:"name"`                    // display name
+	ID           string `json:"id"`                      // stable host id (MachineGuid)
+	Helper       string `json:"helper,omitempty"`        // who helps; shown in the on-screen banner
+	UpdatePubKey string `json:"update_pubkey,omitempty"` // base64 Ed25519 key; enables signed self-update
+	keyMu        sync.RWMutex
+	UseOverlay   bool `json:"use_overlay,omitempty"` // advertise Tailscale/overlay ICE candidates (default off)
 }
-type entry struct {Name string `json:"name"`; Dir bool `json:"dir"`; Size int64 `json:"size"`; Mod int64 `json:"mod"`}
-type FileChannel struct{sent [][]byte}
-func (fc *FileChannel) sendJSON(v any){b,_:=json.Marshal(v);fc.sent=append(fc.sent,b)}
-func (fc *FileChannel) sendList(out map[string]any, ents []entry) {
-	if len(ents) > 20000 {
-		ents = ents[:20000]
+
+// key is safe to call while tradeKey replaces it.
+func (c *Config) key() string     { c.keyMu.RLock(); defer c.keyMu.RUnlock(); return c.Key }
+func (c *Config) setKey(k string) { c.keyMu.Lock(); c.Key = k; c.keyMu.Unlock() }
+
+func readConfigFile(p string) (*Config, error) {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
 	}
-	from, size := 0, 0
-	for i := range ents {
-		b, _ := json.Marshal(ents[i])
-		if size += len(b) + 1; size > 48<<10 {
-			fc.sendJSON(map[string]any{"ls": out["ls"], "parent": out["parent"], "entries": ents[from:i], "more": true})
-			from, size = i, len(b)+1
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")) // Notepad may save a BOM
+	var c Config
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil, err
+	}
+	c.normalize()
+	return &c, nil
+}
+
+func loadConfig() (*Config, error) { return readConfigFile(configPath) }
+
+// sideConfigPath is the neiner-remote.json shipped next to the exe in the zip.
+func sideConfigPath() string {
+	exe, _ := os.Executable()
+	return filepath.Join(filepath.Dir(exe), "neiner-remote.json")
+}
+
+func machineID() string {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Cryptography`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if err == nil {
+		defer k.Close()
+		if v, _, err := k.GetStringValue("MachineGuid"); err == nil {
+			return strings.ToLower(v)
 		}
 	}
-	if ents = ents[from:]; ents == nil {
-		ents = []entry{}
-	}
-	out["entries"] = ents
-	fc.sendJSON(out)
+	h, _ := os.Hostname()
+	return strings.ToLower(h)
 }
-var reservedName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9]|lpt[0-9]|conin\$|conout\$)(\.|$)`)
+
+func setupLog(name string) { setupLogTo(name, true) }
+
+// setupLogTo logs to ProgramData\NeinerRemote\<name>.log, and to the console if asked.
+func setupLogTo(name string, console bool) {
+	os.MkdirAll(dataDir, 0o700)
+	f := &logFile{path: filepath.Join(dataDir, name+".log")}
+	if err := f.open(); err == nil {
+		if console {
+			log.SetOutput(io.MultiWriter(f, os.Stderr))
+		} else {
+			log.SetOutput(f)
+		}
+	} else if !console {
+		log.SetOutput(io.Discard)
+	}
+	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
+}
+
+// logFile keeps a log at 5 MB, plus one older file, however long the PC stays on.
 type logFile struct {
 	path string
 	f    *os.File
 	n    int64
 }
+
 func (l *logFile) open() error {
 	if st, err := os.Stat(l.path); err == nil && st.Size() > 5<<20 {
 		os.Rename(l.path, l.path+".old")
@@ -79,6 +141,8 @@ func (l *logFile) open() error {
 	}
 	return nil
 }
+
+// Write is only called by the log package, which lets one line through at a time.
 func (l *logFile) Write(b []byte) (int, error) {
 	if l.n > 5<<20 {
 		l.f.Close()
@@ -92,15 +156,87 @@ func (l *logFile) Write(b []byte) (int, error) {
 	return n, err
 }
 
-func ok(c bool,w string,x ...any){ if c {fmt.Println("PASS",w)} else {fmt.Println("FAIL",w,x)} }
-func main(){
- for _,t:=range [][2]string{{"NUL","_NUL"},{"nul.txt","_nul.txt"},{"COM1.log","_COM1.log"},{"console.txt","console.txt"},{"a. . ","a"},{"...","upload.bin"},{"..\\..\\x.txt","x.txt"},{"../../x.txt","x.txt"},{"a:b?.txt","a_b_.txt"},{"","upload.bin"},{"C:\\Windows\\a.dll","a.dll"},{"\x01\x02","__"},{"/","_"}} { g:=cleanName(t[0]); ok(g==t[1],"name "+fmt.Sprintf("%q",t[0]),g) }
- long:=cleanName(strings.Repeat("ü",400)+".jpeg"); ok(len([]rune(long))==180&&strings.HasSuffix(long,".jpeg"),"long name",long)
- d,_:=os.MkdirTemp("","x"); for i,w:=range []string{"a.txt","a (1).txt","a (2).txt"} { f,p,e:=createNew(d,"a.txt"); ok(e==nil&&filepath.Base(p)==w,"new "+w,i,p,e); f.Close() }
- _,_,e:=createNew(d+"/nope","a"); ok(e!=nil,"missing folder is an error, not a hang")
- _,_,e=createNew(d,strings.Repeat("x",300)); ok(e!=nil,"impossible name is an error, not a hang",e)
- for _,n:=range []int{0,1,500,3000,25000}{ fc:=&FileChannel{}; var es []entry; for i:=0;i<n;i++{es=append(es,entry{Name:fmt.Sprintf("файл %d %s.txt",i,strings.Repeat("ж",i%90)),Size:5})}
-  fc.sendList(map[string]any{"ls":"C:\\","parent":"drives"},es); tot,mx:=0,0; good:=true; for i,b:=range fc.sent{ var m struct{Ls string;More bool;Entries []entry}; json.Unmarshal(b,&m); tot+=len(m.Entries); mx=max(mx,len(b)); if m.More!=(i<len(fc.sent)-1)||m.Ls!="C:\\"||m.Entries==nil{good=false}; for j,e:=range m.Entries{ if !strings.HasPrefix(e.Name,fmt.Sprintf("файл %d ",tot-len(m.Entries)+j)){good=false} } }
-  ok(good&&tot==min(n,20000)&&mx<64000,fmt.Sprintf("listing %d in %d parts, biggest %d",n,len(fc.sent),mx),tot) }
- l:=&logFile{path:d+"/a.log"}; l.open(); line:=[]byte(strings.Repeat("y",999)+"\n"); for i:=0;i<13000;i++{l.Write(line)}; a,_:=os.Stat(d+"/a.log"); b,_:=os.Stat(d+"/a.log.old"); ok(a.Size()+b.Size()<11<<20&&a.Size()>0&&b.Size()>5<<20,"log stays small",a.Size(),b.Size())
+func usage() {
+	fmt.Println(`neiner//remote host ` + version + `
+  install -server URL -key HOSTKEY [-name NAME] [-helper NAME]
+                                                  install + start the service (admin)
+  uninstall                                       stop + remove the service (admin)
+  run                                             run in the foreground for testing
+  status                                          show service state`)
+}
+
+func main() {
+	if len(os.Args) < 2 {
+		if isService() {
+			runService()
+			return
+		}
+		// Double-clicked by a parent: install. The setup code is in the file name, so there
+		// is nothing to type or extract.
+		os.Args = append(os.Args[:1], "install")
+	}
+	switch os.Args[1] {
+	case "install":
+		fs := flag.NewFlagSet("install", flag.ExitOnError)
+		server := fs.String("server", "", "Worker URL")
+		key := fs.String("key", "", "host key")
+		name := fs.String("name", "", "display name")
+		helper := fs.String("helper", "", "name of the person who helps (shown on screen)")
+		code := fs.String("code", setupCode(), "one-time setup code")
+		fs.Parse(os.Args[2:])
+		helperName, err := install(*server, *key, *name, *helper, *code)
+		if err == errElevated {
+			return
+		} else if err != nil {
+			fmt.Println()
+			fmt.Println(err)
+			fmt.Println()
+			pauseOnError()
+			os.Exit(1)
+		}
+		fmt.Println()
+		fmt.Printf("All set! %s can now help you with this computer.\n", helperName)
+		fmt.Println("Look for the small pill icon by the clock. You can close this window.")
+		fmt.Println()
+		pause()
+	case "uninstall":
+		if err := uninstall(); err == errElevated {
+			return
+		} else if err != nil {
+			fmt.Println()
+			fmt.Println(err)
+			fmt.Println()
+			pauseOnError()
+			os.Exit(1)
+		}
+		fmt.Println()
+		fmt.Println("neiner//remote has been removed from this computer. You can close this window.")
+		fmt.Println()
+		pause()
+	case "service":
+		runService()
+	case "agent":
+		setupLog("agent")
+		runAgent(false)
+	case "run":
+		if serviceRunning() {
+			fmt.Println("The neiner//remote service is already running on this PC, so \"run\" would start a second copy.")
+			fmt.Println("Stop it first (as administrator: sc stop NeinerRemote), or just use the installed service.")
+			os.Exit(1)
+		}
+		setupLog("run")
+		runAgent(true)
+	case "status":
+		fmt.Println(serviceStatus())
+	case "keygen":
+		doKeygen()
+	case "release":
+		if len(os.Args) < 4 {
+			fmt.Println("usage: neiner-remote.exe release <path-to-exe> <private-key-base64>")
+			os.Exit(1)
+		}
+		doRelease(os.Args[2], os.Args[3])
+	default:
+		usage()
+	}
 }
