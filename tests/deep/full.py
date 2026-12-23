@@ -63,6 +63,7 @@ with sync_playwright() as p:
     # ---- every key arrives, in order
     n0=len(log()); txt=''.join(random.choice('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,;:-_!?@#$%&()=+/') for _ in range(300)); t0=time.time(); typ(g,txt); g.wait_for_timeout(1200)
     got=typed(n0); ok('300 characters typed fast arrive exactly',got==txt,(len(got),got[:80],txt[:80]))
+    if got!=txt: print('   in front:',name(top())); pic('typing went elsewhere')
     # ---- Caps Lock differs between the two PCs
     def press(vk,sc): u32.keybd_event(vk,sc,0,0); u32.keybd_event(vk,sc,2,0); g.wait_for_timeout(300)
     def back(): g.evaluate("dispatchEvent(new Event('blur'))"); g.wait_for_timeout(100)
@@ -101,13 +102,15 @@ with sync_playwright() as p:
         g.wait_for_timeout(150)
     ok('sharp again soon after it stops',q.get('exact',0)>99.5,q); print(f'   exact again {time.time()-t0:.1f} s after, first look',first)
     # ---- the person at the PC drags the banner away, then ends the session with it
-    def local(fl,x=None,y=None):
-        if x is not None: u32.SetCursorPos(int(x),int(y))
-        u32.mouse_event(fl,0,0,0,0); g.wait_for_timeout(60)
-    g.wait_for_timeout(1000); y0=(R[1]+R[3])//2; local(1,R[0]+60,y0); local(2)
-    for k in range(1,11): local(1,R[0]+60-k*15,y0+k*20)
-    local(4); g.wait_for_timeout(300); Q=(ctypes.c_long*4)(); u32.GetWindowRect(bw,Q); Q=list(Q); ok('the person can drag it out of the way',abs(Q[0]-(R[0]-150))<8 and abs(Q[1]-(R[1]+200))<8,(R,Q))
-    local(1,Q[2]-50,(Q[1]+Q[3])//2); local(2); local(4); ok('and their click on Disconnect still ends the session',until(g,"/The person at Real PC ended the session/.test($('ovText').textContent)",8000),g.inner_text('#overlay')); pic('ended by the person')
+    def person(what): # with system rights, see person.cpp
+        exe=os.path.abspath(os.path.join('b','person.exe')); f=lambda *a: subprocess.run(a,capture_output=True,text=True)
+        open(r'C:\person.txt','w').write(what); r=f('schtasks','/create','/f','/tn','person','/sc','once','/st','00:00','/ru','SYSTEM','/tr',f'"{exe}" go C:\\person.txt'); r2=f('schtasks','/run','/tn','person'); t0=time.time()
+        while time.time()-t0<15 and 'Running' in f('schtasks','/query','/tn','person','/fo','list').stdout: g.wait_for_timeout(200)
+        g.wait_for_timeout(400); return (r.stdout+r.stderr+r2.stdout+r2.stderr).strip()
+    g.wait_for_timeout(1000); y0=(R[1]+R[3])//2; print('   banner lets the mouse through:',bool(u32.GetWindowLongW(bw,-20)&0x20),'| there:',name(at(R[0]+60,y0)))
+    out=person(f'm {R[0]+60} {y0};d;'+';'.join(f'm {R[0]+60-k*15} {y0+k*20}' for k in range(1,11))+';u'); Q=(ctypes.c_long*4)(); u32.GetWindowRect(bw,Q); Q=list(Q); ok('the person can drag it out of the way',abs(Q[0]-(R[0]-150))<20 and abs(Q[1]-(R[1]+200))<20,(R,Q,out))
+    pic('dragged'); person(f'm {Q[2]-50} {(Q[1]+Q[3])//2};d;u'); ended=until(g,"/The person at Real PC ended the session/.test($('ovText').textContent)",8000); ok('and their click on Disconnect still ends the session',ended,g.inner_text('#overlay'))
+    if not ended: g.evaluate("overlayFail('test')")
     g.click('#ovRetry'); ok('Retry connects again',until(g,"S.connected&&mediaW()>0&&WC.stat.painted>3",15000)); g.wait_for_timeout(1500)
     # ---- the app dies on the PC, the page finds its way back alone
     subprocess.run('taskkill /f /im neiner-remote.exe',shell=True,capture_output=True); t0=time.time(); until(g,"!S.connected",20000); back=until(g,"S.connected&&S.ctl?.readyState==='open'&&(MEDIA!==vcanvas||WC.stat.painted>3)",60000); ok(f'the app was killed: back by itself after {time.time()-t0:.0f} s',back)

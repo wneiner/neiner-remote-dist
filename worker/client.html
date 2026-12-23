@@ -1242,7 +1242,7 @@ function renderHosts(hosts) {
   if (fid && document.activeElement?.dataset?.fid !== fid) $$("[data-fid]").find((x) => x.dataset.fid === fid)?.focus();
 }
 let allHosts = [], myName = null;
-async function saveMe(name) { const { me } = await api("/api/me", { name }); myName = $("meName").value = me; $("meName").nrNew = false; }
+async function saveMe(name) { const { me } = await api("/api/me", { name }); myName = $("meName").value = me; $("meName").nrNew = false; void loadHosts(); } // a list still on its way has the old name
 $("meName").addEventListener("input", () => { $("meName").nrNew = true; });
 $("meForm").addEventListener("submit", async (e) => {
   e.preventDefault(); $("meSave").disabled = true;

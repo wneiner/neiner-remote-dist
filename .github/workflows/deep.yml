@@ -23,6 +23,7 @@ jobs:
       - run: |
           mkdir -p b/good; cd agent && ./res.sh && GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
             go build -trimpath -ldflags '-s -w -extldflags "-static"' -o ../b/good/neiner-remote.exe .
+          x86_64-w64-mingw32-g++ -O2 -o ../b/person.exe ../tests/deep/person.cpp -lwtsapi32 -static
           x86_64-w64-mingw32-g++ -O2 -o ../b/dxrate.exe ../tests/deep/dxrate.cpp -ld3d11 -ldxgi -lwinmm -static
           GOFLAGS=-mod=mod GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o ../b/turn.exe github.com/pion/turn/v5/examples/turn-server/simple
       - uses: actions/upload-artifact@v4
