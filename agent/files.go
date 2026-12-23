@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pion/webrtc/v4"
@@ -163,6 +164,10 @@ type FileChannel struct {
 	done     chan struct{} // closed when the channel closes
 	doneOnce sync.Once
 	low      chan struct{}
+
+	// Folders are read beside the channel: one on a network drive that is gone can take a minute.
+	lsNew atomic.Int64 // number of the newest request, only its answer is sent
+	lsMu  sync.Mutex
 }
 
 func NewFileChannel(dc *webrtc.DataChannel) *FileChannel {
@@ -278,7 +283,7 @@ func (fc *FileChannel) onMessage(m webrtc.DataChannelMessage) {
 		}
 		fc.sendJSON(map[string]any{"put_ok": p, "name": filepath.Base(p), "id": id})
 	case req.Ls != nil:
-		fc.list(*req.Ls)
+		go fc.list(*req.Ls, fc.lsNew.Add(1))
 	case req.Get != "":
 		cancel, done := make(chan struct{}), make(chan struct{})
 		fc.dlMu.Lock()
@@ -312,24 +317,43 @@ type entry struct {
 	Mod  int64  `json:"mod"`
 }
 
-func (fc *FileChannel) list(p string) {
+// drives lists the drives of the signed-in user. A letter that isn't in use says so at once, so one
+// that doesn't answer is there but out of reach, like a network drive away from home: it is listed too.
+func drives() []entry {
+	var there [26]atomic.Bool
+	var wg sync.WaitGroup
+	for i := range there {
+		there[i].Store(true)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			asUser(func() { _, err := os.Stat(string(rune('A'+i)) + `:\`); there[i].Store(err == nil) })
+		}()
+	}
+	all := make(chan struct{})
+	go func() { wg.Wait(); close(all) }()
+	select {
+	case <-all:
+	case <-time.After(2 * time.Second):
+	}
+	var ents []entry
+	for i := range there {
+		if there[i].Load() {
+			ents = append(ents, entry{Name: string(rune('A'+i)) + `:\`, Dir: true})
+		}
+	}
+	return ents
+}
+
+func (fc *FileChannel) list(p string, n int64) {
 	if p == "" {
 		p = userHome()
 	}
 	p = filepath.Clean(p)
 	out := map[string]any{"ls": p, "parent": filepath.Dir(p)}
 	if p == "\\" || strings.EqualFold(p, "drives") {
-		var ents []entry
-		asUser(func() {
-			for c := 'A'; c <= 'Z'; c++ {
-				d := string(c) + `:\`
-				if _, err := os.Stat(d); err == nil {
-					ents = append(ents, entry{Name: d, Dir: true})
-				}
-			}
-		})
 		out["ls"], out["parent"] = "drives", "drives"
-		fc.sendList(out, ents)
+		fc.sendList(out, drives(), n)
 		return
 	}
 	var des []os.DirEntry
@@ -355,11 +379,16 @@ func (fc *FileChannel) list(p string) {
 	if len(p) <= 3 { // drive root: parent is the drive list
 		out["parent"] = "drives"
 	}
-	fc.sendList(out, ents)
+	fc.sendList(out, ents, n)
 }
 
 // sendList sends a listing in messages of under 64 KB, the most the channel takes.
-func (fc *FileChannel) sendList(out map[string]any, ents []entry) {
+func (fc *FileChannel) sendList(out map[string]any, ents []entry, n int64) {
+	fc.lsMu.Lock()
+	defer fc.lsMu.Unlock()
+	if n != fc.lsNew.Load() {
+		return // they have gone on to another folder
+	}
 	if len(ents) > 20000 {
 		ents = ents[:20000]
 	}

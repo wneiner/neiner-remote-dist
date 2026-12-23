@@ -289,6 +289,26 @@ func (a *attack) run(ctl, keys, inp *webrtc.DataChannel, frames func() int64, de
 	check(e != "" && e != "no answer", "a folder that isn't there: says so")
 	n, _, _, e = a.list("drives")
 	check(n > 0 && e == "", "lists the drives")
+	// a network folder that is out of reach: the rest goes on, and its late answer doesn't replace a newer one
+	a.send(map[string]any{"ls": `\\10.255.255.1\gone`})
+	time.Sleep(300 * time.Millisecond)
+	t1 := time.Now()
+	a.send(map[string]any{"ls": `C:\Windows`})
+	late := ""
+	for {
+		f, ok := a.next(25 * time.Second)
+		if !ok {
+			break
+		}
+		if f.Ls != "" && late == "" {
+			say("C:\\Windows came after %v, with %s", time.Since(t1).Round(time.Millisecond), f.Ls)
+			check(f.Ls == `C:\Windows` && time.Since(t1) < 3*time.Second, "a network folder that is gone doesn't hold up the next one")
+			late = "none"
+		} else if f.Ls != "" && !f.More && f.Ls != `C:\Windows` {
+			late = f.Ls
+		}
+	}
+	check(late == "none", "and its late answer stays away "+late)
 
 	// ---- uploads
 	dir := `C:\nr-up`

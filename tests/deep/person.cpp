@@ -23,12 +23,14 @@ static int run(HANDLE d, char* cmd, DWORD wait, DWORD flags, void* env) {
     if (!CreateProcessAsUserA(d, nullptr, cmd, nullptr, nullptr, FALSE, flags, env, nullptr, &si, &pi)) { printf("start failed %lu\n", GetLastError()); return 3; }
     WaitForSingleObject(pi.hProcess, wait); return 0;
 }
-static int desktops(bool end) { // counts the running desktops, says which kind they are, or ends them
+enum { SAY, END, END_ADMIN };
+static int desktops(int what) { // counts the running desktops, says which kind they are, or ends them
     int n = 0; PROCESSENTRY32 e{}; e.dwSize = sizeof e; HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     for (BOOL more = Process32First(all, &e); more; more = Process32Next(all, &e)) {
         if (_stricmp(e.szExeFile, "explorer.exe")) continue;
         n++; HANDLE p = OpenProcess(PROCESS_ALL_ACCESS, FALSE, e.th32ProcessID), t; DWORD up = 9, got;
-        if (end) TerminateProcess(p, 1); else if (OpenProcessToken(p, TOKEN_QUERY, &t)) { GetTokenInformation(t, TokenElevation, &up, sizeof up, &got); printf("desktop %lu administrator %lu\n", e.th32ProcessID, up); CloseHandle(t); }
+        if (OpenProcessToken(p, TOKEN_QUERY, &t)) { GetTokenInformation(t, TokenElevation, &up, sizeof up, &got); CloseHandle(t); }
+        if (what == END || (what == END_ADMIN && up)) TerminateProcess(p, 1); else if (what == SAY) printf("desktop %lu administrator %lu\n", e.th32ProcessID, up);
         CloseHandle(p);
     }
     CloseHandle(all); return n;
@@ -37,7 +39,7 @@ static int asSystemOnScreen(const char* args) {
     HANDLE t, d; DWORD s = WTSGetActiveConsoleSessionId(); OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &t);
     if (!DuplicateTokenEx(t, MAXIMUM_ALLOWED, nullptr, SecurityImpersonation, TokenPrimary, &d) || !SetTokenInformation(d, TokenSessionId, &s, sizeof s)) return 2;
     char me[MAX_PATH], cmd[4000]; GetModuleFileNameA(nullptr, me, MAX_PATH); snprintf(cmd, sizeof cmd, "\"%s\" %s", me, args);
-    return run(d, cmd, 30000, CREATE_NO_WINDOW, nullptr);
+    return run(d, cmd, 60000, CREATE_NO_WINDOW, nullptr);
 }
 int main(int n, char** a) {
     if (n < 3) return 1;
@@ -54,8 +56,12 @@ int main(int n, char** a) {
         BYTE u[256]; GetTokenInformation(t, TokenUser, u, sizeof u, &got); PSID sid = ((TOKEN_USER*)u)->User.Sid;
         allow(GetProcessWindowStation(), sid, WINSTA_ALL_ACCESS | READ_CONTROL); allow(GetThreadDesktop(GetCurrentThreadId()), sid, 0x1ff | READ_CONTROL);
         void* env = nullptr; CreateEnvironmentBlock(&env, t, FALSE); char cmd[] = "C:\\Windows\\explorer.exe";
-        for (int quiet = 0; quiet < 6; Sleep(500)) quiet = desktops(true) ? 0 : quiet + 1; // Windows may bring its own back once or twice
-        int r = run(t, cmd, 5000, CREATE_UNICODE_ENVIRONMENT, env); desktops(false); return r;
+        // Windows brings its own back at once, so for a moment it can't be started at all
+        const char *key = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\explorer.exe", none[] = "C:\\Windows\\System32\\rundll32.exe";
+        RegSetKeyValueA(HKEY_LOCAL_MACHINE, key, "Debugger", REG_SZ, none, sizeof none);
+        for (int quiet = 0, i = 0; quiet < 8 && i < 60; i++, Sleep(500)) quiet = desktops(END) ? 0 : quiet + 1;
+        RegDeleteTreeA(HKEY_LOCAL_MACHINE, key);
+        int r = run(t, cmd, 5000, CREATE_UNICODE_ENVIRONMENT, env); desktops(END_ADMIN); Sleep(3000); desktops(SAY); return r;
     }
     SetProcessDPIAware();
     char buf[4000]{}; FILE* f = fopen(a[2], "r"); if (!f) return 4; fread(buf, 1, sizeof buf - 1, f); fclose(f);

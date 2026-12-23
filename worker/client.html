@@ -224,7 +224,7 @@ body.in-session{overflow:hidden;overscroll-behavior:none}
 #bar.tuck{transform:translate(-50%,calc(-100% + 6px))}
 #bar.closed{transform:translate(-50%,-110%);visibility:hidden;transition:transform var(--t-med) var(--ease),visibility 0s linear var(--t-med)}
 #bar .btn{background:transparent;border-color:transparent}
-#bar .btn[aria-pressed="true"],#bar .btn[aria-expanded="true"]{border-color:var(--acc);color:var(--acc);background:var(--acc-soft)}
+#bar .btn[aria-pressed="true"],#bar .btn[aria-expanded="true"],#bar .btn.on{border-color:var(--acc);color:var(--acc);background:var(--acc-soft)}
 #bar .btn.danger{color:var(--bad)}
 @media (hover:hover){#bar .btn:hover{background:var(--panel2);border-color:var(--line)}}
 .sep{flex:none;width:1px;height:20px;margin:0 var(--s1);background:var(--line)}
@@ -272,7 +272,8 @@ dl.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .chatin{flex:1;min-width:0;min-height:var(--ctl);padding:0 var(--s3);background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:var(--r2);font-size:var(--fs-13)}
 .chatin:focus{outline:none;border-color:var(--acc)}
 #bar .btn .blbl{display:none;font-size:var(--fs-13);margin:0 2px 0 4px}
-@media (min-width:660px) and (hover:hover){#bar .btn.ibtn:has(.blbl){width:auto;padding:0 var(--s3)}#bar .btn .blbl{display:inline}}
+@media (min-width:660px) and (hover:hover){#bar .btn.ibtn:has(.blbl){width:auto;padding:0 var(--s3)}#bar .btn .blbl:not(.tiny){display:inline}}
+@media (hover:none){#bar .btn.ibtn{flex-direction:column;gap:3px;width:auto;min-width:44px;padding:0 3px}#bar .btn .blbl{display:block;margin:0;font-size:10px;line-height:1;font-weight:500;letter-spacing:.01em}}
 
 .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin:var(--s1) 0 var(--s2);font:var(--fs-12) var(--mono)}
 .crumbs button,.crumbs span{min-height:28px;padding:var(--s1) 6px;background:none;border:0;border-radius:var(--r1);color:var(--dim)}
@@ -527,15 +528,15 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   </div>
 
   <div id="bar" class="ui" role="toolbar" aria-label="Session controls">
-    <button class="btn ibtn danger" type="button" data-act="disconnect" aria-label="Disconnect" data-tip="Leave this PC"><svg class="icon"><use href="#i-power"/></svg></button>
+    <button class="btn ibtn danger" type="button" data-act="disconnect" aria-label="Disconnect" data-tip="Leave this PC"><svg class="icon"><use href="#i-power"/></svg><span class="blbl tiny" aria-hidden="true">Leave</span></button>
     <span class="sep" aria-hidden="true"></span>
     <button class="btn ibtn" type="button" data-act="kbd" data-tip-fn="kbd" data-keepkb aria-label="Keyboard" aria-pressed="false"><svg class="icon"><use href="#i-keyboard"/></svg><span class="blbl">Keyboard</span></button>
     <button class="btn ibtn" type="button" data-act="tools" aria-label="Tools" aria-expanded="false" aria-controls="p-tools" data-tip="Windows key, Ctrl+Alt+Del, lock, games"><svg class="icon"><use href="#i-tools"/></svg><span class="blbl">Tools</span></button>
     <button class="btn ibtn" type="button" data-act="share" aria-label="Share" aria-expanded="false" aria-controls="p-share" data-tip="Clipboard, files, chat"><svg class="icon"><use href="#i-chat"/></svg><span class="blbl">Share</span></button>
     <button class="btn ibtn" type="button" data-act="settings" aria-label="Settings" aria-expanded="false" aria-controls="p-settings" data-tip="Sound, display, connection"><svg class="icon"><use href="#i-gear"/></svg><span class="blbl">Settings</span></button>
     <span class="sep wide" aria-hidden="true"></span>
-    <button class="btn ibtn wide" type="button" data-act="full" data-tip-fn="full" aria-label="Fullscreen" aria-pressed="false"><svg class="icon"><use href="#i-fullscreen"/></svg></button>
-    <button class="btn ibtn" type="button" data-act="pin" aria-label="Pin the toolbar open" aria-pressed="false" data-tip="Keep the toolbar open"><svg class="icon"><use href="#i-pin"/></svg></button>
+    <button class="btn ibtn wide" type="button" data-act="full" data-tip-fn="full" aria-label="Fullscreen" aria-pressed="false"><svg class="icon"><use href="#i-fullscreen"/></svg><span class="blbl tiny" aria-hidden="true">Full</span></button>
+    <button class="btn ibtn" type="button" data-act="pin" aria-label="Pin the toolbar open" aria-pressed="false" data-tip="Keep the toolbar open"><svg class="icon"><use href="#i-pin"/></svg><span class="blbl tiny" aria-hidden="true">Pin</span></button>
   </div>
   <button id="bartab" class="ui" type="button" aria-label="Show controls" data-tip="Show the controls"><svg class="icon sm"><use href="#i-chev"/></svg></button>
 
@@ -3146,6 +3147,7 @@ const Panels = {
   toggle(n, viaKeyboard) { if (this.isOpen(n)) { this.close(n); refocus(); } else this.open(n, viaKeyboard); },
   sync() {
     for (const n of this.names) for (const b of $$(`[data-act="${n}"]`)) b.setAttribute("aria-expanded", String(this.isOpen(n)));
+    $("bar").querySelector('[data-act="share"]').classList.toggle("on", this.isOpen("files")); // files are opened from there, and it leads back
     scheduleTuck();
   },
 };
@@ -3478,7 +3480,7 @@ const baseName = (p) => p.replace(/\\+$/, "").split("\\").pop() || p;
 const FMAX = 3000; // rows, so a huge folder can't freeze a phone
 const Files = {
   path: null, parts: null,
-  reset() { this.path = this.parts = null; $("flist").replaceChildren(); $("fcrumbs").replaceChildren(); this.syncUpload(); },
+  reset() { clearTimeout(this.slow); this.path = this.parts = null; $("flist").replaceChildren(); $("fcrumbs").replaceChildren(); this.syncUpload(); },
   canUploadHere() { return !!this.path && this.path !== "drives"; },
   uploadDir() { return this.canUploadHere() ? this.path : ""; },
   syncUpload() { $("bUploadT").textContent = this.canUploadHere() ? "Upload here" : "Upload to Downloads"; },
@@ -3488,9 +3490,16 @@ const Files = {
     if (S.file?.readyState !== "open") { this.note("Waiting for the file connection…"); return; }
     this.note("Loading…"); this.parts = null;
     S.file.send(JSON.stringify({ ls: p }));
+    clearTimeout(this.slow);
+    this.slow = setTimeout(() => { // a network folder that is out of reach
+      if (S.file?.readyState !== "open") return;
+      this.note("This folder isn't answering. It may be on a network drive that is out of reach.");
+      $("flist").append(this.row("refresh", "Try again", "", () => this.ls(p)), this.row("folder", "Go to This PC", "", () => this.ls("drives"), true));
+    }, 12000);
   },
   onList(m) {
     if (typeof m.ls !== "string") return;
+    clearTimeout(this.slow);
     if (m.more || this.parts) { // a big folder comes in parts
       if (!this.parts || this.parts.ls !== m.ls) this.parts = { ls: m.ls, all: [] };
       this.parts.all.push(...(m.entries || [])); if (m.more) return this.note(`Loading… ${this.parts.all.length.toLocaleString()} so far`);
