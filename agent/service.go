@@ -214,6 +214,7 @@ func install(server, key, name, helper, code string) (string, error) {
 	target := filepath.Join(installDir, "neiner-remote.exe")
 	if !strings.EqualFold(exe, target) {
 		stopAndWait()
+		keepForRollback(target)
 		if err := copyFile(exe, target); err != nil {
 			log.Printf("install: copy exe: %v", err)
 			return "", fmt.Errorf("Setup couldn't copy its files into Program Files. Restart the PC and try again, or call %s.", cfg.Helper)
@@ -224,6 +225,11 @@ func install(server, key, name, helper, code string) (string, error) {
 	if err := saveConfig(cfg); err != nil {
 		log.Printf("install: write config: %v", err)
 		return "", fmt.Errorf("Setup couldn't save its settings. Please call %s.", cfg.Helper)
+	}
+
+	// It looks after this version from the first minute, also when the service can't even start.
+	if err := installWatchdog(); err != nil {
+		log.Printf("install: watchdog: %v", err)
 	}
 
 	// 3. allow software Ctrl+Alt+Del from services
@@ -269,6 +275,32 @@ func install(server, key, name, helper, code string) (string, error) {
 	}
 	log.Printf("install: done (%s, helper %q)", cfg.Name, cfg.Helper)
 	return cfg.Helper, nil
+}
+
+// keepForRollback keeps the version that is installed now. If the new one never checks in, the watchdog puts it
+// back, as it does after an automatic update: a PC that could be reached must stay one.
+func keepForRollback(target string) {
+	if _, err := os.Stat(target); err != nil {
+		return
+	}
+	from := "an older version"
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, uninstallKey, registry.QUERY_VALUE|registry.WOW64_64KEY); err == nil {
+		if v, _, err := k.GetStringValue("DisplayVersion"); err == nil && v != "" {
+			from = v
+		}
+		k.Close()
+	}
+	if from == version {
+		return
+	}
+	if err := copyFile(target, target+".old"); err != nil {
+		log.Printf("install: keep %s: %v", from, err)
+		return
+	}
+	_ = os.Remove(filepath.Join(dataDir, "nr-update-ticks"))
+	_ = os.Remove(updateRolledBackPath())
+	_ = os.WriteFile(updatePendingPath(), []byte(from+" -> "+version), 0o644)
+	log.Printf("install: %s is kept in case %s doesn't work here", from, version)
 }
 
 // askCode asks for the setup code when the file was renamed and lost it.
