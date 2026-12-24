@@ -7,6 +7,7 @@ import (
 	"image/png"
 	"log"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -160,6 +161,7 @@ func (c *Clipboard) loop() {
 				n = m
 			}
 			seq = n
+			log.Printf("clipdebug: seq %d private %v (%d) files %v dib %v text %v rich %v offered %s", n, has(cfPrivate()), cfPrivate(), has(cfHDrop), has(cfDIB), has(cfUnicodeText), c.rich(), clipdebug(hwnd))
 			if has(cfPrivate()) {
 				continue
 			}
@@ -327,4 +329,19 @@ func setGlobal(format uintptr, b []byte) bool {
 	}
 	procGlobalFree.Call(h)
 	return false
+}
+
+func clipdebug(hwnd uintptr) string {
+	var l []string
+	if !openClip(hwnd) {
+		return "can't open"
+	}
+	defer procCloseClipboard.Call()
+	enum, name := user32.NewProc("EnumClipboardFormats"), user32.NewProc("GetClipboardFormatNameW")
+	for f, _, _ := enum.Call(0); f != 0; f, _, _ = enum.Call(f) {
+		var b [80]uint16
+		n, _, _ := name.Call(f, uintptr(unsafe.Pointer(&b[0])), 80)
+		l = append(l, windows.UTF16ToString(b[:n])+"="+strconv.Itoa(int(f)))
+	}
+	return strings.Join(l, ", ")
 }
