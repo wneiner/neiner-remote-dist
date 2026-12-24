@@ -138,9 +138,10 @@ WaitFor 60 { (Ver) -eq '0.3.91' } | Out-Null
 "--- the daily look, five minutes after the app starts"
 Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
 Remove-Item "$pd\told.json" -ErrorAction SilentlyContinue; if (-not (Test-Path "$pd\problems.json")) { Set-Content "$pd\problems.json" '[]' }; (Get-Item "$pd\problems.json").LastWriteTime = (Get-Date).AddDays(-2)
+$n0 = @((State).alerts).Count # the look after an earlier start may have come first
 $null = Cmd 'restart-agent' '' 30
 Check (WaitFor 480 { (Get-Item "$pd\problems.json").LastWriteTime -gt (Get-Date).AddMinutes(-9) }) 'checks itself once a day'; Get-Content "$pd\problems.json"
-Start-Sleep 5; $al = @((State).alerts); $al | Format-List | Out-String; $bad = @(Get-Content "$pd\problems.json" -Raw | ConvertFrom-Json | Where-Object s -eq 'bad')
+Start-Sleep 5; $al = @((State).alerts | Select-Object -Skip $n0); $al | Format-List | Out-String; $bad = @(Get-Content "$pd\problems.json" -Raw | ConvertFrom-Json | Where-Object s -eq 'bad')
 Check ($al.Count -eq $bad.Count) "tells the helper about what is serious: $($bad.Count) serious, $($al.Count) told"
 
 "--- broken update (this build crashes at startup)"
