@@ -202,6 +202,8 @@ func (c *Clipboard) readRich(hwnd uintptr) {
 	if files {
 		if l := parseDropFiles(b); len(l) > 0 {
 			go c.OnFiles(l)
+		} else {
+			log.Printf("clipboard: files that can't be read (%d bytes)", len(b))
 		}
 		return
 	}

@@ -57,7 +57,9 @@ func TestRealClipboard(t *testing.T) {
 		func(l []string) { got <- "files " + strings.Join(l, "|") })
 	time.Sleep(time.Second)
 	const forms = "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
-	dir := t.TempDir()
+	dir := `C:\nr-clip` // not the usual one, that has a short name on these machines
+	os.MkdirAll(dir, 0o755)
+	defer os.RemoveAll(dir)
 	os.WriteFile(dir+`\one.txt`, []byte("1"), 0o644)
 	os.WriteFile(dir+`\zwei ß.txt`, []byte("2"), 0o644)
 	for _, c := range []struct{ what, script, want string }{
@@ -65,6 +67,7 @@ func TestRealClipboard(t *testing.T) {
 		{"picture", forms + `[Windows.Forms.Clipboard]::SetImage((New-Object Drawing.Bitmap 32,20))`, "picture 32x20"},
 		{"files, PowerShell's way", `Set-Clipboard -Path (Get-ChildItem '` + dir + `').FullName`, "files " + dir + `\one.txt|` + dir + `\zwei ß.txt`},
 		{"files, Windows Forms' way", forms + `$l=New-Object Collections.Specialized.StringCollection; $null=$l.Add('` + dir + `\one.txt'); [Windows.Forms.Clipboard]::SetFileDropList($l)`, "files " + dir + `\one.txt`},
+		{"files and a folder", forms + `$l=New-Object Collections.Specialized.StringCollection; $null='` + dir + `\one.txt','` + dir + `\zwei ß.txt','` + dir + `'|% {$l.Add($_)}; [Windows.Forms.Clipboard]::SetFileDropList($l); Start-Sleep 1`, "files " + dir + `\one.txt|` + dir + `\zwei ß.txt|` + dir},
 		{"a password, Windows Forms' way", forms + `$d=New-Object Windows.Forms.DataObject; $d.SetData('ExcludeClipboardContentFromMonitorProcessing',[IO.MemoryStream]::new([byte[]](0,0,0,0))); $d.SetText('hunter2'); [Windows.Forms.Clipboard]::SetDataObject($d,$true)`, ""},
 		{"text again", `Set-Clipboard 'after'`, "text after"},
 	} {

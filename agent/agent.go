@@ -365,6 +365,7 @@ func (s *Streamer) sendClipFiles(paths []string) {
 	s.mu.Lock()
 	s.clipPic.id, s.clipPic.png = 0, nil
 	s.mu.Unlock()
+	log.Printf("clipboard: %d copied, %d of them files", len(paths), n)
 	if n == 0 {
 		return // only folders
 	}

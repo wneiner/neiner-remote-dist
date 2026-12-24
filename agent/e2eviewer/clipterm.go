@@ -110,7 +110,8 @@ func (a *attack) richClip(ctl *webrtc.DataChannel, check func(bool, string), say
 	got, derr := png.Decode(bytes.NewReader(data))
 	check(e == "" && derr == nil && int64(len(data)) == m.Size && got.Bounds().Dx() == 321 && fmt.Sprint(got.At(3, 2)) == "{255 0 0 255}" && fmt.Sprint(got.At(4, 2)) == "{12 34 56 255}", fmt.Sprintf("and arrives pixel by pixel (%d bytes, %v %s)", len(data), derr, e))
 	os.WriteFile(`C:\nr-paste\copied there.txt`, []byte("12345"), 0o644)
-	ps(winforms + `$l=New-Object Collections.Specialized.StringCollection; $null='C:\nr-paste\copied there.txt','C:\nr-paste\eins.txt','C:\nr-paste'|% {$l.Add($_)}; [Windows.Forms.Clipboard]::SetFileDropList($l); Start-Sleep 1`)
+	out = ps(winforms + `$l=New-Object Collections.Specialized.StringCollection; $null='C:\nr-paste\copied there.txt','C:\nr-paste\eins.txt','C:\nr-paste'|% {$l.Add($_)}; [Windows.Forms.Clipboard]::SetFileDropList($l); Start-Sleep 1; "$($Error -join '; ') $([Windows.Forms.Clipboard]::GetDataObject().GetFormats($false) -join ',') $([Windows.Forms.Clipboard]::GetFileDropList() -join '|')"`)
+	say("copied files: %s", out)
 	m = next()
 	check(m.T == "clipfiles" && m.N == 2 && len(m.Files) == 2 && m.Files[0].Path == `C:\nr-paste\copied there.txt` && m.Files[0].Size == 5, fmt.Sprintf("files copied there are named, folders left out: %+v", m))
 	_, e = fetch(1)
@@ -118,7 +119,7 @@ func (a *attack) richClip(ctl *webrtc.DataChannel, check func(bool, string), say
 	for len(a.clip) > 0 {
 		<-a.clip
 	}
-	ps(winforms + `$d=New-Object Windows.Forms.DataObject; $d.SetData('ExcludeClipboardContentFromMonitorProcessing',(New-Object IO.MemoryStream (,[byte[]](0,0,0,0)))); $d.SetText('hunter2'); [Windows.Forms.Clipboard]::SetDataObject($d,$true); Start-Sleep 1`)
+	ps(winforms + `$d=New-Object Windows.Forms.DataObject; $d.SetData('ExcludeClipboardContentFromMonitorProcessing',[IO.MemoryStream]::new([byte[]](0,0,0,0))); $d.SetText('hunter2'); [Windows.Forms.Clipboard]::SetDataObject($d,$true); Start-Sleep 1`)
 	say("a private one offers: %s", ps(winforms+`[Windows.Forms.Clipboard]::GetDataObject().GetFormats($false) -join ', '`))
 	select {
 	case s := <-a.clip:
