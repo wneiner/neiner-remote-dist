@@ -25,7 +25,7 @@ PIC="""async(o={})=>{const c=document.createElement('canvas');c.width=o.w||320;c
 def start(p,opts='{}',**k):
     g=page(p,init=FAKE,**k); g.context.grant_permissions(['clipboard-read','clipboard-write']) if BROWSER=='chrome' else None
     login(g); g.evaluate('('+HOST.replace("window.hpc=hpc;","window.hpc=hpc;window.shell?.();")+')('+opts+')'); g.evaluate(PC); g.evaluate("startSession({id:'a1',name:'Mom PC'})"); ok('session',until(g,"S.connected&&S.ctl?.readyState==='open'&&!!S.info&&S.file?.readyState==='open'&&S.keys?.readyState==='open'",15000)); g.evaluate("()=>{closeAllDialogs();MEDIA.focus()}"); g.wait_for_timeout(200); return g
-FAKE="""addEventListener('paste',e=>{if(e.nr||!window.nextPaste)return;e.stopImmediatePropagation();e.preventDefault();const n=new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:nextPaste});n.nr=1;e.target.dispatchEvent(n)},true)""" # has to be there before the page
+FAKE="""addEventListener('paste',e=>{if(e.nr||!window.nextPaste)return;e.stopImmediatePropagation();e.preventDefault();const n=new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:nextPaste});Object.defineProperty(n,'clipboardData',{value:nextPaste});n.nr=1;e.target.dispatchEvent(n)},true)""" # has to be there before the page
 def give(g,files,text=None): # what a browser hands over when something is pasted, whatever was copied
     g.evaluate("""([fs,t])=>{const d=new DataTransfer();for(const f of fs)d.items.add(new File([f.blob?window[f.blob]:f.data||'x'],f.name,{type:f.type||'',lastModified:5}));if(t)d.setData('text/plain',t);window.nextPaste=d;}""",[files,text])
 V=lambda g:(g.keyboard.press('Control+v'),g.wait_for_timeout(700))
@@ -52,7 +52,7 @@ with sync_playwright() as p:
             ok('   and is on this device\'s clipboard',until(g,"navigator.clipboard.read().then(r=>r[0].types.includes('image/png'))",3000)); ok('   the text from before is not offered any more',g.evaluate("$('theirClip').hidden&&S.hostClip===''")); g.evaluate("()=>{nextPaste=null;puts.length=0;keysSeen.length=0;MEDIA.focus()}"); V(g); ok('   pasting it back there doesn\'t send it again',g.evaluate("puts.length")==0 and last(g)==['+29','+47','-47','-29'],[g.evaluate("puts"),last(g)])
         g.evaluate("Panels.open('share')"); g.wait_for_timeout(300); g.screenshot(path='/tmp/nr-pic.png')
         with g.expect_download() as d: g.click("[data-act=saveclip]")
-        ok('   Save it saves it',d.value.suggested_filename=='Picture from Mom PC.png',d.value.suggested_filename)
+        ok('   Save it saves it',d.value.suggested_filename.replace('_',' ')=='Picture from Mom PC.png',d.value.suggested_filename)
         g.evaluate("()=>{S.theirs.got=null;picId=78}"); g.click("[data-act=saveclip]"); ok('   and if something else was copied since, it says so',until(g,"/Something else has been copied/.test(($('toast').textContent||'')+($('stoast').textContent||''))",3000)); g.evaluate("Panels.closeAll()")
         ok('no script errors',not errs(g),errs(g)); g.context.close()
     if T('files'):

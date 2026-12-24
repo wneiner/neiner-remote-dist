@@ -31,10 +31,21 @@ jobs:
           }
           (cd agent && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o ../b/e2eviewer.exe ./e2eviewer)
           one a 0.3.90; one good 0.3.91
+          (cd agent && GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ go test -c -ldflags '-extldflags "-static"' -o ../b/agent-test.exe .)
           sed -i 's/^\tNewTray(cfg.Helper).*/\tos.Exit(1)/' agent/agent.go; grep -q 'os.Exit(1)' agent/agent.go
           one bad 0.3.92
       - uses: actions/upload-artifact@v4
         with: { name: b, path: b }
+  clipboard:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: b, path: b }
+      - run: ./b/agent-test.exe '-test.v' '-test.run' 'RealClipboard'
+        shell: pwsh
+        env: { REAL_CLIPBOARD: '1' }
   windows:
     needs: build
     runs-on: windows-latest

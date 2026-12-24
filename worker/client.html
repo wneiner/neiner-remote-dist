@@ -4049,6 +4049,8 @@ session.addEventListener("drop", (e) => {
 
 // ================================================================ stats
 function startTick() { clearInterval(S.tick); S.tick = setInterval(tick, 1000); tick(); }
+// A relay's own address can look like an ordinary one that turned up along the way; relayProtocol tells.
+const viaRelay = (c) => c.candidateType === "relay" || !!c.relayProtocol;
 function parseStats(rep) {
   let v = null, tr = null;
   const pairs = new Map(), cands = new Map();
@@ -4094,7 +4096,7 @@ async function tick() {
   S.statsLast = v;
   const rtt = typeof p.pair?.currentRoundTripTime === "number" ? p.pair.currentRoundTripTime * 1000 : S.ctlRtt;
   st.rtt = rtt == null ? null : Math.round(rtt);
-  st.route = !p.lc || !p.rc ? st.route : p.lc.candidateType === "relay" || p.rc.candidateType === "relay" ? "relay"
+  st.route = !p.lc || !p.rc ? st.route : viaRelay(p.lc) || viaRelay(p.rc) ? "relay"
     : p.lc.candidateType === "host" && p.rc.candidateType === "host" ? "direct" : "p2p";
   st.w = v.frameWidth; st.h = v.frameHeight;
   renderStats();
@@ -4125,7 +4127,7 @@ async function tickWC(gen) {
     const p = parseStats(await S.pc.getStats());
     if (gen !== S.gen) return;
     if (typeof p.pair?.currentRoundTripTime === "number") st.rtt = Math.round(p.pair.currentRoundTripTime * 1000);
-    if (p.lc && p.rc) st.route = p.lc.candidateType === "relay" || p.rc.candidateType === "relay" ? "relay"
+    if (p.lc && p.rc) st.route = viaRelay(p.lc) || viaRelay(p.rc) ? "relay"
       : p.lc.candidateType === "host" && p.rc.candidateType === "host" ? "direct" : "p2p";
   } catch { /* stats unavailable */ }
   if (gen !== S.gen) return;
