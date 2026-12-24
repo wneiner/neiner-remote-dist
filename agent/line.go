@@ -124,11 +124,28 @@ func holdLine(cfg *Config, st *Streamer, up func(), handle func(hostMsgs)) error
 	t := time.NewTicker(step)
 	defer t.Stop()
 	pinged, sent, prev := time.Now(), time.Now(), time.Now()
+	var asked time.Time // the network changed: this line has to answer now, or it's replaced
 	for {
+		alive()
 		select {
 		case err := <-gone:
 			return err
+		case <-netChanged:
+			if asked.IsZero() {
+				asked = time.Now()
+				if err := send([]byte("ping")); err != nil {
+					return err
+				}
+			}
+			continue
 		case <-t.C:
+		}
+		if !asked.IsZero() {
+			if heard.Load() > asked.UnixNano() {
+				asked = time.Time{}
+			} else if time.Since(asked) > 7*time.Second {
+				return errors.New("the network changed and this line didn't survive it")
+			}
 		}
 		now := time.Now().Round(0) // wall clock: it keeps counting while the PC sleeps
 		if d := now.Sub(prev.Round(0)); d > 6*step {
@@ -171,10 +188,12 @@ func talkToServer(sig *Signal, cfg *Config, st *Streamer, handle func(hostMsgs))
 	fails, lineFails := 0, 0
 	var nextLine time.Time
 	for {
+		alive()
 		if !time.Now().Before(nextLine) {
 			opened := time.Time{}
 			err := holdLine(cfg, st, func() { opened = time.Now(); fails = 0; log.Printf("line open"); online() }, handle)
 			log.Printf("line: %v", err)
+			sig.client.CloseIdleConnections() // what broke the line broke these too
 			if !opened.IsZero() && time.Since(opened) > time.Minute {
 				lineFails = 0
 			}
@@ -196,8 +215,15 @@ func talkToServer(sig *Signal, cfg *Config, st *Streamer, handle func(hostMsgs))
 				wait = 2 * time.Minute // removed from the dashboard, or the key was retired
 				theTray.SetStatus(trayRemoved)
 			}
-			time.Sleep(wait)
+			sig.client.CloseIdleConnections()
+			if waitNet(wait) {
+				lineFails, nextLine = 0, time.Time{}
+			}
 			continue
+		}
+		if fails > 0 { // back after an outage: straight to the fast line
+			log.Printf("back online after %d failed check-ins", fails)
+			lineFails, nextLine = 0, time.Time{}
 		}
 		fails = 0
 		online()

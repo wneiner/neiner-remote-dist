@@ -62,6 +62,21 @@ jobs:
       - run: ./tests/e2e/undo.ps1
         shell: pwsh
         env: { GH_TOKEN: "${{ github.token }}" }
+  drop:
+    needs: build
+    if: "!contains(github.event.head_commit.message, '[quick]')"
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy: { fail-fast: false, matrix: { exe: ['', "${{ contains(github.event.head_commit.message, '[drop]') && 'released' || '' }}"] } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: b, path: b }
+      - run: Install-WindowsFeature Server-Media-Foundation | Format-Table
+        continue-on-error: true
+      - run: ./tests/e2e/drop.ps1
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}", DROP_EXE: "${{ matrix.exe }}" }
   windows:
     needs: build
     runs-on: windows-latest

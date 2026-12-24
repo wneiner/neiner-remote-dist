@@ -561,6 +561,13 @@ func sessionLoop(stop chan struct{}) {
 	} else {
 		defer windows.CloseHandle(stopEv)
 	}
+	aliveH, err := windows.CreateEvent(nil, 0, 0, windows.StringToUTF16Ptr(agentAliveEvent)) // resets itself
+	if err != nil {
+		log.Printf("agent alive event: %v", err)
+	} else {
+		defer windows.CloseHandle(aliveH)
+	}
+	seen, silent := false, 0 // rounds of a second without a sign of life; only counted once there was one
 	kill := func() {
 		if proc != 0 {
 			if stopEv != 0 {
@@ -593,6 +600,14 @@ func sessionLoop(stop chan struct{}) {
 			ev, _ := windows.WaitForSingleObject(proc, 0)
 			alive = ev == uint32(windows.WAIT_TIMEOUT)
 		}
+		if aliveH != 0 {
+			if ev, _ := windows.WaitForSingleObject(aliveH, 0); ev == windows.WAIT_OBJECT_0 {
+				seen, silent = true, 0
+			} else if silent++; alive && seen && silent > int(stuckService/time.Second) {
+				log.Printf("agent hangs: no sign of life for %v, replacing it", stuckService)
+				alive = false
+			}
+		}
 		if alive && sid == procSession {
 			if time.Since(started) > 10*time.Second {
 				backoff = time.Second
@@ -624,6 +639,7 @@ func sessionLoop(stop chan struct{}) {
 			continue
 		}
 		proc, procSession, started = h, sid, time.Now()
+		seen, silent = false, 0
 	}
 }
 

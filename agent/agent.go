@@ -1772,7 +1772,7 @@ func runAgent(foreground bool) {
 		theTray.Balloon("neiner//remote", "Updated to the latest version (v"+v+").")
 		theTray.SetStatus("Ready")
 	}
-	sig := &Signal{cfg: cfg, client: &http.Client{Timeout: 30 * time.Second}}
+	sig := &Signal{cfg: cfg, client: &http.Client{Timeout: 30 * time.Second, Transport: serverTransport()}}
 	st := NewStreamer(cfg)
 	go updateManager(cfg, st) // signed self-update, applied only while idle
 	NewInk()
@@ -1919,5 +1919,6 @@ func runAgent(foreground bool) {
 		}
 		mu.Unlock()
 	}
+	startKeepalive(foreground)
 	talkToServer(sig, cfg, st, handle)
 }
