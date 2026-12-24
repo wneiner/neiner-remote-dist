@@ -173,11 +173,11 @@ func applyStaged() error {
 	// Windows lets a running exe be renamed, so swap in place: the running build
 	// becomes .old, the staged one becomes neiner-remote.exe. No stop/start script.
 	_ = os.Remove(old)
-	if err := os.Rename(target, old); err != nil {
+	if err := rename(target, old); err != nil {
 		return fmt.Errorf("move running exe aside: %w", err)
 	}
-	if err := os.Rename(stage, target); err != nil {
-		_ = os.Rename(old, target)
+	if err := rename(stage, target); err != nil {
+		_ = rename(old, target)
 		return fmt.Errorf("move new exe in: %w", err)
 	}
 	// Pending marker: the watchdog rolls back to .old if the new build doesn't check

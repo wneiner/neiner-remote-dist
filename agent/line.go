@@ -141,7 +141,7 @@ func holdLine(cfg *Config, st *Streamer, up func(), handle func(hostMsgs)) error
 		case <-t.C:
 		}
 		if !asked.IsZero() {
-			if heard.Load() > asked.UnixNano() {
+			if heard.Load() >= asked.UnixNano() { // equal counts: Windows' clock moves in steps, and the answer can be quicker
 				asked = time.Time{}
 			} else if time.Since(asked) > 7*time.Second {
 				return errors.New("the network changed and this line didn't survive it")

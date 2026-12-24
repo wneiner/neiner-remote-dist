@@ -8,10 +8,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -122,7 +124,19 @@ func saveConfig(c *Config) error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, configPath) // never half a file, even if the power goes
+	return rename(tmp, configPath) // never half a file, even if the power goes
+}
+
+// rename waits a moment for a program that is just reading the file (antivirus, a backup):
+// Windows refuses to replace a file that someone has open.
+func rename(from, to string) (err error) {
+	for i := 0; i < 12; i++ {
+		if err = os.Rename(from, to); err == nil || errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return err
 }
 
 // sys32 is the full path of a Windows tool, so nothing by the same name can take its place.
