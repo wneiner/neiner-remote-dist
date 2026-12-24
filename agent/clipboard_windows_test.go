@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -53,7 +54,7 @@ func TestRealClipboard(t *testing.T) {
 		t.Skip("REAL_WINDOWS isn't set")
 	}
 	got := make(chan string, 20)
-	NewClipboard(func() bool { return true }, func() bool { return true },
+	cb := NewClipboard(func() bool { return true }, func() bool { return true },
 		func(s string, _ bool) { got <- "text " + s },
 		func(b []byte, w, h int, _ bool) { got <- fmt.Sprintf("picture %dx%d", w, h) },
 		func(l []string, _ bool) { got <- "files " + strings.Join(l, "|") })
@@ -82,6 +83,20 @@ func TestRealClipboard(t *testing.T) {
 		t.Logf("%s: got %q, offered: %s %s", c.what, have, offered(), out)
 		if have != c.want {
 			t.Errorf("%s: got %q, want %q", c.what, have, c.want)
+		}
+	}
+	// What comes from here must not make the next program that copies something wait for us.
+	for i, how := range []func(){func() { cb.Set("ours") }, func() { cb.SetFiles([]string{dir + `\one.txt`}) }} {
+		how()
+		time.Sleep(500 * time.Millisecond)
+		out := pshell(t, forms+`Set-Clipboard 'warm'; [Windows.Forms.Clipboard]::GetText()`) // loads everything
+		how()
+		time.Sleep(500 * time.Millisecond)
+		out = pshell(t, forms+`$null=[Windows.Forms.Clipboard]::ContainsText(); $w=[Diagnostics.Stopwatch]::StartNew(); [Windows.Forms.Clipboard]::SetText('theirs'); $w.ElapsedMilliseconds`)
+		ms, _ := strconv.Atoi(out)
+		t.Logf("%d: copying after us took %s ms", i, out)
+		if ms > 1000 || out == "" {
+			t.Errorf("copying something after us takes %s ms", out)
 		}
 	}
 }

@@ -149,7 +149,9 @@ with sync_playwright() as p:
         if 'chrome' not in name(top()).lower() and 'mozilla' not in name(top()).lower(): break
         g.mouse.click(*g.evaluate("(r=>[r.left+r.width/2,r.top+r.height*.45])(MEDIA.getBoundingClientRect())")); g.wait_for_timeout(500)
     print('   in front:',name(top()))
-    sh=lambda c: subprocess.run(['powershell','-NoProfile','-STA','-Command','Add-Type -AssemblyName System.Windows.Forms,System.Drawing;'+c],capture_output=True,text=True).stdout.strip()
+    def sh(c):
+        t0=time.time(); r=subprocess.run(['powershell','-NoProfile','-STA','-Command','$w=[Diagnostics.Stopwatch]::StartNew();Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$a=$w.ElapsedMilliseconds;'+c+';[Console]::Error.Write("$a $($w.ElapsedMilliseconds)")'],capture_output=True,text=True)
+        print(f'   {c[:60]}: {time.time()-t0:.1f} s, {r.stderr[-300:]}'); return r.stdout.strip()
     g.evaluate("()=>{const t0=now(),L=window.__cl=[],say=(...a)=>L.push(Math.round(now()-t0)+' '+a.join(' '));const w=navigator.clipboard.write.bind(navigator.clipboard);navigator.clipboard.write=async x=>{say('write');const r=await w(x);say('written');return r};const th=Paste.theirs;Paste.theirs=function(m){say(m.t,m.id||'',m.w||m.n);return th.call(this,m)};const sd=Paste.send;Paste.send=async function(f,p,k){say('send',f.map(f=>f.name+' '+f.size),p);const r=await sd.call(this,f,p,k);say('sent');return r}}")
     g.evaluate("()=>{window.__pf=[];addEventListener('paste',e=>__pf.push([...e.clipboardData.files].map(f=>f.type+' '+f.name+' '+f.size)),true)}")
     sh("$i=New-Object Drawing.Bitmap 211,97; $i.SetPixel(3,2,[Drawing.Color]::Red); [Windows.Forms.Clipboard]::SetImage($i)")
