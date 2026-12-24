@@ -52,6 +52,7 @@ type term struct {
 var (
 	termsMu sync.Mutex
 	terms   = map[string]*term{}
+	opening int // on their way into terms
 )
 
 type termOpen struct {
@@ -153,7 +154,11 @@ func startTerm(o termOpen) (*term, error) {
 		return nil, errors.New("this version of Windows is too old for a terminal. Run a command under Manage does work")
 	}
 	termsMu.Lock()
-	full := len(terms) >= termMost
+	full := len(terms)+opening >= termMost
+	if !full {
+		opening++
+		defer func() { termsMu.Lock(); opening--; termsMu.Unlock() }()
+	}
 	termsMu.Unlock()
 	if full {
 		return nil, errors.New("too many terminals are open on that PC. Close one first")

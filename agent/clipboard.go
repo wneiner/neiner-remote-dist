@@ -149,6 +149,16 @@ func (c *Clipboard) loop() {
 			if n == seq {
 				continue
 			}
+			// A program puts things on the clipboard one by one. Look once it has finished, or the mark that says
+			// "leave this alone" may still be missing.
+			for i := 0; i < 20; i++ {
+				time.Sleep(60 * time.Millisecond)
+				m, _, _ := procClipSeq.Call()
+				if m == n {
+					break
+				}
+				n = m
+			}
 			seq = n
 			if has(cfPrivate()) {
 				continue

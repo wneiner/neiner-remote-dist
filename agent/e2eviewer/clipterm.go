@@ -74,7 +74,7 @@ func (a *attack) richClip(ctl *webrtc.DataChannel, check func(bool, string), say
 	check(os.IsNotExist(err), "and leaves no file behind")
 	put("eins.txt", []byte("one"), 1, 2, false)
 	f = put("Straße 2.txt", []byte("zwei"), 2, 2, false)
-	out = ps(`$d='C:\nr-paste'; Remove-Item $d -Recurse -ErrorAction SilentlyContinue; $null=mkdir $d; $l=@(Get-Clipboard -Format FileDropList); $l|Copy-Item -Destination $d; ($l|% Name) -join '|'; (Get-ChildItem $d|sort Length|% {Get-Content $_.FullName}) -join '|'`)
+	out = ps(`$d='C:\nr-paste'; Remove-Item $d -Recurse -ErrorAction SilentlyContinue; $null=mkdir $d; $l=@(Get-Clipboard -Format FileDropList); $l|Copy-Item -Destination $d; ($l|% {Split-Path "$_" -Leaf}) -join '|'; (Get-ChildItem $d|sort Length|% {Get-Content $_.FullName}) -join '|'`)
 	check(strings.Fields(strings.ReplaceAll(out, " ", "_"))[0] == "eins.txt|Straße_2.txt" && strings.HasSuffix(out, "one|zwei"), "files land there as if copied in Explorer: "+strings.ReplaceAll(out, "\r\n", " / ")+f.Error)
 	f = put("junk.png", []byte("not a picture"), 1, 1, true)
 	check(f.Error != "" && f.PutOK == "", "something that isn't a picture is refused: "+f.Error)
@@ -110,7 +110,7 @@ func (a *attack) richClip(ctl *webrtc.DataChannel, check func(bool, string), say
 	got, derr := png.Decode(bytes.NewReader(data))
 	check(e == "" && derr == nil && int64(len(data)) == m.Size && got.Bounds().Dx() == 321 && fmt.Sprint(got.At(3, 2)) == "{255 0 0 255}" && fmt.Sprint(got.At(4, 2)) == "{12 34 56 255}", fmt.Sprintf("and arrives pixel by pixel (%d bytes, %v %s)", len(data), derr, e))
 	os.WriteFile(`C:\nr-paste\copied there.txt`, []byte("12345"), 0o644)
-	ps(`Set-Clipboard -Path 'C:\nr-paste\copied there.txt','C:\nr-paste\eins.txt','C:\nr-paste'`)
+	ps(winforms + `$l=New-Object Collections.Specialized.StringCollection; $null='C:\nr-paste\copied there.txt','C:\nr-paste\eins.txt','C:\nr-paste'|% {$l.Add($_)}; [Windows.Forms.Clipboard]::SetFileDropList($l); Start-Sleep 1`)
 	m = next()
 	check(m.T == "clipfiles" && m.N == 2 && len(m.Files) == 2 && m.Files[0].Path == `C:\nr-paste\copied there.txt` && m.Files[0].Size == 5, fmt.Sprintf("files copied there are named, folders left out: %+v", m))
 	_, e = fetch(1)
@@ -119,6 +119,7 @@ func (a *attack) richClip(ctl *webrtc.DataChannel, check func(bool, string), say
 		<-a.clip
 	}
 	ps(winforms + `$d=New-Object Windows.Forms.DataObject; $d.SetData('ExcludeClipboardContentFromMonitorProcessing',(New-Object IO.MemoryStream (,[byte[]](0,0,0,0)))); $d.SetText('hunter2'); [Windows.Forms.Clipboard]::SetDataObject($d,$true); Start-Sleep 1`)
+	say("a private one offers: %s", ps(winforms+`[Windows.Forms.Clipboard]::GetDataObject().GetFormats($false) -join ', '`))
 	select {
 	case s := <-a.clip:
 		check(false, "what a password manager copies stays there: "+s)
