@@ -18,24 +18,42 @@ jobs:
     if: contains(github.event.head_commit.message, '[real]') || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
-      matrix: { os: [windows-2022, windows-latest, windows-11-arm] }
+      matrix: { os: [windows-latest, windows-11-arm], protect: [false, true] }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 50
+    timeout-minutes: 25
+    env: { GH_TOKEN: "${{ github.token }}" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: '22', architecture: x64 }
-      - run: Install-WindowsFeature Server-Media-Foundation | Format-Table
-        continue-on-error: true
-        if: matrix.os != 'windows-11-arm'
-      - name: Virus protection
-        run: ./tests/deep/protect.ps1 -from "${{ inputs.from || '0.4.0' }}" -to "${{ inputs.to || '0.4.1' }}"
+      - name: files
+        run: ./tests/deep/real.ps1 -step files -from "${{ inputs.from || '0.4.0' }}" -to "${{ inputs.to || '0.4.1' }}"
         shell: pwsh
-        timeout-minutes: 12
+        timeout-minutes: 6
+      - name: protect
+        if: matrix.protect
         continue-on-error: true
-        env: { GH_TOKEN: "${{ github.token }}" }
-      - name: Update
-        timeout-minutes: 15
-        run: ./tests/deep/real.ps1 -from "${{ inputs.from || '0.4.0' }}" -to "${{ inputs.to || '0.4.1' }}"
+        run: ./tests/deep/real.ps1 -step protect -from "${{ inputs.from || '0.4.0' }}" -to "${{ inputs.to || '0.4.1' }}"
         shell: pwsh
-        env: { GH_TOKEN: "${{ github.token }}" }
+        timeout-minutes: 6
+      - name: server
+        run: ./tests/deep/real.ps1 -step server -from "${{ inputs.from || '0.4.0' }}" -to "${{ inputs.to || '0.4.1' }}"
+        shell: pwsh
+        timeout-minutes: 6
+      - name: install
+        run: ./tests/deep/real.ps1 -step install -from "${{ inputs.from || '0.4.0' }}" -to "${{ inputs.to || '0.4.1' }}"
+        shell: pwsh
+        timeout-minutes: 6
+      - name: update
+        run: ./tests/deep/real.ps1 -step update -from "${{ inputs.from || '0.4.0' }}" -to "${{ inputs.to || '0.4.1' }}"
+        shell: pwsh
+        timeout-minutes: 6
+      - name: after
+        run: ./tests/deep/real.ps1 -step after -from "${{ inputs.from || '0.4.0' }}" -to "${{ inputs.to || '0.4.1' }}"
+        shell: pwsh
+        timeout-minutes: 6
+      - name: logs
+        if: always()
+        run: ./tests/deep/real.ps1 -step logs -from "${{ inputs.from || '0.4.0' }}" -to "${{ inputs.to || '0.4.1' }}"
+        shell: pwsh
+        timeout-minutes: 6

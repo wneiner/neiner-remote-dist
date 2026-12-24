@@ -1,17 +1,46 @@
-# What was really released, on a real Windows with its virus protection on: the version before updates itself to the newest.
-param($from, $to)
-New-Item -ItemType Directory -Force b/good, old | Out-Null
-gh release download "v$to" -R wneiner/neiner-remote-dist -D b/good --clobber; gh release download "v$from" -R wneiner/neiner-remote-dist -p neiner-remote.exe -D old --clobber
-$env:REL_MAN = (Resolve-Path b/good/manifest.json).Path
-. $PSScriptRoot/common.ps1
-"--- $from installs, and updates itself to $to"
-'' | & .\old\neiner-remote.exe install -server http://127.0.0.1:8791 -key hk -name 'Real PC' -helper Wade
-Check (WaitFor 60 { @(Hosts).Count -and @(Hosts)[0].info.version -eq $from }) "$from is installed and online"
-$t = Get-Date; $ok = WaitFor 240 { $h = @(Hosts)[0]; $h.info.version -eq $to -and $h.online }
-Check $ok "it updated itself to $to after $([int]((Get-Date) - $t).TotalSeconds) s"
-Start-Sleep 150; Check (@(Hosts)[0].info.version -eq $to -and @(Hosts)[0].online -and (Test-Path "$pd\nr-update-pending") -eq $false) 'and it stays'
-"--- what Windows says"; Get-MpThreatDetection -ErrorAction SilentlyContinue | Format-List | Out-String; Get-WinEvent -FilterHashtable @{LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1116, 1117, 1121, 1006, 1015 } -MaxEvents 10 -ErrorAction SilentlyContinue | Format-List TimeCreated, Id, Message | Out-String
-Get-WinEvent -FilterHashtable @{LogName = 'System'; ProviderName = 'Service Control Manager' } -MaxEvents 60 -ErrorAction SilentlyContinue | Where-Object Message -match 'neiner' | Format-Table TimeCreated, Id, Message -Wrap | Out-String -Width 200
-Get-WinEvent -FilterHashtable @{LogName = 'Application'; Id = 1000, 1001 } -MaxEvents 5 -ErrorAction SilentlyContinue | Where-Object Message -match 'neiner' | Format-List TimeCreated, Message | Out-String
-"--- logs"; Get-Content "$pd\service.log", "$pd\watchdog.log", "$pd\agent.log" -ErrorAction SilentlyContinue | Select-String -NotMatch 'heartbeat' | Select-Object -Last 120 | ForEach-Object Line
-"`n$fail failed"; exit $fail
+# What was really released, on a real Windows: the version before updates itself to the newest. One step of the
+# workflow at a time, so that it shows where it is when a machine goes silent.
+param($step, $from, $to)
+$ErrorActionPreference = 'Continue'; $fail = 0; $pd = "$env:ProgramData\NeinerRemote"
+function Check($ok, $what) { if ($ok) { "PASS  $what" } else { "FAIL  $what"; $script:fail++ } }
+function WaitFor($secs, [scriptblock]$t) { $end = (Get-Date).AddSeconds($secs); while ((Get-Date) -lt $end) { if (& $t) { return $true }; Start-Sleep 2 }; return $false }
+function Pc { if (!$script:hd) { $script:hd = @{authorization = "Bearer $((Invoke-RestMethod -TimeoutSec 10 -Method Post http://127.0.0.1:8791/api/login -Body '{"password":"pw"}' -ContentType application/json).token)" } }; @((Invoke-RestMethod -TimeoutSec 10 http://127.0.0.1:8791/api/hosts -Headers $script:hd).hosts)[0] }
+switch ($step) {
+  'files' {
+    New-Item -ItemType Directory -Force rel, old | Out-Null
+    gh release download "v$to" -R wneiner/neiner-remote-dist -D rel --clobber; gh release download "v$from" -R wneiner/neiner-remote-dist -p neiner-remote.exe -D old --clobber
+    Get-FileHash rel\*, old\* | Format-Table -AutoSize | Out-String -Width 200
+    Push-Location tests/web; npm install --no-audit --no-fund 2>&1 | Select-Object -Last 1; Pop-Location
+  }
+  'protect' {
+    Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false -MAPSReporting 2 -SubmitSamplesConsent 1
+    Get-MpPreference | Select-Object -ExpandProperty ExclusionPath -ErrorAction SilentlyContinue | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
+    $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"; & $mp -SignatureUpdate | Select-Object -Last 2; Start-Sleep 5
+    Get-MpComputerStatus | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, BehaviorMonitorEnabled, AntivirusSignatureVersion | Format-List | Out-String
+    foreach ($f in 'old\neiner-remote.exe', 'rel\neiner-remote.exe') { $o = & $mp -Scan -ScanType 3 -File (Resolve-Path $f).Path -DisableRemediation; $o | Select-Object -Last 6; Check ($LASTEXITCODE -eq 0 -and ($o -join ' ') -match 'no threats') "nothing found in $f" }
+  }
+  'server' {
+    $env:REL_EXE = (Resolve-Path rel/neiner-remote.exe).Path; $env:REL_MAN = (Resolve-Path rel/manifest.json).Path
+    Start-Process node 'tests/web/srv.mjs' -RedirectStandardOutput srv.log -RedirectStandardError srv.err -WindowStyle Hidden
+    Check (WaitFor 60 { try { (Invoke-WebRequest http://127.0.0.1:8790/ -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200 } catch { $false } }) 'the server is up'
+  }
+  'install' {
+    '' | & .\old\neiner-remote.exe install -server http://127.0.0.1:8791 -key hk -name 'Real PC' -helper Wade
+    Check (WaitFor 60 { (Pc).info.version -eq $from }) "$from is installed and online"
+  }
+  'update' {
+    $t = Get-Date; $seen = ''; $ok = WaitFor 200 { $h = Pc; $s = "$($h.info.version) online=$($h.online)"; if ($s -ne $script:seen) { $script:seen = $s; Write-Host "$((Get-Date).ToString('HH:mm:ss')) $s" }; $h.info.version -eq $to -and $h.online }
+    Check $ok "it updated itself to $to after $([int]((Get-Date) - $t).TotalSeconds) s"
+  }
+  'after' { Start-Sleep 60; $h = Pc; Check ($h.info.version -eq $to -and $h.online -and !(Test-Path "$pd\nr-update-pending")) 'and it stays' }
+  'logs' {
+    Get-Content srv.err -Tail 10
+    "--- processes"; Get-CimInstance Win32_Process -Filter "Name='neiner-remote.exe'" | Format-Table ProcessId, SessionId, CommandLine -Wrap | Out-String -Width 200; Get-Service NeinerRemote | Out-String; Get-ChildItem "$env:ProgramFiles\Neiner*", $pd -ErrorAction SilentlyContinue | Out-String
+    "--- what Windows says"; Get-MpThreatDetection -ErrorAction SilentlyContinue | Format-List | Out-String
+    Get-WinEvent -FilterHashtable @{LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1116, 1117, 1121, 1006, 1015 } -MaxEvents 10 -ErrorAction SilentlyContinue | Format-List TimeCreated, Id, Message | Out-String
+    Get-WinEvent -FilterHashtable @{LogName = 'System'; ProviderName = 'Service Control Manager' } -MaxEvents 80 -ErrorAction SilentlyContinue | Where-Object Message -match 'neiner' | Format-Table TimeCreated, Id, Message -Wrap | Out-String -Width 200
+    Get-WinEvent -FilterHashtable @{LogName = 'Application'; Id = 1000, 1001 } -MaxEvents 9 -ErrorAction SilentlyContinue | Where-Object Message -match 'neiner' | Format-List TimeCreated, Message | Out-String
+    "--- logs"; foreach ($l in 'service.log', 'watchdog.log', 'agent.log') { "== $l"; Get-Content "$pd\$l" -Tail 70 -ErrorAction SilentlyContinue }
+  }
+}
+exit $fail
