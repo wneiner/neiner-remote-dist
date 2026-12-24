@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf16"
@@ -160,5 +161,54 @@ func TestSeenCrossesThePipe(t *testing.T) {
 	}
 	if _, err := readSeen(strings.NewReader("\xff\xff\xff\xff\x00\x00\x00\x00")); err == nil || err == io.EOF {
 		t.Errorf("nonsense: %v", err)
+	}
+}
+
+// What was there before anyone was watching, and what is copied twice.
+func TestRealClipboardOldAndTwice(t *testing.T) {
+	if os.Getenv("REAL_WINDOWS") == "" {
+		t.Skip("REAL_WINDOWS isn't set")
+	}
+	const forms = "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
+	pic := forms + `$i=New-Object Drawing.Bitmap 40,30; [Windows.Forms.Clipboard]::SetImage($i); Start-Sleep -Milliseconds 700; [Windows.Forms.Clipboard]::SetImage($i)`
+	got := make(chan string, 20)
+	var on atomic.Bool
+	NewClipboard(on.Load, func() bool { return true },
+		func(s string, old bool) { got <- fmt.Sprint(s, " ", old) },
+		func(_ []byte, w, h int, old bool) { got <- fmt.Sprint(w, "x", h, " ", old) },
+		func(l []string, old bool) { got <- fmt.Sprint(l, " ", old) })
+	time.Sleep(time.Second)
+	all := func() (l []string) {
+		for {
+			select {
+			case s := <-got:
+				l = append(l, s)
+			case <-time.After(2 * time.Second):
+				return l
+			}
+		}
+	}
+	for _, c := range []struct {
+		script string
+		on     bool
+		want   string
+	}{
+		{`Set-Clipboard 'early'`, false, "[]"},
+		{``, true, "[early true]"},
+		{`Set-Clipboard 'early'`, true, "[early false]"},
+		{`Set-Clipboard 'early'`, true, "[]"},
+		{pic, true, "[40x30 false]"},
+		{`Set-Clipboard 'early'`, true, "[early false]"},
+		{`Set-Clipboard 'gone'`, false, "[]"},
+		{``, true, "[gone true]"},
+	} {
+		on.Store(c.on)
+		if c.script != "" {
+			time.Sleep(400 * time.Millisecond)
+			pshell(t, c.script)
+		}
+		if l := fmt.Sprint(all()); l != c.want {
+			t.Errorf("%q, watching %v: got %s, want %s", c.script, c.on, l, c.want)
+		}
 	}
 }

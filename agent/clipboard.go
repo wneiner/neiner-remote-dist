@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"image/png"
 	"log"
 	"runtime"
@@ -123,20 +124,32 @@ func (c *Clipboard) loop() {
 	runtime.LockOSThread()
 	seq := clipSeq()
 	own := seq // what we put there ourselves, and all before it, is old news
-	last, on, from := "", false, seq
+	last, lastOld, on, from := "", false, false, seq
 	tell := func(s clipSeen) {
-		old := int32(s.Seq-from) <= 0
+		old, key := int32(s.Seq-from) <= 0, ""
 		switch {
 		case s.Text != "":
-			if s.Text != last {
-				last = s.Text
-				c.OnLocal(s.Text, old)
-			}
+			key = "t" + s.Text
 		case s.Files != nil:
-			last = ""
-			go c.OnFiles(s.Files, old)
+			key = "f" + strings.Join(s.Files, "\n")
 		case s.pic != nil:
-			last = ""
+			h := sha256.Sum256(s.pic)
+			key = "p" + string(h[:])
+		default:
+			return
+		}
+		// Many programs copy in two steps, and one is enough. But what was there before the session and is
+		// copied again now is news.
+		if key == last && (old || !lastOld) {
+			return
+		}
+		last, lastOld = key, old
+		switch key[0] {
+		case 't':
+			c.OnLocal(s.Text, old)
+		case 'f':
+			go c.OnFiles(s.Files, old)
+		case 'p':
 			go func() { // unpacking and packing a picture takes a moment
 				if b, w, h := s.png(); b != nil {
 					c.OnPicture(b, w, h, old)
@@ -155,7 +168,7 @@ func (c *Clipboard) loop() {
 				}
 				it.done <- ok
 			} else if ok = c.write(it.text); ok {
-				last = it.text
+				last, lastOld = "t"+it.text, false
 			}
 			if ok {
 				seq = clipSeq()
