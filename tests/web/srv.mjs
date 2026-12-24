@@ -1,6 +1,7 @@
 // The real server code on Cloudflare's own runtime, on this machine: http://127.0.0.1:8790 (8791 direct).
 // /_push shows the alerts the server sent (nothing leaves this machine), /_pushmode/410 makes them fail that way.
 // /_sql runs a query, /_rel and /_man stand in for the GitHub release. NOHUB=1 leaves the open lines out.
+// REL_EXE and REL_MAN are files to hand out as that release.
 // TURN_ADDR=10.0.0.1:3478 hands out a relay at that address (user u, password p).
 import {Miniflare,Response as MR,fetch as mfetch} from 'miniflare'; import fs from 'fs'; import http from 'http'; import {fileURLToPath} from 'url';
 const D=fileURLToPath(new URL('../../worker/',import.meta.url));
@@ -10,6 +11,7 @@ const outboundService=async(req)=>{ if(new URL(req.url).protocol!=='https:') ret
 const mf=new Miniflare({modules:true,outboundService,script:src(),port:8791,host:'127.0.0.1',compatibilityDate:'2026-06-01',d1Databases:['DB'],bindings:{ADMIN_PASSWORD:'pw',HOST_KEY:'hk',HELPER:'Wade',...(process.env.TURN_ADDR?{TURN_KEY_ID:'x',TURN_KEY_TOKEN:'y'}:{})},durableObjects:process.env.NOHUB?{}:{HUB:{className:'Hub',useSQLite:true}}});
 await mf.ready; const db=await mf.getD1Database('DB');
 http.createServer(async(q,r)=>{try{const ch=[];for await(const c of q)ch.push(c);
+ if(q.url==='/_rel/manifest.json'&&process.env.REL_MAN){r.end(fs.readFileSync(process.env.REL_MAN));return}
  if(q.url.startsWith('/_rel/')){r.end(process.env.REL_EXE?fs.readFileSync(process.env.REL_EXE):Buffer.alloc(300000,7));return}
  if(q.url==='/_push'){r.end(JSON.stringify(pushes.splice(0)));return}
  if(q.url.startsWith('/_pushmode/')){pushMode=+q.url.split('/')[2];r.end('ok');return}

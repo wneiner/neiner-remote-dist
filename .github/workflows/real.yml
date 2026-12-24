@@ -1,0 +1,33 @@
+name: real
+
+# What was really released, updating itself on real Windows with virus protection on. [real] in a commit message
+# on a test/** branch, or by hand after a release.
+on:
+  push:
+    branches: ['test/**']
+  workflow_dispatch:
+    inputs:
+      from: { default: '0.4.0' }
+      to: { default: '0.4.1' }
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    if: contains(github.event.head_commit.message, '[real]') || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-2022, windows-latest, windows-11-arm] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', architecture: x64 }
+      - run: Install-WindowsFeature Server-Media-Foundation | Format-Table
+        continue-on-error: true
+        if: matrix.os != 'windows-11-arm'
+      - run: ./tests/deep/real.ps1 -from "${{ inputs.from || '0.4.0' }}" -to "${{ inputs.to || '0.4.1' }}"
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
