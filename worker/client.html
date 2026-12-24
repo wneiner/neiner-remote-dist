@@ -261,7 +261,7 @@ dl.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .mgitem{border:1px solid var(--line);border-radius:var(--r2);padding:var(--s2) var(--s3);background:var(--bg)}
 .mgitem summary{cursor:pointer}.mgitem .when,.mgitem .arg{color:var(--dim,var(--muted));font-size:var(--fs-12)}
 .mgitem:is(.failed,.expired,.lost) summary b{color:var(--bad,#e5484d)}
-.mgitem pre{max-height:320px;overflow:auto;margin:var(--s2) 0 0;font:var(--fs-12)/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.mgitem pre,pre.why{max-height:320px;overflow:auto;margin:var(--s2) 0 0;font:var(--fs-12)/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .host .stats{opacity:.85}
 .logout{max-height:260px;overflow:auto;margin-top:var(--s2);padding:var(--s2) var(--s3);background:var(--bg);border:1px solid var(--line);border-radius:var(--r2);font:var(--fs-12)/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
 .clipbox.empty-clip{color:var(--dim);font-family:var(--sans)}
@@ -711,7 +711,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 
 <script>
 "use strict";
-const VERSION = "0.4.1", NONCE = document.currentScript.nonce;
+const VERSION = "0.4.2", NONCE = document.currentScript.nonce;
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1315,17 +1315,50 @@ function hostNotes(h) {
   }
   if (!h.online) return out;
   if (i.version && verLt(i.version, "0.3.11")) note(i.viewers > 0 ? "Too old to update itself. You can update it when nobody is connected." : "Too old to update itself. This takes about a minute, once.", "", i.viewers > 0 ? null : el("button", { type: "button", class: "linkbtn", text: "Update now", "aria-label": `Update now: ${h.name || h.id}`, "data-fid": "upd:" + h.id, on: { click: () => Upd.ask(h) } }));
-  else if (publishedVer && i.version && verLt(i.version, publishedVer)) note(i.viewers > 0 ? "Update waiting until nobody is connected." : `Updating to v${publishedVer} on its own soon.`, "info");
+  else if (publishedVer && i.version && verLt(i.version, publishedVer) && !heldBack(i)) note(i.viewers > 0 ? "Update waiting until nobody is connected." : `Updating to v${publishedVer} on its own soon.`, "info");
   if (i.viewers > 0) note(i.viewers === 1 ? "Someone is connected right now." : `${i.viewers} people are connected right now.`, "info");
   if (i.cap === "failed") note("Screen capture isn't working: " + (i.capErr || "no details") + ". Run the screen test under Manage.");
   else if (/black/.test(i.capHow || "")) note("The screen looks black: " + i.capHow);
-  if (i.rolledBack) note("Undid an update that didn't work: " + i.rolledBack);
+  if (i.updateBlocked?.v) note(`Version ${i.updateBlocked.v} doesn't run on this PC: ${i.updateBlocked.why}. It stays on ${i.version} and tries again later.`, "", whyBtn(h));
+  else if (i.rolledBack && heldBack(i)) note(`Version ${undone(i.rolledBack).v} didn't start on this PC, so it went back to ${i.version} by itself.`, "", whyBtn(h));
   const full = t.diskTotalGB && t.diskFreeGB / t.diskTotalGB < .1;
   const ps = (Array.isArray(i.problems) ? i.problems : []).filter((p) => p && typeof p.t === "string" && !(full && p.k === "disk-C"));
   if (full) note(`Drive C: is almost full, ${t.diskFreeGB} GB left.`, "", ps.length || !canCheck(h) ? null : seeBtn(h));
   if (ps.length) note(ps[0].t + (ps.length > 1 ? `, and ${ps.length - 1} more thing${ps.length > 2 ? "s" : ""} to look at` : ""), ps[0].s === "bad" ? "bad" : "", seeBtn(h));
   return out;
 }
+// ---- why an update didn't take. The PC looks through its own logs and those of Windows, so nobody has to.
+const undone = (t) => { const m = /-> (\S+) at (\S+)/.exec(String(t || "")); return m ? { v: m[1], at: m[2] } : { v: "", at: "" }; };
+const heldBack = (i) => { const v = i.updateBlocked?.v || undone(i.rolledBack).v; return !!v && !!i.version && verLt(i.version, v) && (!publishedVer || !verLt(v, publishedVer)); };
+const whyScript = (at) => String.raw`<#why#> $t=${/^[\d:T-]{19}$/.test(at) ? `[datetime]'${at}'` : "Get-Date"};$a=$t.AddMinutes(${at ? -15 : -780});$b=$t.AddMinutes(2);$d="$env:ProgramData\NeinerRemote"
+$in={param($s) try{$x=[datetime]($s.Substring(0,19) -replace '^(\d+)/(\d+)/','$1-$2-');$x -ge $a -and $x -le $b}catch{$false}}
+$w=foreach($l in 'System','Application','Microsoft-Windows-Windows Defender/Operational','Microsoft-Windows-CodeIntegrity/Operational','Microsoft-Windows-AppLocker/EXE and DLL'){Get-WinEvent -FilterHashtable @{LogName=$l;StartTime=$a;EndTime=$b} -EA 0|Where-Object Message -match 'neiner'|Select-Object -First 12|ForEach-Object{$m=$_.Message -replace '\s+',' ';"$($_.TimeCreated.ToString('HH:mm:ss')) $($_.ProviderName -replace 'Microsoft-Windows-') $($_.Id): $($m.Substring(0,[Math]::Min(420,$m.Length)))"}}
+'== Windows';$w|Sort-Object
+foreach($f in 'service.log','watchdog.log','agent.log'){"== $f";Get-Content "$d\$f" -Tail 6000 -EA 0|Where-Object{& $in $_}|Select-Object -Last 45}
+'== Protection';Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -EA 0|ForEach-Object{$_.displayName}
+"trust: state $((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -EA 0).VerifiedAndReputablePolicyState), policies $(@(Get-ChildItem $env:windir\System32\CodeIntegrity\CiPolicies\Active -EA 0).Count)"
+Get-Service|Where-Object{$_.Status -eq 'Running' -and $_.DisplayName -match 'Defender|CrowdStrike|Falcon|Sentinel|Cylance|Carbon|Trellix|McAfee|Symantec|Sophos|ESET|Cortex|Secure Endpoint|AMP|Tanium|Ivanti|BeyondTrust|ThreatLocker|Elastic|Bitdefender|Malwarebytes|Norton|Avast|AVG|Webroot'}|ForEach-Object{"service: $($_.DisplayName)"}`;
+// The first line for people; what the PC found stays below it.
+function whyVerdict(t) {
+  if (/application control|device guard|code integrity|(?:blocked|disabled) by (?:group )?policy|\berror\D{0,12}(?:1260|4551)\b|CodeIntegrity 30(?:33|77)|AppLocker 80(?:04|07)/i.test(t)) return "Windows' app control on that PC blocked the new version. Whoever manages it has to allow neiner-remote.exe there.";
+  if (/Defender 11(?:16|17|21)|virus or potentially unwanted|quarantin/i.test(t)) return "The virus protection on that PC blocked the new version. Allow neiner-remote.exe there, under Protection history.";
+  if (/neiner[^\n]*Access is denied|launch agent[^\n]*denied/i.test(t)) return "Something on that PC wouldn't let the new version start. Usually that is its security software.";
+  if (/panic:|fatal error:|Application Error 1000/i.test(t)) return "The new version crashed there. What it left behind is below.";
+  return "No clear reason. What the PC recorded around that time is below.";
+}
+async function findWhy(h) {
+  const name = h.name || h.id;
+  notify(`${name} is looking through its logs. This takes up to a minute.`, { ms: 5000 });
+  try {
+    const t = await runAndWait(h.id, "run", { arg: whyScript(h.info?.updateBlocked ? "" : undone(h.info?.rolledBack).at), secs: 120 });
+    const d = el("dialog", { class: "sheet wide", "aria-labelledby": "whyT", on: { close: () => d.remove() } },
+      el("div", { class: "mghead" }, el("h2", { id: "whyT", text: `Why ${name} didn't update` }), el("button", { type: "button", class: "btn ibtn ghost", "aria-label": "Close", on: { click: () => d.close() } }, icon("x"))),
+      el("p", { id: "whyV", text: whyVerdict(t) }), el("pre", { class: "why", text: t, tabindex: 0 }),
+      el("div", { class: "row" }, el("button", { type: "button", class: "btn", text: "Copy", on: { click: () => navigator.clipboard.writeText(t).then(() => notify("Copied"), () => notify("Couldn't copy. Select the text instead.", { level: "warn" })) } })));
+    document.body.append(d); d.showModal();
+  } catch (e) { if (e.code !== "auth") notify(`${name}: ${e.message}`, { level: "error", ms: 6000 }); }
+}
+const whyBtn = (h) => !h.online ? null : el("button", { type: "button", class: "linkbtn", text: "Find out why", "aria-label": `Find out why ${h.name || h.id} didn't update`, "data-fid": "why:" + h.id, on: { click: (e) => { const b = e.currentTarget; b.disabled = true; findWhy(h).finally(() => { b.disabled = false; }); } } });
 const seeBtn = (h) => el("button", { type: "button", class: "linkbtn", text: "See", "aria-label": `See what's wrong with ${h.name || h.id}`, "data-fid": "see:" + h.id, on: { click: () => manageHost(h, "health") } });
 const canCheck = (h) => h.online && !!h.info?.version && !verLt(h.info.version, "0.4.0");
 function helpNote(h) {
@@ -1904,13 +1937,13 @@ async function runManage(h, a, out) {
 }
 async function loadManageResults(h, out) {
   let r; try { r = await api("/api/hosts/cmds", { id: h.id }); } catch (e) { if (e.code !== "auth" && !out.children.length) { out.append(el("div", { class: "sub", text: e.message })); out.parentElement.hidden = false; } return true; }
-  const label = (c) => (MANAGE_ACTS.find((a) => a.cmd === c.cmd && (a.arg == null || a.arg === c.arg))?.label || CMD_NAMES[c.cmd] || c.cmd).replace("…", "");
+  const label = (c) => c.cmd === "run" && /^<#why#>/.test(c.arg || "") ? "Why it didn't update" : (MANAGE_ACTS.find((a) => a.cmd === c.cmd && (a.arg == null || a.arg === c.arg))?.label || CMD_NAMES[c.cmd] || c.cmd).replace("…", "");
   const when = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
   const state = { queued: "waiting for the PC…", sent: "running…", done: "", failed: "failed", expired: "the PC didn't pick it up", lost: "no answer from the PC" };
   const cmds = r.cmds || [], newest = cmds[0]?.id;
   if (cmds.length && newest !== out.nrNewest) { for (const x of out.querySelectorAll("details[open]")) if (x.nrId === out.nrNewest) x.open = false; }
   syncKids(out, cmds.length ? cmds.map((c) => ({ id: c.id, key: c.status, make: (old) => el("details", { class: "mgitem " + c.status, open: old ? old.open : c.id === newest },
-    el("summary", {}, el("b", { text: label(c) }), c.arg && c.cmd !== "getlog" ? el("span", { class: "arg", text: " " + c.arg.slice(0, 60) + (c.arg.length > 60 ? "…" : "") }) : null,
+    el("summary", {}, el("b", { text: label(c) }), c.arg && c.cmd !== "getlog" && !/^<#why#>/.test(c.arg) ? el("span", { class: "arg", text: " " + c.arg.slice(0, 60) + (c.arg.length > 60 ? "…" : "") }) : null,
       el("span", { class: "when", text: " · " + when(c.created) + (state[c.status] ? " · " + state[c.status] : "") })),
     c.result ? el("pre", { text: c.result, tabindex: 0 }) : null) })) : []);
   out.parentElement.hidden = !cmds.length;

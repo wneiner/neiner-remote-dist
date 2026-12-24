@@ -34,6 +34,8 @@ jobs:
           (cd agent && GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ go test -c -ldflags '-extldflags "-static"' -o ../b/agent-test.exe .)
           sed -i 's/^\tNewTray(cfg.Helper).*/\tos.Exit(1)/' agent/agent.go; grep -q 'os.Exit(1)' agent/agent.go
           one bad 0.3.92
+          sed -i 's/^\t\tdoTrial()$/\t\tos.Exit(3)/' agent/main.go; grep -q '^\s*os.Exit(3)' agent/main.go
+          one stuck 0.3.93
       - uses: actions/upload-artifact@v4
         with: { name: b, path: b }
   parts:

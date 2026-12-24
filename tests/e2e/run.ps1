@@ -155,6 +155,15 @@ Check (WaitFor 840 { (Ver) -eq '0.3.91' }) 'came back online on 0.3.91 by itself
 Check ((State).polls[0].info.rolledBack -match '0\.3\.92') 'reports the rollback'
 Start-Sleep 35; (Cmd 'check-update').out; Start-Sleep 40
 Check ((Ver) -eq '0.3.91') 'does not install the same broken version again'
+$at = ((State).polls[0].info.rolledBack -split ' at ')[1]; $why = (Cmd 'run' ((node tests/web/why.mjs $at) -join "`n") 100).out
+Check ($why -match 'never checked in; rolling back' -and $why -match 'service 0\.3\.92 starting' -and $why -match 'agent restart' -and $why -match '== Protection') 'finds out why'; $why
+"--- an update that doesn't run on this PC"
+$h0 = (Get-FileHash "$pf\neiner-remote.exe").Hash; $a0 = @(Get-CimInstance Win32_Process -Filter "Name='neiner-remote.exe'" | Where-Object CommandLine -like '*agent*').ProcessId
+Post '/t/release' @{dir = 'b/stuck'} | Out-Null; (Cmd 'check-update').out
+Check (WaitFor 90 { (State).polls[0].info.updateBlocked.v -eq '0.3.93' }) "says that it doesn't run here: $((State).polls[0].info.updateBlocked | ConvertTo-Json -Compress)"
+Check ((Get-FileHash "$pf\neiner-remote.exe").Hash -eq $h0 -and @(Get-CimInstance Win32_Process -Filter "Name='neiner-remote.exe'" | Where-Object CommandLine -like '*agent*').ProcessId -eq $a0 -and (Ver) -eq '0.3.91' -and !(Test-Path "$pf\neiner-remote-next.exe")) 'and the PC never went offline for it'
+$n0 = @(Select-String '0.3.93' "$pd\agent.log").Count; Restart-Service NeinerRemote; Check (WaitFor 60 { (Ver) -eq '0.3.91' }) 'a restart later'; Start-Sleep 60
+Check (@(Select-String 'staged 0.3.93' "$pd\agent.log").Count -eq 1 -and (State).polls[0].info.updateBlocked.v -eq '0.3.93') 'it is not fetched again and again'
 
 }
 "--- the real server: setup code, own key, open line"

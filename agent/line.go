@@ -58,6 +58,9 @@ func heartbeat(cfg *Config, st *Streamer) map[string]any {
 	if rb := rolledBackInfo(); rb != "" {
 		h["rolledBack"] = rb // the watchdog undid a bad update; surfaced in the dashboard
 	}
+	if b := getUpdBlock(); b != nil {
+		h["updateBlocked"] = map[string]string{"v": b.V, "why": b.Why} // it was tried and doesn't run here
+	}
 	return h
 }
 

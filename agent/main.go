@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,7 +31,7 @@ const (
 	serviceName = "NeinerRemote"
 	displayName = "neiner//remote Host"
 	pipeName    = `\\.\pipe\neinerremote`
-	version     = "0.4.1"
+	version     = "0.4.2"
 
 	defaultServer = "https://remote.neiner.cyou"
 	// Public half of the update signing key: this PC installs only what the private half signed.
@@ -121,6 +122,25 @@ func setupLogTo(name string, console bool) {
 		log.SetOutput(io.Discard)
 	}
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
+	if name == "agent" || name == "service" {
+		keepCrash(name)
+	}
+}
+
+// keepCrash writes down what Go says when this program crashes, which nobody would see otherwise, and puts
+// the crash of the run before into the log.
+func keepCrash(name string) {
+	path := filepath.Join(dataDir, name+"-crash.txt")
+	if b, err := os.ReadFile(path); err == nil && len(b) > 0 {
+		if len(b) > 4000 {
+			b = b[:4000]
+		}
+		log.Printf("the run before this one crashed: %s", strings.Join(strings.Fields(strings.ReplaceAll(string(b), "\n", " | ")), " "))
+	}
+	if f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600); err == nil {
+		_ = debug.SetCrashOutput(f, debug.CrashOptions{}) // it keeps a handle of its own
+		f.Close()
+	}
 }
 
 // logFile keeps a log at 5 MB, plus one older file, however long the PC stays on.
@@ -241,6 +261,8 @@ func main() {
 			n, _ := strconv.ParseUint(os.Args[2], 10, 32)
 			clipWatch(uint32(n))
 		}
+	case "trial": // started by the version before this one, to see whether this one runs here
+		doTrial()
 	case "status":
 		fmt.Println(serviceStatus())
 	case "keygen":

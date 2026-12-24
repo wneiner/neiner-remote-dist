@@ -79,9 +79,9 @@ func httpGetAuth(url, key string, timeout time.Duration) (*http.Response, error)
 }
 
 // checkAndStage fetches the manifest and, if it names a newer validly-signed
-// version, downloads the binary into neiner-remote.exe.new and verifies its hash.
+// version, downloads the binary next to the installed one, verifies its hash and starts it once.
 // It never touches the installed exe. Returns the staged version, or "" if none.
-func checkAndStage(cfg *Config) (string, error) {
+func checkAndStage(cfg *Config, forced bool) (string, error) {
 	pub, err := base64.StdEncoding.DecodeString(strings.TrimSpace(cfg.UpdatePubKey))
 	if err != nil || len(pub) != ed25519.PublicKeySize {
 		return "", fmt.Errorf("bad update_pubkey")
@@ -108,6 +108,9 @@ func checkAndStage(cfg *Config) (string, error) {
 	if strings.Contains(rolledBackInfo(), "-> "+m.Version+" ") {
 		return "", nil // this exact version was rolled back here; wait for a newer one
 	}
+	if b := getUpdBlock(); b != nil && b.V == m.Version && !forced && time.Now().Before(b.Again) {
+		return "", nil // it didn't run here
+	}
 	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(m.Sig))
 	if err != nil {
 		return "", fmt.Errorf("bad signature encoding")
@@ -123,8 +126,7 @@ func checkAndStage(cfg *Config) (string, error) {
 	if binResp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("bin http %d", binResp.StatusCode)
 	}
-	exe, _ := os.Executable()
-	stage := filepath.Join(filepath.Dir(exe), "neiner-remote.exe.new")
+	stage := stagePath()
 	_ = os.Remove(stage)
 	f, err := os.OpenFile(stage, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 	if err != nil {
@@ -142,7 +144,19 @@ func checkAndStage(cfg *Config) (string, error) {
 		return "", fmt.Errorf("downloaded hash mismatch - refusing (%s)", m.Version)
 	}
 	log.Printf("update: staged %s (signature + hash verified)", m.Version)
+	if why, soon := tryStaged(stage, m.Version); why != "" {
+		setUpdBlock(m.Version, why, soon)
+		os.Remove(stage)
+		return "", nil
+	}
+	_ = os.Remove(updBlockPath())
 	return m.Version, nil
+}
+
+// stagePath is where a new version waits. It ends in .exe, so that Windows treats it like the one it becomes.
+func stagePath() string {
+	exe, _ := os.Executable()
+	return filepath.Join(filepath.Dir(exe), "neiner-remote-next.exe")
 }
 
 // applyStaged swaps the staged binary in and restarts the service. The current exe is
@@ -151,7 +165,7 @@ func applyStaged() error {
 	exe, _ := os.Executable()
 	dir := filepath.Dir(exe)
 	target := filepath.Join(dir, "neiner-remote.exe")
-	stage := filepath.Join(dir, "neiner-remote.exe.new")
+	stage := stagePath()
 	old := target + ".old"
 	if _, err := os.Stat(stage); err != nil {
 		return fmt.Errorf("no staged binary: %w", err)
@@ -203,13 +217,12 @@ func rolledBackInfo() string {
 
 // cleanupUpdate clears leftovers from a prior update at startup.
 func cleanupUpdate() {
-	exe, _ := os.Executable()
-	dir := filepath.Dir(exe)
 	// neiner-remote.exe.old is kept on purpose: it is what a rollback restores, and this
 	// runs before the new build has proven itself. The next update replaces it.
-	stage := filepath.Join(dir, "neiner-remote.exe.new")
-	if st, err := os.Stat(stage); err == nil && time.Since(st.ModTime()) > time.Hour {
-		os.Remove(stage) // a stale staged file that never applied
+	for _, stage := range []string{stagePath(), filepath.Join(filepath.Dir(stagePath()), "neiner-remote.exe.new")} { // the second is where 0.4.1 and older put it
+		if st, err := os.Stat(stage); err == nil && time.Since(st.ModTime()) > time.Hour {
+			os.Remove(stage) // a stale staged file that never applied
+		}
 	}
 }
 
@@ -242,9 +255,10 @@ func updateManager(cfg *Config, st *Streamer) {
 				return // service restarting; this process will be killed
 			}
 		}
-		if updStagedVersion == "" && (time.Since(lastCheck) > 15*time.Minute || forceUpdateCheck.Swap(false)) {
+		forced := updStagedVersion == "" && forceUpdateCheck.Swap(false)
+		if updStagedVersion == "" && (forced || time.Since(lastCheck) > 15*time.Minute) {
 			lastCheck = time.Now()
-			if v, err := checkAndStage(cfg); err != nil {
+			if v, err := checkAndStage(cfg, forced); err != nil {
 				log.Printf("update check: %v", err)
 			} else if v != "" {
 				updStagedVersion = v
