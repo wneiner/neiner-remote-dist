@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -257,6 +258,28 @@ func main() {
 	time.Sleep(4 * time.Second)
 	say("MARK uac prompt")
 	check(frames.Load() > n, "sees the UAC prompt")
+	// Caps Lock is on over there and off here, again and again
+	caps := func() bool {
+		ch := make(chan bool)
+		go func() {
+			runtime.LockOSThread()
+			r, _, _ := user32.NewProc("GetKeyState").Call(0x14)
+			ch <- r&1 != 0
+		}()
+		return <-ch
+	}
+	wrong := ""
+	for i := 0; i < 15; i++ {
+		key(58)
+		time.Sleep(150 * time.Millisecond)
+		a := caps()
+		k.Send([]byte{8, 1, 0})
+		time.Sleep(150 * time.Millisecond)
+		if b := caps(); !a || b {
+			wrong += fmt.Sprintf(" %d:%v,%v", i, a, b)
+		}
+	}
+	check(wrong == "", "Caps Lock follows the viewer's on the UAC prompt, 15 times of 15"+wrong)
 	// key by key this time, with Caps Lock left on over there and off on the viewer's side
 	key(58)
 	time.Sleep(300 * time.Millisecond)

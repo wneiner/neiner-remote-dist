@@ -106,7 +106,8 @@ type Injector struct {
 	attachErr    string    // last desktop-attach failure (mu)
 	lastRespawn  time.Time // rate-limits fresh-thread restarts (mu)
 	ownSAS       time.Time // when a viewer last sent Ctrl+Alt+Del (mu)
-	onUnblock    func()    // the person at the PC got their mouse and keyboard back
+	locks        [2]lockWish
+	onUnblock    func() // the person at the PC got their mouse and keyboard back
 }
 
 func NewInjector(onUnblock func()) *Injector {
@@ -419,6 +420,9 @@ func (in *Injector) handle(b []byte) {
 		if len(b) >= 4 {
 			down := b[1] == 1
 			sc := le.Uint16(b[2:])
+			if down {
+				in.keepLocks(sc)
+			}
 			in.key(sc, down)
 		}
 	case 6:
@@ -431,17 +435,48 @@ func (in *Injector) handle(b []byte) {
 		in.releaseAll()
 	case 8:
 		if len(b) >= 3 {
-			in.lock(0x14, 58, b[1]&1 != 0, b[2]&1 != 0)
-			in.lock(0x90, 0xE045, b[1]&2 != 0, b[2]&2 != 0)
+			in.attach()
+			for i, k := range lockKeys {
+				if b[1]>>i&1 != 0 {
+					in.locks[i] = lockWish{b[2]>>i&1 != 0, time.Now().Add(3 * time.Second)}
+					if !in.lock(k.vk, k.sc, in.locks[i].on) {
+						in.locks[i].until = time.Time{}
+					}
+				}
+			}
+		}
+	}
+}
+
+var lockKeys = [2]struct {
+	vk uintptr
+	sc uint16
+}{{0x14, 58}, {0x90, 0xE045}}
+
+// lockWish is how a lock key should be, looked at again with the first keys that follow.
+type lockWish struct {
+	on    bool
+	until time.Time
+}
+
+// keepLocks makes sure the lock keys are still right before a key goes down: a password gets one try.
+func (in *Injector) keepLocks(sc uint16) {
+	for i, k := range lockKeys {
+		if w := &in.locks[i]; w.until.After(time.Now()) {
+			if sc == k.sc {
+				w.until = time.Time{} // the viewer changes it on purpose
+			} else if !in.lock(k.vk, k.sc, w.on) {
+				w.until = time.Time{} // it won't, so don't hold up the typing
+			}
 		}
 	}
 }
 
 // lock puts Caps Lock or Num Lock the way the viewer's keyboard has it. Otherwise a password typed
 // with a different Caps Lock on each side comes out wrong and nobody can see why.
-func (in *Injector) lock(vk uintptr, sc uint16, ask, want bool) {
-	if !ask || native.KeyOn(in.desk, vk) == want {
-		return
+func (in *Injector) lock(vk uintptr, sc uint16, want bool) bool {
+	if native.KeyOn(in.desk, vk) == want {
+		return true
 	}
 	in.key(sc, true)
 	in.key(sc, false)
@@ -456,12 +491,13 @@ func (in *Injector) lock(vk uintptr, sc uint16, ask, want bool) {
 		return false
 	}
 	ok := is()
-	if !ok && !want { // Windows can be set so that Shift, not Caps Lock, turns it off
+	if !ok && !want && !in.pressed[42] { // Windows can be set so that Shift, not Caps Lock, turns it off
 		in.key(42, true)
 		in.key(42, false)
 		ok = is()
 	}
 	log.Printf("input: lock key %#x set to %v to match the viewer: %v", vk, want, ok)
+	return ok
 }
 
 func (in *Injector) key(sc uint16, down bool) {
