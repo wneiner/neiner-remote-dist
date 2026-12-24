@@ -36,16 +36,16 @@ jobs:
           one bad 0.3.92
       - uses: actions/upload-artifact@v4
         with: { name: b, path: b }
-  clipboard:
+  parts:
     needs: build
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/download-artifact@v4
         with: { name: b, path: b }
-      - run: ./b/agent-test.exe '-test.v' '-test.run' 'RealClipboard'
+      - run: ./b/agent-test.exe '-test.v' '-test.run' 'Real'
         shell: pwsh
-        env: { REAL_CLIPBOARD: '1' }
+        env: { REAL_WINDOWS: '1' }
   windows:
     needs: build
     runs-on: windows-latest

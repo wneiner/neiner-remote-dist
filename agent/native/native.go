@@ -237,3 +237,6 @@ func GrabRect(x, y, w, h int) ([]byte, error) {
 	}
 	return buf, nil
 }
+
+// KeyOn tells whether a lock key (Caps Lock, Num Lock) is on.
+func KeyOn(desk, vk uintptr) bool { return C.nr_key_on(unsafe.Pointer(desk), C.int(vk)) != 0 }

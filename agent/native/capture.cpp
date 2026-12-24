@@ -299,6 +299,25 @@ extern "C" int nr_grab_test(char* out, int outlen) {
 
 // nr_peek copies the primary screen (sign-in screen included), averaged down to fit
 // maxw x maxh, into rgba. The dashboard's small preview; nothing is encoded or kept here.
+// Windows gives every thread its own copy of the keyboard's state and brings it up to date only when the thread reads
+// messages. A thread that is brand new starts with a fresh one, so ask that way.
+struct KeyAsk { HDESK desk; int vk; };
+static DWORD WINAPI key_thread(void* p) {
+    KeyAsk a = *(KeyAsk*)p;
+    delete (KeyAsk*)p;
+    if (a.desk) SetThreadDesktop(a.desk);
+    return GetKeyState(a.vk) & 1;
+}
+extern "C" int nr_key_on(void* desk, int vk) {
+    KeyAsk* a = new KeyAsk{(HDESK)desk, vk};
+    HANDLE t = CreateThread(nullptr, 0, key_thread, a, 0, nullptr);
+    if (!t) { delete a; return 0; }
+    DWORD r = 0;
+    if (WaitForSingleObject(t, 1000) == WAIT_OBJECT_0) GetExitCodeThread(t, &r);
+    CloseHandle(t);
+    return r == 1;
+}
+
 extern "C" int nr_peek(unsigned char* rgba, int maxw, int maxh, int* ow, int* oh) {
     int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
     if (w <= 0 || h <= 0) return -1;

@@ -5,11 +5,15 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unicode/utf16"
 	"unsafe"
+
+	"neinerremote/native"
 )
 
 func pshell(t *testing.T, script string) string {
@@ -43,8 +47,8 @@ func offered() string {
 
 // The real clipboard of a real Windows. Only where that is meant: it overwrites what is on it.
 func TestRealClipboard(t *testing.T) {
-	if os.Getenv("REAL_CLIPBOARD") == "" {
-		t.Skip("REAL_CLIPBOARD isn't set")
+	if os.Getenv("REAL_WINDOWS") == "" {
+		t.Skip("REAL_WINDOWS isn't set")
 	}
 	got := make(chan string, 20)
 	NewClipboard(func() bool { return true }, func() bool { return true },
@@ -75,4 +79,49 @@ func TestRealClipboard(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", c.what, have, c.want)
 		}
 	}
+}
+
+// Caps Lock, asked after threads that have been used before got an outdated idea of it.
+func TestRealLockKey(t *testing.T) {
+	if os.Getenv("REAL_WINDOWS") == "" {
+		t.Skip("REAL_WINDOWS isn't set")
+	}
+	state := user32.NewProc("GetKeyState")
+	old := func() bool { // the way it was asked before
+		ch := make(chan bool)
+		go func() {
+			runtime.LockOSThread()
+			r, _, _ := state.Call(0x14)
+			ch <- r&1 != 0
+		}()
+		return <-ch
+	}
+	press := func() {
+		procSendInput.Call(2, uintptr(unsafe.Pointer(&[]rawInput{keyIn(0, 58, kScancode), keyIn(0, 58, kScancode|kUp)}[0])), unsafe.Sizeof(rawInput{}))
+		time.Sleep(200 * time.Millisecond)
+	}
+	wrongOld := 0
+	for i := 0; i < 20; i++ {
+		var wg sync.WaitGroup
+		for k := 0; k < 12; k++ { // threads that know the state of now
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				runtime.LockOSThread()
+				state.Call(0x14)
+				time.Sleep(20 * time.Millisecond)
+				runtime.UnlockOSThread()
+			}()
+		}
+		wg.Wait()
+		press()
+		want := i%2 == 0
+		if old() != want {
+			wrongOld++
+		}
+		if got := native.KeyOn(0, 0x14); got != want {
+			t.Errorf("round %d: Caps Lock is %v, read as %v", i, want, got)
+		}
+	}
+	t.Logf("the old way was wrong %d times of 20", wrongOld)
 }

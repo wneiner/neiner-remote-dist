@@ -40,6 +40,7 @@ int nr_sharp_stale(uint16_t* idx, int cap);
 int nr_sharp_next(int still_ms, int max, nr_tile* out, uint8_t* rgba);
 void nr_sharp_reset(void);
 int nr_grab_rect(int x, int y, int w, int h, uint8_t* rgba);
+int nr_key_on(void* desk, int vk); // is a lock key (Caps Lock, Num Lock) on: 1 or 0
 int nr_peek(unsigned char* rgba, int maxw, int maxh, int* w, int* h);
 int nr_dxgi_test(char* out, int outlen);   // fresh thread only
 void nr_status(char* out, int n);          // thread safe: method in use and whether the picture is real

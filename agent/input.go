@@ -13,6 +13,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"neinerremote/native"
 )
 
 var (
@@ -23,7 +25,6 @@ var (
 	procCloseDesktop      = user32.NewProc("CloseDesktop")
 	procGetUserObjectInfo = user32.NewProc("GetUserObjectInformationW")
 	procGetSystemMetrics  = user32.NewProc("GetSystemMetrics")
-	procGetKeyState       = user32.NewProc("GetKeyState")
 	procSetProcessDpiCtx  = user32.NewProc("SetProcessDpiAwarenessContext")
 	procLockWorkStation   = user32.NewProc("LockWorkStation")
 	procBlockInput        = user32.NewProc("BlockInput")
@@ -439,33 +440,28 @@ func (in *Injector) handle(b []byte) {
 // lock puts Caps Lock or Num Lock the way the viewer's keyboard has it. Otherwise a password typed
 // with a different Caps Lock on each side comes out wrong and nobody can see why.
 func (in *Injector) lock(vk uintptr, sc uint16, ask, want bool) {
-	if !ask || lockOn(in.desk, vk) == want {
+	if !ask || native.KeyOn(in.desk, vk) == want {
 		return
 	}
 	in.key(sc, true)
 	in.key(sc, false)
-	ok := lockOn(in.desk, vk) == want
+	// What is sent takes a moment to arrive.
+	is := func() bool {
+		for i := 0; i < 15; i++ {
+			if native.KeyOn(in.desk, vk) == want {
+				return true
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return false
+	}
+	ok := is()
 	if !ok && !want { // Windows can be set so that Shift, not Caps Lock, turns it off
 		in.key(42, true)
 		in.key(42, false)
-		ok = lockOn(in.desk, vk) == want
+		ok = is()
 	}
 	log.Printf("input: lock key %#x set to %v to match the viewer: %v", vk, want, ok)
-}
-
-// lockOn reads a lock key. A thread that never reads window messages keeps an old copy of the
-// keyboard's state, so a new thread looks each time.
-func lockOn(desk, vk uintptr) bool {
-	ch := make(chan bool, 1)
-	go func() {
-		runtime.LockOSThread() // never unlocked: Go ends the thread with the goroutine
-		if desk != 0 {
-			procSetThreadDesktop.Call(desk)
-		}
-		r, _, _ := procGetKeyState.Call(vk)
-		ch <- r&1 != 0
-	}()
-	return <-ch
 }
 
 func (in *Injector) key(sc uint16, down bool) {
