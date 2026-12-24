@@ -63,15 +63,15 @@ type clipItem struct {
 // thread (SetClipboardData needs an owner window).
 type Clipboard struct {
 	set       chan clipItem
-	OnLocal   func(string)
-	OnPicture func(png []byte, w, h int)
-	OnFiles   func(paths []string)
+	OnLocal   func(s string, old bool) // old: it was there before anyone was watching
+	OnPicture func(png []byte, w, h int, old bool)
+	OnFiles   func(paths []string, old bool)
 	active    func() bool
 	rich      func() bool // someone is watching who can take pictures and files
 	user      clipUser
 }
 
-func NewClipboard(active, rich func() bool, onLocal func(string), onPicture func([]byte, int, int), onFiles func([]string)) *Clipboard {
+func NewClipboard(active, rich func() bool, onLocal func(string, bool), onPicture func([]byte, int, int, bool), onFiles func([]string, bool)) *Clipboard {
 	c := &Clipboard{set: make(chan clipItem, 4), OnLocal: onLocal, OnPicture: onPicture, OnFiles: onFiles, active: active, rich: rich, user: clipUser{seen: make(chan clipSeen)}}
 	go c.loop()
 	return c
@@ -124,22 +124,23 @@ func (c *Clipboard) loop() {
 	hwnd := clipWindow()
 	seq := clipSeq()
 	own := seq // what we put there ourselves, and all before it, is old news
-	last := ""
+	last, on, from := "", false, seq
 	tell := func(s clipSeen) {
+		old := int32(s.Seq-from) <= 0
 		switch {
 		case s.Text != "":
 			if s.Text != last {
 				last = s.Text
-				c.OnLocal(s.Text)
+				c.OnLocal(s.Text, old)
 			}
 		case s.Files != nil:
 			last = ""
-			go c.OnFiles(s.Files)
+			go c.OnFiles(s.Files, old)
 		case s.pic != nil:
 			last = ""
 			go func() { // unpacking and packing a picture takes a moment
 				if b, w, h := s.png(); b != nil {
-					c.OnPicture(b, w, h)
+					c.OnPicture(b, w, h, old)
 				}
 			}()
 		}
@@ -169,7 +170,11 @@ func (c *Clipboard) loop() {
 		case <-tick.C:
 			if !c.active() {
 				c.user.stop()
+				on = false
 				continue
+			}
+			if !on {
+				on, from = true, clipSeq()
 			}
 			if c.user.running(seq, c.rich()) {
 				continue // it looks for us

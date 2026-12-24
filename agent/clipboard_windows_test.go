@@ -54,9 +54,9 @@ func TestRealClipboard(t *testing.T) {
 	}
 	got := make(chan string, 20)
 	NewClipboard(func() bool { return true }, func() bool { return true },
-		func(s string) { got <- "text " + s },
-		func(b []byte, w, h int) { got <- fmt.Sprintf("picture %dx%d", w, h) },
-		func(l []string) { got <- "files " + strings.Join(l, "|") })
+		func(s string, _ bool) { got <- "text " + s },
+		func(b []byte, w, h int, _ bool) { got <- fmt.Sprintf("picture %dx%d", w, h) },
+		func(l []string, _ bool) { got <- "files " + strings.Join(l, "|") })
 	time.Sleep(time.Second)
 	const forms = "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;"
 	dir := `C:\nr-clip` // not the usual one, that has a short name on these machines

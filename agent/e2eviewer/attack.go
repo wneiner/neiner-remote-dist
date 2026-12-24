@@ -46,6 +46,7 @@ type attack struct {
 	file    *webrtc.DataChannel
 	files   chan fileMsg
 	clip    chan string
+	old     []string // copied before anyone was watching
 	rich    chan richMsg
 	clipBuf strings.Builder
 	clipMax int
@@ -76,6 +77,7 @@ func (a *attack) onCtl(b []byte) {
 	var m struct {
 		T, Text       string
 		More, Blocked bool
+		Old           bool
 		Viewers       int
 	}
 	json.Unmarshal(b, &m)
@@ -98,6 +100,9 @@ func (a *attack) onCtl(b []byte) {
 		a.clipBuf.WriteString(m.Text)
 		if !m.More {
 			a.clip <- a.clipBuf.String()
+			if m.Old {
+				a.old = append(a.old, a.clipBuf.String())
+			}
 			a.clipBuf.Reset()
 		}
 	}

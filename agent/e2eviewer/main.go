@@ -58,6 +58,7 @@ func main() {
 		fmt.Printf("viewer %5.1fs frame %4d: %s\n", time.Since(start).Seconds(), frames.Load(), fmt.Sprintf(f, a...))
 	}
 
+	ps("Set-Clipboard 'from before'")
 	pc, err := webrtc.NewPeerConnection(webrtc.Configuration{})
 	if err != nil {
 		panic(err)

@@ -325,13 +325,13 @@ func (s *Streamer) richClip() (ps []*Peer) {
 	return ps
 }
 
-func (s *Streamer) sendClipPicture(png []byte, w, h int) {
+func (s *Streamer) sendClipPicture(png []byte, w, h int, old bool) {
 	s.mu.Lock()
 	s.clipPic.id, s.clipPic.png = time.Now().UnixMilli(), png
 	id := s.clipPic.id
 	s.mu.Unlock()
 	for _, p := range s.richClip() {
-		p.sendCtl(map[string]any{"t": "clippic", "id": id, "w": w, "h": h, "size": len(png)})
+		p.sendCtl(map[string]any{"t": "clippic", "id": id, "w": w, "h": h, "size": len(png), "old": old})
 	}
 }
 
@@ -345,7 +345,7 @@ func (s *Streamer) clipPicture(id int64) []byte {
 }
 
 // sendClipFiles tells viewers which files were copied. They fetch what they want like any other file.
-func (s *Streamer) sendClipFiles(paths []string) {
+func (s *Streamer) sendClipFiles(paths []string, old bool) {
 	type file struct {
 		Path string `json:"path"`
 		Name string `json:"name"`
@@ -370,7 +370,7 @@ func (s *Streamer) sendClipFiles(paths []string) {
 		return // only folders
 	}
 	for _, p := range s.richClip() {
-		p.sendCtl(map[string]any{"t": "clipfiles", "files": fs, "n": n})
+		p.sendCtl(map[string]any{"t": "clipfiles", "files": fs, "n": n, "old": old})
 	}
 }
 
@@ -390,7 +390,7 @@ const (
 	clipPart = 10000   // characters; six bytes each at worst
 )
 
-func (s *Streamer) sendClip(t string) {
+func (s *Streamer) sendClip(t string, old bool) {
 	r := []rune(t)
 	if len(r) > clipMax {
 		s.toastAll("warn", "They copied a very long text, too long to bring over. Save it as a file and download that")
@@ -400,7 +400,7 @@ func (s *Streamer) sendClip(t string) {
 		s.broadcast(map[string]any{"t": "clip", "text": string(r[:clipPart]), "more": true})
 		r = r[clipPart:]
 	}
-	s.broadcast(map[string]any{"t": "clip", "text": string(r)})
+	s.broadcast(map[string]any{"t": "clip", "text": string(r), "old": old})
 }
 
 func (s *Streamer) toastAll(level, msg string) {

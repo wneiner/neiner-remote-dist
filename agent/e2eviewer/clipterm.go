@@ -48,6 +48,9 @@ func (a *attack) richClip(ctl *webrtc.DataChannel, check func(bool, string), say
 		f, _ := a.next(20 * time.Second)
 		return f
 	}
+	a.mu.Lock()
+	check(strings.Join(a.old, "|") == "from before", fmt.Sprintf("what was copied before the session is marked as old: %q", a.old))
+	a.mu.Unlock()
 	next := func() (m richMsg) {
 		select {
 		case m = <-a.rich:
