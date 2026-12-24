@@ -22,6 +22,7 @@ var (
 	procGetClipboardData = user32.NewProc("GetClipboardData")
 	procSetClipboardData = user32.NewProc("SetClipboardData")
 	procClipSeq          = user32.NewProc("GetClipboardSequenceNumber")
+	procDestroyWindow    = user32.NewProc("DestroyWindow")
 	procHasClipFormat    = user32.NewProc("IsClipboardFormatAvailable")
 	procRegClipFormat    = user32.NewProc("RegisterClipboardFormatW")
 	procCreateWindowExW  = user32.NewProc("CreateWindowExW")
@@ -59,8 +60,7 @@ type clipItem struct {
 	done chan bool
 }
 
-// Clipboard syncs text, pictures and files both ways. It owns a message-only window on its own
-// thread (SetClipboardData needs an owner window).
+// Clipboard syncs text, pictures and files both ways, on a thread of its own.
 type Clipboard struct {
 	set       chan clipItem
 	OnLocal   func(s string, old bool) // old: it was there before anyone was watching
@@ -121,7 +121,6 @@ func (c *Clipboard) SetFiles(paths []string) bool {
 
 func (c *Clipboard) loop() {
 	runtime.LockOSThread()
-	hwnd := clipWindow()
 	seq := clipSeq()
 	own := seq // what we put there ourselves, and all before it, is old news
 	last, on, from := "", false, seq
@@ -151,11 +150,11 @@ func (c *Clipboard) loop() {
 		case it := <-c.set:
 			ok := false
 			if it.data != nil {
-				if ok = c.writeData(hwnd, it.data); ok {
+				if ok = c.writeData(it.data); ok {
 					last = ""
 				}
 				it.done <- ok
-			} else if ok = c.write(hwnd, it.text); ok {
+			} else if ok = c.write(it.text); ok {
 				last = it.text
 			}
 			if ok {
@@ -179,18 +178,25 @@ func (c *Clipboard) loop() {
 			if c.user.running(seq, c.rich()) {
 				continue // it looks for us
 			}
-			if s, ok := clipLook(hwnd, &seq, c.rich()); ok {
+			if s, ok := clipLook(&seq, c.rich()); ok {
 				tell(s)
 			}
 		}
 	}
 }
 
-func clipWindow() uintptr {
+// clipOwn opens the clipboard to put something on it, which takes a window. The window goes as soon as that is done:
+// whoever copies something next has to tell the owner, and a window nobody reads messages for makes them wait 5 seconds.
+func clipOwn() (done func(), ok bool) {
 	hwnd, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("STATIC"))),
 		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("neinerremote-clip"))), 0, 0, 0, 0, 0,
 		^uintptr(2) /* HWND_MESSAGE = -3 */, 0, 0, 0)
-	return hwnd
+	if !openClip(hwnd) {
+		procDestroyWindow.Call(hwnd)
+		return nil, false
+	}
+	procEmptyClipboard.Call()
+	return func() { procCloseClipboard.Call(); procDestroyWindow.Call(hwnd) }, true
 }
 
 func clipSeq() uint32 {
@@ -208,7 +214,7 @@ type clipSeen struct {
 }
 
 // clipLook reads the clipboard if it changed after *seq.
-func clipLook(hwnd uintptr, seq *uint32, rich bool) (s clipSeen, ok bool) {
+func clipLook(seq *uint32, rich bool) (s clipSeen, ok bool) {
 	n := clipSeq()
 	if n == *seq {
 		return s, false
@@ -228,7 +234,7 @@ func clipLook(hwnd uintptr, seq *uint32, rich bool) (s clipSeen, ok bool) {
 		*seq = n
 		return s, false
 	}
-	if !openClip(hwnd) {
+	if !openClip(0) {
 		return s, false // somebody has it open for long: next time
 	}
 	defer procCloseClipboard.Call()
@@ -327,28 +333,27 @@ func clipText() string {
 	return windows.UTF16ToString(unsafe.Slice((*uint16)(globalPtr(p)), min(int(size/2), 4<<20)))
 }
 
-func (c *Clipboard) write(hwnd uintptr, s string) bool {
+func (c *Clipboard) write(s string) bool {
 	// UTF16FromString rejects strings containing NUL; browsers can hand us those.
 	s = strings.ReplaceAll(s, "\x00", "")
 	u, err := windows.UTF16FromString(s)
 	if err != nil {
 		return false
 	}
-	if !openClip(hwnd) {
+	done, ok := clipOwn()
+	if !ok {
 		return false
 	}
-	defer procCloseClipboard.Call()
-	procEmptyClipboard.Call()
+	defer done()
 	return setGlobal(cfUnicodeText, unsafe.Slice((*byte)(unsafe.Pointer(&u[0])), len(u)*2))
 }
 
-func (c *Clipboard) writeData(hwnd uintptr, data map[uintptr][]byte) bool {
-	if !openClip(hwnd) {
+func (c *Clipboard) writeData(data map[uintptr][]byte) bool {
+	done, ok := clipOwn()
+	if !ok {
 		return false
 	}
-	defer procCloseClipboard.Call()
-	procEmptyClipboard.Call()
-	ok := true
+	defer done()
 	for f, b := range data {
 		ok = f != 0 && setGlobal(f, b) && ok
 	}

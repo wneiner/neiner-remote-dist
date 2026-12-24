@@ -172,11 +172,10 @@ func clipWatch(since uint32) {
 		}
 	}()
 	runtime.LockOSThread()
-	hwnd := clipWindow()
 	time.Sleep(50 * time.Millisecond) // so that what was copied before this began goes over whole
 	for ; ; time.Sleep(300 * time.Millisecond) {
 		before := since
-		s, ok := clipLook(hwnd, &since, rich.Load())
+		s, ok := clipLook(&since, rich.Load())
 		if since == before {
 			continue
 		}
