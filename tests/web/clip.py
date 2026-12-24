@@ -50,6 +50,10 @@ with sync_playwright() as p:
         g.evaluate("async()=>{const b=await("+PIC+")({c:'#2a6'});picBytes=new Uint8Array(await b.arrayBuffer());picId=77;H.ctl.send(JSON.stringify({t:'clippic',id:77,w:320,h:200,size:picBytes.length}))}"); ok('a picture copied there shows under Share',until(g,"!!$('theirRich').querySelector('img')?.naturalWidth",5000),g.inner_text('#theirRich'))
         if BROWSER=='chrome':
             ok('   and is on this device\'s clipboard',until(g,"navigator.clipboard.read().then(r=>r[0].types.includes('image/png'))",3000)); ok('   the text from before is not offered any more',g.evaluate("$('theirClip').hidden&&S.hostClip===''")); g.evaluate("()=>{nextPaste=null;puts.length=0;keysSeen.length=0;MEDIA.focus()}"); V(g); ok('   pasting it back there doesn\'t send it again',g.evaluate("puts.length")==0 and last(g)==['+29','+47','-47','-29'],[g.evaluate("puts"),last(g)])
+        if BROWSER=='chrome':
+            g.evaluate("()=>{window.writes=0;const w=navigator.clipboard.write.bind(navigator.clipboard);navigator.clipboard.write=(x)=>{writes++;return w(x)}}")
+            for i in (78,79): g.evaluate("i=>{picId=i;H.ctl.send(JSON.stringify({t:'clippic',id:i,w:320,h:200,size:picBytes.length}))}",i); g.wait_for_timeout(700)
+            ok('   the same one coming back isn\'t written again',g.evaluate("writes")==0,g.evaluate("writes"))
         g.evaluate("Panels.open('share')"); g.wait_for_timeout(300); g.screenshot(path='/tmp/nr-pic.png')
         with g.expect_download() as d: g.click("[data-act=saveclip]")
         ok('   Save it saves it',d.value.suggested_filename.replace('_',' ')=='Picture from Mom PC.png',d.value.suggested_filename)

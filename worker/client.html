@@ -2623,6 +2623,7 @@ function onHostClip(text) {
 // in every browser and without asking for permission, so that is how Ctrl+V works here. It arrives as a "paste".
 const Paste = {
   key: null, // set while a Ctrl+V waits for what it is about to paste
+  wrote: null, // the picture we last put on this device's clipboard
   reset() { this.key = null; if (S.theirs?.url) URL.revokeObjectURL(S.theirs.url); S.theirs = null; S.sentSig = S.hereSig = ""; },
   can: () => !!S.info?.version && !verLt(S.info.version, "0.4.1"),
   // What a picture looks like, small: enough to tell whether it is the one that just came from there.
@@ -2679,7 +2680,9 @@ const Paste = {
     const said = () => { if (!S.picNoticed && !Panels.isOpen("share")) { S.picNoticed = true; notify("Their PC copied a picture. Open Share to copy it here.", { ms: 5000 }); } };
     if (S.theirs !== t) return;
     if (!document.hasFocus() || !navigator.clipboard?.write || !window.ClipboardItem) return said();
-    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); S.hereSig = await this.look(b); } catch { said(); }
+    const sig = await this.look(b), w = this.wrote;
+    if (sig && w && w.sig === sig && now() - w.at < 15000) { S.hereSig = sig; return; } // our own, come back: two PCs that watch each other would never stop
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); this.wrote = { sig, at: now() }; S.hereSig = sig; } catch { said(); }
   },
 };
 addEventListener("paste", (e) => {
