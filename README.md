@@ -7,6 +7,10 @@ GitHub Actions builds the Windows agent, signs the update manifest, publishes a
 release, and the worker serves `releases/latest/download/` so every installed PC
 updates itself.
 
+Before a new version takes over it is started once (`agent/trial.go`). If it doesn't run on a PC, that PC keeps the
+version it has and the dashboard says why. If it runs but never checks in, the watchdog (`agent/selfheal.go`) puts the
+old version back. `[real]` in a commit message on a `test/**` branch replays the last released update on real Windows.
+
 ## What's where
 
 - `worker/`: the server (Cloudflare Worker, D1, one Durable Object that holds a line to each PC) and the page
