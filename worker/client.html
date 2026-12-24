@@ -3818,7 +3818,8 @@ const Term = {
   async change(sel, what) {
     const old = what === "as" ? this.now : this.shell; if (sel.value === old) return;
     if (this.used && !this.over && !(await ask({ msg: "Start a new terminal? Whatever runs in this one ends.", yes: "Start a new one" }))) { sel.value = old; this.x.focus(); return; }
-    this[what] = sel.value; Store.set(what === "as" ? "termAs" : "termShell", sel.value); this.fresh();
+    this[what] = sel.value; Store.set(what === "as" ? "termAs" : "termShell", sel.value);
+    if (this.x) this.fresh(); // still loading: it opens with this choice
   },
 };
 $("termHide").addEventListener("click", () => Term.hide()); $("termEnd").addEventListener("click", () => Term.end());
