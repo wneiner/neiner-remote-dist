@@ -217,13 +217,26 @@ func newClipDir() (dir string) {
 	return dir
 }
 
-func (fc *FileChannel) toClipboard(paths []string, pic bool) bool {
+func (fc *FileChannel) toClipboard(paths []string, pic bool) string {
+	const no = "Windows didn't let us use the clipboard on this PC. Try once more"
 	if !pic || len(paths) != 1 {
-		return fc.clip.SetFiles(paths)
+		if !fc.clip.SetFiles(paths) {
+			return no
+		}
+		return ""
 	}
 	var b []byte
 	asUser(func() { b, _ = os.ReadFile(paths[0]); os.Remove(paths[0]) })
-	return len(b) <= maxClipPic && fc.clip.SetPicture(b)
+	if len(b) > maxClipPic {
+		return "That picture is too big for the clipboard. Send it as a file"
+	}
+	if _, _, ok := pngInfo(b); !ok {
+		return "That isn't a picture, or one with too many pixels for the clipboard"
+	}
+	if !fc.clip.SetPicture(b) {
+		return no
+	}
+	return ""
 }
 
 // abortUpload closes and deletes a partially received file.
@@ -333,8 +346,8 @@ func (fc *FileChannel) onMessage(m webrtc.DataChannelMessage) {
 			if len(fc.clipPaths) >= fc.upClip[1] {
 				paths, pic := fc.clipPaths, fc.upPic
 				go func() { // a big picture takes a moment
-					if !fc.toClipboard(paths, pic) {
-						fc.fail(id, "Windows didn't let us use the clipboard on this PC. Try once more")
+					if msg := fc.toClipboard(paths, pic); msg != "" {
+						fc.fail(id, msg)
 						return
 					}
 					fc.sendJSON(map[string]any{"put_ok": p, "name": filepath.Base(p), "id": id, "clip": true})
