@@ -77,6 +77,11 @@ with sync_playwright() as p:
     n0=len(log()); g.evaluate("()=>{for(const t of ['keydown','keyup']){const e=new KeyboardEvent(t,{code:'KeyQ',key:'Q',bubbles:true,cancelable:true});Object.defineProperty(e,'getModifierState',{value:k=>k==='CapsLock'});MEDIA.dispatchEvent(e)}}"); g.wait_for_timeout(500); a=typed(n0); typ(g,'q'); g.wait_for_timeout(500); ok('Caps Lock on here turns it on there, and off again',a=='Q' and typed(n0)=='Qq',(a,typed(n0)))
     n0=len(log()); g.evaluate("()=>{for(const k of ['é','Ж','\\ud83d','\\ude00'])MEDIA.dispatchEvent(new KeyboardEvent('keypress',{code:'',key:k,bubbles:true,cancelable:true}))}"); g.wait_for_timeout(500); ok('text from a password manager arrives',typed(n0)[:2]=='éЖ',typed(n0))
     if typed(n0)[:2]!='éЖ': print('   in front:',name(top())); pic('the letters went elsewhere')
+    # ---- the terminal: a real shell in the real page
+    t0=time.time(); g.evaluate("ACT.term()"); scr="Array.from({length:Term.x?.buffer.active.length||0},(_,i)=>Term.x.buffer.active.getLine(i)?.translateToString(true)||'').join('\\n')"
+    ok('the terminal opens',until(g,scr+".includes('PS C:')",25000),g.evaluate("[S.info?.version,Term.dc?.readyState]")); print('   after %.1f s, as'%(time.time()-t0),g.evaluate("$('termAs').selectedOptions[0]?.textContent"))
+    n1=len(log()); g.keyboard.type("'gr\u00fc\u00dfe \u20ac '+(6*7)"); g.keyboard.press('Enter'); ok('   types and answers',until(g,scr+".includes('gr\u00fc\u00dfe \u20ac 42')",8000),g.evaluate(scr)[-300:]); ok('   and nothing of it reaches their screen',len(log())==n1,log()[n1:][:5])
+    g.keyboard.type('Get-ChildItem C:\\Windows | Select-Object -First 12'); g.keyboard.press('Enter'); g.wait_for_timeout(1500); pic('terminal',Image.open(io.BytesIO(g.screenshot()))); g.evaluate("Term.end()"); g.wait_for_timeout(300); g.evaluate("MEDIA.focus()")
     # ---- the mouse lands on the pixel
     box=g.evaluate("(()=>{const e=MEDIA,r=e.getBoundingClientRect(),k=Math.min(r.width/mediaW(),r.height/mediaH()),w=mediaW()*k,h=mediaH()*k;return [r.left+(r.width-w)/2,r.top+(r.height-h)/2,w,h]})()"); off=[]; slow=0
     for i in range(25):

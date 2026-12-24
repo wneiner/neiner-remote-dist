@@ -12,6 +12,8 @@ updates itself.
 - `worker/`: the server (Cloudflare Worker, D1, one Durable Object that holds a line to each PC) and the page
 - `agent/`: the Windows app. `checkup.go` collects facts, `judge.go` puts them in words, `help.go` is
   "Ask for help", `programs.go` the program list, `history.go` the last 24 hours
+- `agent/term.go` is the terminal (a Windows pseudo console), `clipboard.go` and `clippic.go` carry text, pictures and
+  files. `worker/term.js` is xterm.js made into one file; the page loads it when a terminal is first opened
 - Alerts on phones are Web Push, encrypted for each device. Nothing to set up: the server makes its own key
 
 ## Tests

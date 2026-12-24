@@ -57,7 +57,7 @@ try:
     n=js("rx.input.length+rx.ctl.length+rx.keys.length"); b=js("(r=>[r.left+r.width/2,r.top+r.height/2])(MEDIA.getBoundingClientRect())"); tap(xy=b); time.sleep(.7); ok('a tap on the picture reaches the PC',js("rx.input.length+rx.ctl.length+rx.keys.length")>n,js("[rx.input.length,rx.keys.length]")); print('   sent',js("JSON.stringify([rx.input.slice(-4),rx.keys.slice(-4)])"))
     js("openBar()"); time.sleep(.5); pic('9bar'); 
     for n in ('tools','share','settings'): js(f"Panels.open('{n}')"); time.sleep(.5); pic('p-'+n); n=='tools' and (time.sleep(6),pic('p-tools-6s-later')); ok(n+' fits',js("[...document.querySelectorAll('.panel,.sheet[open]')].filter(e=>e.offsetWidth).every(e=>{const r=e.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1})"))
-    js("Panels.closeAll()"); ok('no script errors',js('errs')==[],js('errs')); js("disconnect()"); ok('and back to the list',until("!inSession"))
+    js("Panels.closeAll()"); ok('the terminal can be loaded',run("await Term.ps(); return typeof XT.Terminal")=='function'); ok('no script errors',js('errs')==[],js('errs')); js("disconnect()"); ok('and back to the list',until("!inSession"))
 except Exception as e:
     import traceback; ok('the run itself',False,repr(e)+str(getattr(e,'msg',''))+traceback.format_exc()[-500:]); pic('error')
 print(f'\n{P} pass, {F} fail'); 
