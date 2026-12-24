@@ -4,7 +4,7 @@ param($step, $from, $to)
 $ErrorActionPreference = 'Continue'; $fail = 0; $pd = "$env:ProgramData\NeinerRemote"
 function Check($ok, $what) { if ($ok) { "PASS  $what" } else { "FAIL  $what"; $script:fail++ } }
 function WaitFor($secs, [scriptblock]$t) { $end = (Get-Date).AddSeconds($secs); while ((Get-Date) -lt $end) { if (& $t) { return $true }; Start-Sleep 2 }; return $false }
-function Pc { if (!$script:hd) { $script:hd = @{authorization = "Bearer $((Invoke-RestMethod -TimeoutSec 10 -Method Post http://127.0.0.1:8791/api/login -Body '{"password":"pw"}' -ContentType application/json).token)" } }; @((Invoke-RestMethod -TimeoutSec 10 http://127.0.0.1:8791/api/hosts -Headers $script:hd).hosts)[0] }
+function Pc { $ErrorActionPreference = 'Stop'; try { if (!$script:hd) { $script:hd = @{authorization = "Bearer $((Invoke-RestMethod -TimeoutSec 10 -Method Post http://127.0.0.1:8791/api/login -Body '{"password":"pw"}' -ContentType application/json).token)" } }; @((Invoke-RestMethod -TimeoutSec 10 http://127.0.0.1:8791/api/hosts -Headers $script:hd).hosts)[0] } catch { } }
 switch ($step) {
   'files' {
     New-Item -ItemType Directory -Force rel, old | Out-Null
@@ -20,8 +20,9 @@ switch ($step) {
     foreach ($f in 'old\neiner-remote.exe', 'rel\neiner-remote.exe') { $o = & $mp -Scan -ScanType 3 -File (Resolve-Path $f).Path -DisableRemediation; $o | Select-Object -Last 6; Check ($LASTEXITCODE -eq 0 -and ($o -join ' ') -match 'no threats') "nothing found in $f" }
   }
   'server' {
-    $env:REL_EXE = (Resolve-Path rel/neiner-remote.exe).Path; $env:REL_MAN = (Resolve-Path rel/manifest.json).Path
-    Start-Process node 'tests/web/srv.mjs' -RedirectStandardOutput srv.log -RedirectStandardError srv.err -WindowStyle Hidden
+    # not a child of this step, or it ends with it
+    Set-Content srv.cmd "cd /d `"$PWD`"`r`nset REL_EXE=$((Resolve-Path rel/neiner-remote.exe).Path)`r`nset REL_MAN=$((Resolve-Path rel/manifest.json).Path)`r`nset PATH=$env:PATH`r`n`"$((Get-Command node).Source)`" tests/web/srv.mjs >srv.log 2>srv.err"
+    Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{CommandLine = "cmd.exe /c `"$PWD\srv.cmd`"" } | Out-Null
     Check (WaitFor 60 { try { (Invoke-WebRequest http://127.0.0.1:8790/ -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200 } catch { $false } }) 'the server is up'
   }
   'install' {
