@@ -15,10 +15,10 @@ CDP=BROWSER in ('chrome','msedge') # only these can be steered from below
 # A phone has no mouse: without this the styles for fingers would never be tested.
 FINGER='--blink-settings=primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1'
 def launch(p,touch=False):
-    if BROWSER=='firefox': return p.firefox.launch(firefox_user_prefs={'media.autoplay.default':0,'media.peerconnection.ice.obfuscate_host_addresses':False,'dom.events.testing.asyncClipboard':True})
+    if BROWSER=='firefox': return p.firefox.launch(headless=not os.environ.get('HEADED'),firefox_user_prefs={'media.autoplay.default':0,'media.peerconnection.ice.obfuscate_host_addresses':False,'dom.events.testing.asyncClipboard':True})
     if BROWSER=='webkit': return p.webkit.launch()
     where={'executable_path':'/usr/bin/google-chrome'} if os.path.exists('/usr/bin/google-chrome') and BROWSER=='chrome' else {'channel':BROWSER}
-    return p.chromium.launch(**where,args=['--js-flags=--expose-gc','--enable-precise-memory-info','--autoplay-policy=no-user-gesture-required']+([FINGER] if touch else []))
+    return p.chromium.launch(**where,headless=not os.environ.get('HEADED'),args=['--js-flags=--expose-gc','--enable-precise-memory-info','--autoplay-policy=no-user-gesture-required']+([FINGER] if touch else []))
 def ctx(p,w=1100,h=800,touch=False,**k):
     if touch not in _b: _b[touch]=launch(p,touch)
     if BROWSER!='firefox': k['is_mobile']=touch

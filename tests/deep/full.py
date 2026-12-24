@@ -82,18 +82,6 @@ with sync_playwright() as p:
     ok('the terminal opens',until(g,scr+".includes('PS C:')",25000),g.evaluate("[S.info?.version,Term.dc?.readyState]")); print('   after %.1f s, as'%(time.time()-t0),g.evaluate("$('termAs').selectedOptions[0]?.textContent"))
     n1=len(log()); g.keyboard.type("'gr\u00fc\u00dfe \u20ac '+(6*7)"); g.keyboard.press('Enter'); ok('   types and answers',until(g,scr+".includes('gr\u00fc\u00dfe \u20ac 42')",8000),g.evaluate(scr)[-300:]); ok('   and nothing of it reaches their screen',len(log())==n1,log()[n1:][:5])
     g.keyboard.type('Get-ChildItem C:\\Windows | Select-Object -First 12'); g.keyboard.press('Enter'); g.wait_for_timeout(1500); pic('terminal',Image.open(io.BytesIO(g.screenshot()))); g.evaluate("Term.end()"); g.wait_for_timeout(300); g.evaluate("MEDIA.focus()")
-    # ---- pictures and files on the clipboard, with this PC being both sides of it
-    sh=lambda c: subprocess.run(['powershell','-NoProfile','-STA','-Command','Add-Type -AssemblyName System.Windows.Forms,System.Drawing;'+c],capture_output=True,text=True).stdout.strip()
-    g.evaluate("()=>{const t0=now(),L=window.__cl=[],say=(...a)=>L.push(Math.round(now()-t0)+' '+a.join(' '));const w=navigator.clipboard.write.bind(navigator.clipboard);navigator.clipboard.write=async x=>{say('write');const r=await w(x);say('written');return r};const th=Paste.theirs;Paste.theirs=function(m){say(m.t,m.id||'',m.w||m.n);return th.call(this,m)};const sd=Paste.send;Paste.send=async function(f,p,k){say('send',f.map(f=>f.name+' '+f.size),p);const r=await sd.call(this,f,p,k);say('sent');return r}}")
-    g.evaluate("()=>{window.__pf=[];addEventListener('paste',e=>__pf.push([...e.clipboardData.files].map(f=>f.type+' '+f.name+' '+f.size)),true)}")
-    sh("$i=New-Object Drawing.Bitmap 211,97; $i.SetPixel(3,2,[Drawing.Color]::Red); [Windows.Forms.Clipboard]::SetImage($i)")
-    ok('a picture copied there shows under Share',until(g,"$('theirRich').querySelector('img')?.naturalWidth===211",8000),g.evaluate("[S.theirs,$('theirRich').innerHTML.slice(0,300)]"))
-    g.evaluate("()=>{S.sentSig=S.hereSig='';MEDIA.focus()}"); g.keyboard.press('Control+v'); ok('Ctrl+V hands the page the picture',until(g,"__pf.length&&/^image\\/png image.png/.test(__pf[0][0])",3000),g.evaluate("__pf")); ok('   and it is put on their clipboard',until(g,"S.sentSig.startsWith('211x97')",5000),g.evaluate("[S.sentSig,document.querySelector('.toast')?.innerText]"))
-    ok('   whole',sh("$i=[Windows.Forms.Clipboard]::GetImage(); \"$($i.Width)x$($i.Height) $($i.GetPixel(3,2).R)\"")=='211x97 255')
-    sh("Set-Clipboard -Path '"+os.path.join(os.environ['WINDIR'],'win.ini')+"'"); ok('a file copied there is named',until(g,"S.theirs?.files?.[0]?.name==='win.ini'",8000),g.evaluate("S.theirs"))
-    print('   before:',sh("[Windows.Forms.Clipboard]::GetDataObject().GetFormats($false) -join ','"),g.evaluate("__cl.join(' | ')"))
-    g.evaluate("()=>{S.sentSig=S.hereSig='';__pf.length=0;MEDIA.focus()}"); g.keyboard.press('Control+v'); ok('Ctrl+V hands the page the file',until(g,"__pf.length&&/win.ini/.test(__pf[0][0])",3000),g.evaluate("__pf")); ok('   and it is put on their clipboard',until(g,"S.sentSig.startsWith('win.ini|')",5000),g.evaluate("S.sentSig"))
-    ok('   as a file of its own',sh("$f=[Windows.Forms.Clipboard]::GetFileDropList(); (Get-Item $f[0]).Name+' '+$f.Count+' '+($f[0] -like '*neiner-remote-paste*')")=='win.ini 1 True'); print('   after:',g.evaluate("__cl.join(' | ')")); sh("Set-Clipboard 'x'"); g.wait_for_timeout(900)
     # ---- the mouse lands on the pixel
     box=g.evaluate("(()=>{const e=MEDIA,r=e.getBoundingClientRect(),k=Math.min(r.width/mediaW(),r.height/mediaH()),w=mediaW()*k,h=mediaH()*k;return [r.left+(r.width-w)/2,r.top+(r.height-h)/2,w,h]})()"); off=[]; slow=0
     for i in range(25):
@@ -154,4 +142,23 @@ with sync_playwright() as p:
         g.wait_for_timeout(4000); q=look(g,'relay'); ok('   and is just as sharp',(q or {}).get('exact',0)>99.5,q); ok('   and says so',until(g,"S.stats.route==='relay'",5000),g.evaluate("async()=>{const p=parseStats(await S.pc.getStats());return [S.stats.route,p.lc,p.rc]}")); n0=len(log()); g.evaluate("MEDIA.focus()"); b=g.evaluate("(r=>[r.left+r.width/2,r.top+r.height*.45])(MEDIA.getBoundingClientRect())"); g.mouse.click(*b); g.wait_for_timeout(400); n0=len(log()); typ(g,'Relay 42'); g.wait_for_timeout(600); good=typed(n0)=='Relay 42'
         if not good: print('   in front:',name(top()),'| keys line:',g.evaluate("[S.keys?.readyState,S.keys?.bufferedAmount,document.activeElement?.id]"),'| log:',log()[-6:]); g.wait_for_timeout(3000); print('   3 s later:',typed(n0)); pic('relay typing')
         ok('   and typing works',good,typed(n0)); ok('   no script errors',not errs(g),errs(g)); g.evaluate("disconnect()"); g.wait_for_timeout(500)
+    # ---- pictures and files on the clipboard, with this PC being both sides of it. In a browser with a window:
+    # without one it has a clipboard of its own. The chart goes in front, or the keys come back to the page
+    qa._b.clear(); os.environ['HEADED']='1'; g=page(p,900,600,url=U); login(g); until(g,"allHosts.some(h=>h.online&&h.name==='Real PC')",20000); g.evaluate("startSession(allHosts.find(h=>h.online&&h.name==='Real PC'))"); ok('connects from a browser with a window',until(g,"S.connected&&mediaW()>0&&S.file?.readyState==='open'",20000)); g.evaluate("closeAllDialogs()")
+    for _ in range(6):
+        if 'chrome' not in name(top()).lower() and 'mozilla' not in name(top()).lower(): break
+        g.mouse.click(*g.evaluate("(r=>[r.left+r.width/2,r.top+r.height*.45])(MEDIA.getBoundingClientRect())")); g.wait_for_timeout(500)
+    print('   in front:',name(top()))
+    sh=lambda c: subprocess.run(['powershell','-NoProfile','-STA','-Command','Add-Type -AssemblyName System.Windows.Forms,System.Drawing;'+c],capture_output=True,text=True).stdout.strip()
+    g.evaluate("()=>{const t0=now(),L=window.__cl=[],say=(...a)=>L.push(Math.round(now()-t0)+' '+a.join(' '));const w=navigator.clipboard.write.bind(navigator.clipboard);navigator.clipboard.write=async x=>{say('write');const r=await w(x);say('written');return r};const th=Paste.theirs;Paste.theirs=function(m){say(m.t,m.id||'',m.w||m.n);return th.call(this,m)};const sd=Paste.send;Paste.send=async function(f,p,k){say('send',f.map(f=>f.name+' '+f.size),p);const r=await sd.call(this,f,p,k);say('sent');return r}}")
+    g.evaluate("()=>{window.__pf=[];addEventListener('paste',e=>__pf.push([...e.clipboardData.files].map(f=>f.type+' '+f.name+' '+f.size)),true)}")
+    sh("$i=New-Object Drawing.Bitmap 211,97; $i.SetPixel(3,2,[Drawing.Color]::Red); [Windows.Forms.Clipboard]::SetImage($i)")
+    ok('a picture copied there shows under Share',until(g,"$('theirRich').querySelector('img')?.naturalWidth===211",8000),g.evaluate("[S.theirs,$('theirRich').innerHTML.slice(0,300)]"))
+    g.evaluate("()=>{S.sentSig=S.hereSig='';MEDIA.focus()}"); g.keyboard.press('Control+v'); ok('Ctrl+V hands the page the picture',until(g,"__pf.length&&/^image\\/png image.png/.test(__pf[0][0])",3000),g.evaluate("__pf")); ok('   and it is put on their clipboard',until(g,"S.sentSig.startsWith('211x97')",5000),g.evaluate("[S.sentSig,document.querySelector('.toast')?.innerText]"))
+    ok('   whole',sh("$i=[Windows.Forms.Clipboard]::GetImage(); \"$($i.Width)x$($i.Height) $($i.GetPixel(3,2).R)\"")=='211x97 255')
+    sh("Set-Clipboard -Path '"+os.path.join(os.environ['WINDIR'],'win.ini')+"'"); ok('a file copied there is named',until(g,"S.theirs?.files?.[0]?.name==='win.ini'",8000),g.evaluate("S.theirs"))
+    print('   before:',sh("[Windows.Forms.Clipboard]::GetDataObject().GetFormats($false) -join ','"),g.evaluate("__cl.join(' | ')"))
+    g.evaluate("()=>{S.sentSig=S.hereSig='';__pf.length=0;MEDIA.focus()}"); g.keyboard.press('Control+v'); ok('Ctrl+V hands the page the file',until(g,"__pf.length&&/win.ini/.test(__pf[0][0])",3000),g.evaluate("__pf")); ok('   and it is put on their clipboard',until(g,"S.sentSig.startsWith('win.ini|')",5000),g.evaluate("S.sentSig"))
+    ok('   as a file of its own',sh("$f=[Windows.Forms.Clipboard]::GetFileDropList(); (Get-Item $f[0]).Name+' '+$f.Count+' '+($f[0] -like '*neiner-remote-paste*')")=='win.ini 1 True'); print('   after:',g.evaluate("__cl.join(' | ')")); sh("Set-Clipboard 'x'"); g.wait_for_timeout(900)
+    g.evaluate("disconnect()"); g.wait_for_timeout(500)
     chart.kill(); done()
