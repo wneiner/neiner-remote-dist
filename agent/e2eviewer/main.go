@@ -241,6 +241,7 @@ func main() {
 	inp := x.inp
 	x.mu.Unlock()
 	at.run(c, k, inp, frames.Load, desk, key, check, say)
+	terminals(pc, check, say)
 
 	// a UAC prompt: see it, answer Yes from here
 	os.Remove(`C:\uac.txt`)

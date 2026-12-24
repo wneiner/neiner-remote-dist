@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -168,10 +169,18 @@ type FileChannel struct {
 	// Folders are read beside the channel: one on a network drive that is gone can take a minute.
 	lsNew atomic.Int64 // number of the newest request, only its answer is sent
 	lsMu  sync.Mutex
+
+	// Files on their way to the clipboard: the nth of so many, and the folder they wait in.
+	clip      *Clipboard
+	pic       func(id int64) []byte // the picture last copied on this PC
+	upClip    [2]int
+	upPic     bool
+	clipDir   string
+	clipPaths []string
 }
 
-func NewFileChannel(dc *webrtc.DataChannel) *FileChannel {
-	fc := &FileChannel{dc: dc, done: make(chan struct{}), low: make(chan struct{}, 1)}
+func NewFileChannel(dc *webrtc.DataChannel, clip *Clipboard, pic func(int64) []byte) *FileChannel {
+	fc := &FileChannel{dc: dc, clip: clip, pic: pic, done: make(chan struct{}), low: make(chan struct{}, 1)}
 	dc.SetBufferedAmountLowThreshold(1 << 20)
 	dc.OnBufferedAmountLow(func() {
 		select {
@@ -186,6 +195,35 @@ func NewFileChannel(dc *webrtc.DataChannel) *FileChannel {
 		fc.cancelDownload()
 	})
 	return fc
+}
+
+// newClipDir makes a folder for files that are only passing through the clipboard, and clears out
+// those of the days before. Pasting copies them to wherever they belong.
+func newClipDir() (dir string) {
+	asUser(func() {
+		base := filepath.Join(userHome(), "AppData", "Local", "Temp", "neiner-remote-paste")
+		old, _ := os.ReadDir(base)
+		for _, d := range old {
+			if i, err := d.Info(); err == nil && time.Since(i.ModTime()) > 24*time.Hour {
+				os.RemoveAll(filepath.Join(base, d.Name()))
+			}
+		}
+		if os.MkdirAll(base, 0o700) == nil {
+			if d, err := os.MkdirTemp(base, ""); err == nil {
+				dir = d
+			}
+		}
+	})
+	return dir
+}
+
+func (fc *FileChannel) toClipboard(paths []string, pic bool) bool {
+	if !pic || len(paths) != 1 {
+		return fc.clip.SetFiles(paths)
+	}
+	var b []byte
+	asUser(func() { b, _ = os.ReadFile(paths[0]); os.Remove(paths[0]) })
+	return len(b) <= maxClipPic && fc.clip.SetPicture(b)
 }
 
 // abortUpload closes and deletes a partially received file.
@@ -237,6 +275,9 @@ func (fc *FileChannel) onMessage(m webrtc.DataChannelMessage) {
 		Get    string  `json:"get"`
 		Ls     *string `json:"ls"`
 		ID     int64   `json:"id"`
+		Clip   [2]int  `json:"clip"`   // put: this is file n of m for the clipboard
+		Pic    bool    `json:"pic"`    // put: a picture rather than a file
+		GetPic int64   `json:"getpic"` // the picture with this number
 	}
 	if json.Unmarshal(m.Data, &req) != nil {
 		return
@@ -248,6 +289,12 @@ func (fc *FileChannel) onMessage(m webrtc.DataChannelMessage) {
 	case req.Put != "":
 		fc.abortUpload()
 		dir := req.Dir
+		if req.Clip[0] > 0 {
+			if req.Clip[0] == 1 {
+				fc.clipDir, fc.clipPaths = newClipDir(), nil
+			}
+			dir = fc.clipDir
+		}
 		if dir == "" {
 			dir = filepath.Join(userHome(), "Downloads")
 		}
@@ -265,7 +312,7 @@ func (fc *FileChannel) onMessage(m webrtc.DataChannelMessage) {
 			return
 		}
 		fc.upMu.Lock()
-		fc.f, fc.path, fc.got, fc.want, fc.upID = f, p, 0, req.Size, req.ID
+		fc.f, fc.path, fc.got, fc.want, fc.upID, fc.upClip, fc.upPic = f, p, 0, req.Size, req.ID, req.Clip, req.Pic
 		fc.upMu.Unlock()
 	case req.End:
 		fc.upMu.Lock()
@@ -281,10 +328,24 @@ func (fc *FileChannel) onMessage(m webrtc.DataChannelMessage) {
 			fc.fail(id, "Upload incomplete, file was not saved")
 			return
 		}
+		if fc.upClip[0] > 0 {
+			fc.clipPaths = append(fc.clipPaths, p)
+			if len(fc.clipPaths) >= fc.upClip[1] {
+				paths, pic := fc.clipPaths, fc.upPic
+				go func() { // a big picture takes a moment
+					if !fc.toClipboard(paths, pic) {
+						fc.fail(id, "Windows didn't let us use the clipboard on this PC. Try once more")
+						return
+					}
+					fc.sendJSON(map[string]any{"put_ok": p, "name": filepath.Base(p), "id": id, "clip": true})
+				}()
+				return
+			}
+		}
 		fc.sendJSON(map[string]any{"put_ok": p, "name": filepath.Base(p), "id": id})
 	case req.Ls != nil:
 		go fc.list(*req.Ls, fc.lsNew.Add(1))
-	case req.Get != "":
+	case req.Get != "" || req.GetPic != 0:
 		cancel, done := make(chan struct{}), make(chan struct{})
 		fc.dlMu.Lock()
 		if fc.dlCancel != nil {
@@ -300,7 +361,15 @@ func (fc *FileChannel) onMessage(m webrtc.DataChannelMessage) {
 			if prev != nil {
 				<-prev // one that was just cancelled needs a moment to notice
 			}
-			fc.send(req.Get, req.ID, cancel)
+			if req.GetPic != 0 {
+				if b := fc.pic(req.GetPic); b == nil {
+					fc.fail(req.ID, "Something else has been copied there since")
+				} else {
+					fc.stream("picture.png", int64(len(b)), bytes.NewReader(b), req.ID, cancel)
+				}
+			} else {
+				fc.send(req.Get, req.ID, cancel)
+			}
 			fc.dlMu.Lock()
 			if fc.dlCancel == cancel {
 				fc.dlCancel = nil
@@ -438,12 +507,16 @@ func (fc *FileChannel) send(p string, id int64, cancel chan struct{}) {
 		fc.fail(id, "That's a folder. Open it and pick a file instead")
 		return
 	}
+	fc.stream(filepath.Base(p), st.Size(), f, id, cancel)
+}
+
+func (fc *FileChannel) stream(name string, size int64, f io.Reader, id int64, cancel chan struct{}) {
 	// drain a stale low-water signal from an earlier download
 	select {
 	case <-fc.low:
 	default:
 	}
-	fc.sendJSON(map[string]any{"meta": filepath.Base(p), "size": st.Size(), "id": id})
+	fc.sendJSON(map[string]any{"meta": name, "size": size, "id": id})
 	buf := make([]byte, 60*1024)
 	for {
 		n, err := f.Read(buf)

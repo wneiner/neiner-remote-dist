@@ -247,12 +247,16 @@ type Streamer struct {
 	reopen   chan struct{}
 	inj      *Injector
 	clip     *Clipboard
-	banner   *Banner
-	viewers  atomic.Int32
-	name     string
-	frames   atomic.Int64
-	bytes    atomic.Int64
-	target   atomic.Int64
+	clipPic  struct { // what was copied last, until the next thing is; mu guards it
+		id  int64
+		png []byte
+	}
+	banner  *Banner
+	viewers atomic.Int32
+	name    string
+	frames  atomic.Int64
+	bytes   atomic.Int64
+	target  atomic.Int64
 
 	lastShape  []byte // last {t:"shape"} JSON, re-sent to new viewers (mu)
 	lastCurPkt []byte // last 0x81 cursor packet (mu)
@@ -285,7 +289,7 @@ func NewStreamer(cfg *Config) *Streamer {
 		s.broadcastInfo()
 	})
 	s.sharp = newSharpSender(s)
-	s.clip = NewClipboard(func() bool { return s.viewers.Load() > 0 }, s.sendClip)
+	s.clip = NewClipboard(func() bool { return s.viewers.Load() > 0 }, func() bool { return s.richClip() != nil }, s.sendClip, s.sendClipPicture, s.sendClipFiles)
 	s.banner = NewBanner(cfg.Helper, func() {
 		log.Printf("disconnect requested by the person at the PC")
 		s.DisconnectAll("disconnected by the person at the PC")
@@ -307,6 +311,66 @@ func (s *Streamer) broadcastRaw(b []byte) {
 func (s *Streamer) broadcast(v map[string]any) {
 	b, _ := json.Marshal(v)
 	s.broadcastRaw(b)
+}
+
+// richClip is everyone who takes pictures and files off the clipboard.
+func (s *Streamer) richClip() (ps []*Peer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.peers {
+		if p.richOn.Load() {
+			ps = append(ps, p)
+		}
+	}
+	return ps
+}
+
+func (s *Streamer) sendClipPicture(png []byte, w, h int) {
+	s.mu.Lock()
+	s.clipPic.id, s.clipPic.png = time.Now().UnixMilli(), png
+	id := s.clipPic.id
+	s.mu.Unlock()
+	for _, p := range s.richClip() {
+		p.sendCtl(map[string]any{"t": "clippic", "id": id, "w": w, "h": h, "size": len(png)})
+	}
+}
+
+func (s *Streamer) clipPicture(id int64) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.clipPic.id != id {
+		return nil
+	}
+	return s.clipPic.png
+}
+
+// sendClipFiles tells viewers which files were copied. They fetch what they want like any other file.
+func (s *Streamer) sendClipFiles(paths []string) {
+	type file struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+		Size int64  `json:"size"`
+	}
+	var fs []file
+	n := 0
+	asUser(func() {
+		for _, p := range paths {
+			if st, err := os.Stat(p); err == nil && !st.IsDir() {
+				if n++; len(fs) < 50 {
+					fs = append(fs, file{p, filepath.Base(p), st.Size()})
+				}
+			}
+		}
+	})
+	s.mu.Lock()
+	s.clipPic.id, s.clipPic.png = 0, nil
+	s.mu.Unlock()
+	if n == 0 {
+		return // only folders
+	}
+	for _, p := range s.richClip() {
+		p.sendCtl(map[string]any{"t": "clipfiles", "files": fs, "n": n})
+	}
 }
 
 func (s *Streamer) broadcastInput(b []byte) {
@@ -466,6 +530,7 @@ func (s *Streamer) Shutdown(reason string) {
 	s.DisconnectAll(reason)
 	s.inj.BlockLocal(false, "")
 	s.inj.ReleaseAll()
+	endTerms()
 	time.Sleep(400 * time.Millisecond) // let the bye messages leave
 }
 
@@ -1086,6 +1151,7 @@ type Peer struct {
 	wcSent     int                 // bytes since the last rate update
 	sharpCh    *webrtc.DataChannel // exact pixels, see sharp.go
 	sharpOn    atomic.Bool
+	richOn     atomic.Bool // takes pictures and files off the clipboard
 	ocrBusy    atomic.Bool
 	clipBuf    strings.Builder // parts of a long clipboard text; ctl messages come one at a time
 	sid        string
@@ -1299,7 +1365,14 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 		}
 	})
 	p.ctl.OnMessage(func(m webrtc.DataChannelMessage) { p.onCtl(m.Data) })
-	NewFileChannel(fdc)
+	NewFileChannel(fdc, s.clip, s.clipPicture)
+	pc.OnDataChannel(func(dc *webrtc.DataChannel) { // the only one a viewer may open
+		if dc.Label() == "term" {
+			ServeTerm(dc)
+		} else {
+			dc.Close()
+		}
+	})
 	p.sharpCh, _ = pc.CreateDataChannel("sharp", &webrtc.DataChannelInit{Ordered: &ordered})
 
 	pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
@@ -1573,6 +1646,8 @@ func (p *Peer) onCtl(b []byte) {
 		if p.sharpOn.Swap(m.On) != m.On && m.On {
 			s.sharp.restart.Store(true)
 		}
+	case "clip2": // and this one can take pictures and files, not only text
+		p.richOn.Store(m.On)
 	case "rec": // the person at the PC should know
 		if m.On {
 			theTray.Balloon("neiner//remote", theTray.helperName()+" started recording this screen.")

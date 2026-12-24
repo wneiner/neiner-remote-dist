@@ -329,6 +329,20 @@ button.pill{min-height:var(--ctl);color:var(--text)}
 #upd li.now{color:var(--text);font-weight:600}#upd li.now::before{border-color:var(--acc);border-right-color:transparent;animation:spin 1s linear infinite}
 #upd li.done{color:var(--text)}#upd li.done::before{background:var(--acc);border-color:var(--acc)}#upd.bad li.now::before{border-color:var(--bad);animation:none}
 #session:has(#upd:not([hidden])) :is(#xfer,#fab){visibility:hidden}
+#term{position:absolute;left:0;right:0;bottom:var(--kb);height:clamp(140px,var(--th,46%),calc(100% - var(--kb) - 58px));z-index:11;display:flex;flex-direction:column;background:var(--bg);border-top:1px solid var(--line-strong);box-shadow:0 -12px 40px rgba(0,0,0,.45);touch-action:auto}
+#term[hidden]{display:none}
+#termGrip{flex:none;height:10px;margin-top:-5px;cursor:ns-resize;touch-action:none}
+#termHead{flex:none;display:flex;align-items:center;gap:var(--s2);padding:0 var(--s2) var(--s2) var(--s3);padding-left:max(var(--s3),var(--sal));padding-right:max(var(--s2),var(--sar))}
+#termHead h2{margin:0;font-size:var(--fs-13);font-weight:600;white-space:nowrap}#termHead select{min-width:0;font-size:var(--fs-13)}
+#termHead .push{margin-left:auto}
+#termBox{flex:1;min-height:0;padding:0 0 var(--s1) var(--s3);padding-left:max(var(--s3),var(--sal))}
+#termKeys{flex:none;display:flex;gap:var(--s1);padding:var(--s1) var(--s2) max(var(--s1),var(--sab));overflow-x:auto;scrollbar-width:none;border-top:1px solid var(--line)}
+#termKeys .btn{flex:1 0 auto;min-width:var(--tap);padding:0 var(--s2);font:600 var(--fs-13) var(--mono)}
+@media (hover:hover){#termKeys{display:none}}
+@media (max-width:599px){#termHead h2{display:none}#termHead select{padding-left:var(--s2);max-width:42vw}}
+#session.termed .stack.bot,#session.termed #fab,#session.termed #xkeys{display:none!important}
+#theirRich{display:grid;gap:var(--s2)}#theirRich img{max-width:100%;max-height:180px;object-fit:contain;justify-self:start;border:1px solid var(--line);border-radius:var(--r2);background:var(--panel2)}
+#theirRich .frow{width:100%}
 #updMsg{margin:var(--s3) 0 0;font-size:var(--fs-13)}#updMsg:empty{display:none}#upd .dbtns{margin-top:var(--s3)}#upd .dbtns:not(:has(button:not([hidden]))){display:none}
 .dotsep{color:var(--dim)}
 .xbar{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--acc);transition:width .25s linear}
@@ -427,6 +441,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.6 2.6 19.8h18.8z"/><path d="M12 10v4M12 16.8h.01"/></symbol>
   <symbol id="i-bad" viewBox="0 0 24 24"><path d="M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3z"/><path d="M12 7.8v5M12 16.2h.01"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2.5h-15z"/><path d="M10 21h4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5v14l11-7z"/></symbol>
   <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
   <symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="m7 9.5 3 2.5-3 2.5M12.5 15H17"/></symbol>
@@ -511,6 +526,17 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     <div id="gamehint" class="hud-hint" role="status" hidden></div>
   </div>
 
+  <section id="term" class="ui" aria-label="Terminal on their PC" hidden>
+    <div id="termGrip" role="separator" aria-orientation="horizontal" aria-label="Height of the terminal" tabindex="0" data-tip="Drag to make it higher. Double-click for all or half"></div>
+    <div id="termHead"><h2 id="termT">Terminal</h2>
+      <select id="termAs" aria-label="Runs as" data-tip="Whose rights it has"></select>
+      <select id="termShell" aria-label="Kind of terminal"><option value="ps">PowerShell</option><option value="cmd">Command Prompt</option></select>
+      <button class="btn ibtn ghost push" type="button" id="termHide" aria-label="Hide the terminal" data-tip="Hide it. What runs in it goes on"><svg class="icon r90"><use href="#i-chev"/></svg></button>
+      <button class="btn ibtn ghost" type="button" id="termEnd" aria-label="End the terminal" data-tip="End it and everything that runs in it"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <div id="termBox"></div>
+    <div id="termKeys" role="toolbar" aria-label="Keys a phone doesn't have"></div>
+  </section>
+
   <section id="upd" class="ui" aria-labelledby="updT" hidden>
     <div class="dhead"><h2 class="dtitle" id="updT"></h2><button class="btn ibtn ghost" type="button" id="updX" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
     <ol id="updSteps"></ol>
@@ -555,6 +581,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
       <button class="btn" type="button" data-act="draw"><svg class="icon"><use href="#i-pen"/></svg><span class="lbl">Draw on screen</span></button>
       <button class="btn" type="button" data-act="ocr"><svg class="icon"><use href="#i-text"/></svg><span class="lbl">Copy text</span></button>
       <button class="btn" type="button" data-act="rec"><svg class="icon"><use href="#i-rec"/></svg><span class="lbl">Record</span></button>
+      <button class="btn" type="button" data-act="term"><svg class="icon"><use href="#i-term"/></svg><span class="lbl">Terminal</span></button>
     </div>
     <section class="psec"><h3>Control</h3>
       <button class="set setbtn" type="button" data-act="block" role="switch" aria-checked="false"><span class="lbl">Block their mouse and keyboard</span><span class="switch" aria-hidden="true"></span></button>
@@ -573,14 +600,15 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     <section class="psec"><h3>Clipboard</h3>
       <span class="sublbl">Their clipboard</span>
       <div class="clipbox empty-clip" id="theirClip" tabindex="0">Nothing copied on their PC yet.</div>
-      <div class="row"><button class="btn" type="button" data-act="copyclip"><svg class="icon"><use href="#i-clipboard"/></svg><span class="lbl">Copy to this device</span></button></div>
-      <label class="sublbl" for="clipIn">Send text to their clipboard</label>
-      <textarea id="clipIn" rows="2" placeholder="Paste or type text here" autocomplete="off" spellcheck="false"></textarea>
+      <div id="theirRich" hidden></div>
+      <div class="row"><button class="btn" type="button" data-act="copyclip"><svg class="icon"><use href="#i-clipboard"/></svg><span class="lbl">Copy to this device</span></button><button class="btn ghost" type="button" data-act="saveclip" hidden>Save it</button></div>
+      <label class="sublbl" for="clipIn">Send to their clipboard</label>
+      <textarea id="clipIn" rows="2" placeholder="Paste text, a picture or files here" autocomplete="off" spellcheck="false"></textarea>
       <div class="row"><button class="btn pri" type="button" data-act="sendtext">Send</button><button class="btn ghost" type="button" data-act="clip">Send my clipboard</button></div>
     </section>
     <section class="psec"><h3>Files</h3>
       <button class="btn" type="button" data-act="files"><svg class="icon"><use href="#i-folder"/></svg><span class="lbl">Browse their files</span></button>
-      <p class="hint fine-only gap">Or drop files anywhere on their screen to send them.</p>
+      <p class="hint fine-only gap">Or copy files here and press Ctrl+V on their screen. Dropping them there works too.</p>
     </section>
   </div>
 
@@ -683,7 +711,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 
 <script>
 "use strict";
-const VERSION = "0.4.0";
+const VERSION = "0.4.1", NONCE = document.currentScript.nonce;
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -802,7 +830,7 @@ const SETTINGS = {
   touch: { label: "Touch mode", def: "trackpad", opts: [["trackpad", "Trackpad"], ["direct", "Direct tap"]], when: () => hasTouch,
     tip: "Trackpad: drag to move the pointer, tap to click. Direct tap: tap exactly where you want to click" },
   clipAuto: { label: "Auto-sync clipboard", def: true,
-    tip: "Copy and paste between this device and their PC automatically. Ctrl+V sends your clipboard first" },
+    tip: "Copy and paste text, pictures and files between this device and their PC" },
 };
 const Prefs = {
   data: Store.get("prefs", {}),
@@ -881,7 +909,8 @@ const TIPS = {
   disconnect: "Disconnect and go back to your PCs",
   cad: "Send Ctrl+Alt+Del (security screen, unlock)",
   win: "Press the Windows key (opens Start)",
-  clip: "Send your clipboard text to their PC, then paste there with Ctrl+V",
+  clip: "Put what you copied on their clipboard, then paste there with Ctrl+V",
+  term: "PowerShell or Command Prompt on their PC, right here",
   files: "Browse their files. Upload and download",
   more: "Display, sound, controls, actions and connection details",
   lock: "Lock their PC. They'll need their password or PIN to get back in",
@@ -892,7 +921,7 @@ const TIPS = {
   rec: "Record this session to a video on this device. They get a note that you're recording",
   help: "Keyboard shortcuts and touch gestures",
   block: "Stops the person at the PC from using their mouse and keyboard. Released automatically when you disconnect",
-  copyclip: "Copy the text from their clipboard to this device",
+  copyclip: "Copy what is on their clipboard to this device",
   sendtext: "Put the text above on their clipboard",
 };
 const TIPFN = {
@@ -1279,8 +1308,12 @@ function hostSub(h) {
 // Things worth acting on. Empty when the PC is fine.
 function hostNotes(h) {
   const i = h.info || {}, t = i.stats || {}, out = [];
-  if (!h.online) return out;
   const note = (text, kind, btn) => out.push(el("div", { class: "note" + (kind ? " " + kind : "") }, el("span", { text }), btn || null));
+  if (h.drops?.n) {
+    const { n, for: ms, too } = h.drops, since = new Date(Date.now() - ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    note(`Its connection keeps dropping, ${n} times since ${since}. ` + (too?.length ? `${too.join(" and ")} ${too.length > 1 ? "have" : "has"} the same trouble, so it's most likely the internet there.` : "Check its Wi-Fi or cable first."));
+  }
+  if (!h.online) return out;
   if (i.version && verLt(i.version, "0.3.11")) note(i.viewers > 0 ? "Too old to update itself. You can update it when nobody is connected." : "Too old to update itself. This takes about a minute, once.", "", i.viewers > 0 ? null : el("button", { type: "button", class: "linkbtn", text: "Update now", "aria-label": `Update now: ${h.name || h.id}`, "data-fid": "upd:" + h.id, on: { click: () => Upd.ask(h) } }));
   else if (publishedVer && i.version && verLt(i.version, publishedVer)) note(i.viewers > 0 ? "Update waiting until nobody is connected." : `Updating to v${publishedVer} on its own soon.`, "info");
   if (i.viewers > 0) note(i.viewers === 1 ? "Someone is connected right now." : `${i.viewers} people are connected right now.`, "info");
@@ -1648,10 +1681,11 @@ async function goTo(g) {
 // ---------------------------------------------------------------- Manage
 // Everything here runs on the PC within a second or two, no remote session needed.
 const MANAGE_ACTS = [
+  { grp: "Help them", cmd: "term", label: "Open a terminal", ic: "term", from: "0.4.1" },
   { grp: "Help them", cmd: "message", label: "Pop-up message…", ic: "chat", ask: { title: "Message on their screen", label: "Message", placeholder: "Restarting your PC in a minute", max: 1000 } },
   { grp: "Help them", cmd: "lock", label: "Lock", ic: "lock" },
   { grp: "Help them", cmd: "kill", label: "End a process…", ic: "x", old: true, ask: { title: "End a process", label: "Process ID (from Top processes)", placeholder: "1234", max: 10 } },
-  { grp: "Help them", cmd: "run", label: "Run PowerShell…", ic: "term", ask: { title: "Run PowerShell as SYSTEM", label: "Command", placeholder: "Get-ComputerInfo | Select OsName, CsModel", multi: true } },
+  { grp: "Help them", cmd: "run", label: "Run PowerShell…", ic: "play", ask: { title: "Run PowerShell as SYSTEM", label: "Command", placeholder: "Get-ComputerInfo | Select OsName, CsModel", multi: true } },
   { grp: "Power", cmd: "reboot", label: "Restart PC", ic: "refresh", confirm: "Restart this PC in 10 seconds?", danger: true },
   { grp: "Power", cmd: "shutdown", label: "Shut down", ic: "power", confirm: "Shut this PC down? It won't come back until someone turns it on.", danger: true },
   { grp: "Power", cmd: "logoff", label: "Sign out user", ic: "exit", confirm: "Sign the current user out? Unsaved work is lost.", danger: true },
@@ -1837,9 +1871,9 @@ async function endProgram(h, x, name, btn) {
 // ---- actions and their results
 function actionsTab(h, pane) {
   const d = $("mgDlg"), out = el("div", { class: "mglog" }), res = el("section", { hidden: true }, el("h3", { class: "mgh", text: "Latest results" }), out), check = canCheck(h);
-  const acts = !h.online ? [] : MANAGE_ACTS.filter((a) => !(check && a.old));
+  const acts = !h.online ? [] : MANAGE_ACTS.filter((a) => !(check && a.old) && !(a.from && (!h.info?.version || verLt(h.info.version, a.from))));
   const grps = [...new Set([...acts.map((a) => a.grp), "neiner//remote"])].map((g) => el("section", { class: "mgrp" }, el("h3", { text: g }), el("div", { class: "mgacts" },
-    ...acts.filter((a) => a.grp === g).map((a) => el("button", { type: "button", class: "btn" + (a.danger ? " danger" : ""), on: { click: () => runManage(h, a, out) } }, icon(a.ic), el("span", { text: a.label }))),
+    ...acts.filter((a) => a.grp === g).map((a) => el("button", { type: "button", class: "btn" + (a.danger ? " danger" : ""), on: { click: () => a.cmd === "term" ? (d.close(), Term.want = true, startSession(h)) : runManage(h, a, out) } }, icon(a.ic), el("span", { text: a.label }))),
     ...(g !== "neiner//remote" ? [] : [el("button", { type: "button", class: "btn", on: { click: () => { d.close(); renameHost(h); } } }, icon("pen"), el("span", { text: "Rename…" })),
       el("button", { type: "button", class: "btn danger", on: { click: () => removeHost(h, d) } }, icon("trash"), el("span", { text: "Remove…" }))])),
     g === "neiner//remote" && check ? helpIconRow(h) : null));
@@ -1957,7 +1991,7 @@ document.addEventListener("visibilitychange", () => {
 const S = {
   host: null, gen: 0, pc: null, sid: null, ctl: null, inp: null, keys: null, file: null, ms: null, pollAbort: null,
   info: null, hstats: null, connected: false, retries: 0, sent: null, awaitEcho: 0, switching: false, viewers: 0,
-  game: false, kbOpen: false, barOpen: false, pinned: Store.get("pinned", false), blocked: false, hostClip: "", clipParts: "", clipNoticed: false, clipWriteNoticed: false,
+  game: false, kbOpen: false, barOpen: false, pinned: Store.get("pinned", false), blocked: false, hostClip: "", clipParts: "", theirs: null, sentSig: "", hereSig: "", clipNoticed: false, clipWriteNoticed: false,
   tick: 0, tickAt: 0, statsLast: null, stats: {}, ctlRtt: null, pongAt: 0, discT: 0, connT: 0, tuckT: 0, hintT: 0,
   eatUntilUp: false, btnDown: new Set(), wheel: { x: 0, y: 0 }, rel: { x: 0, y: 0 },
   shape: null, cursorScale: 0, sizedShape: null, lastLocalMove: 0, lastPadMove: 0, lastSent: null,
@@ -2203,13 +2237,13 @@ function teardown(bye) {
   exitGame(); setBlocked(false);
   Kb.mods.clear(); renderMods();
   for (const n of [...Armed.keys()]) disarm(n);
-  S.hostClip = S.clipParts = ""; renderTheirClip();
+  S.hostClip = S.clipParts = ""; Paste.reset(); renderTheirClip();
   Files.reset();
   $("secure").hidden = true; $("soundPill").hidden = true;
   renderStats(); renderMore();
 }
 function disconnect() {
-  teardown(true); closeChat(); Upd.hide();
+  Term.end(); teardown(true); closeChat(); Upd.hide();
   if (PANE) { parent.postMessage("nr-pane-close", location.origin); return; }
   Panels.closeAll(); closeAllDialogs();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -2454,7 +2488,7 @@ function setupChannel(dc, gen) {
   dc.binaryType = "arraybuffer";
   if (dc.label === "ctl") {
     S.ctl = dc;
-    const hi = () => { sendSettings(); ctl({ cmd: "sharp", on: !!Prefs.get("crisp") }); };
+    const hi = () => { sendSettings(); ctl({ cmd: "sharp", on: !!Prefs.get("crisp") }); ctl({ cmd: "clip2", on: true }); };
     dc.onopen = () => { if (alive()) hi(); };
     if (dc.readyState === "open") hi();
     dc.onmessage = (e) => { if (!alive()) return; safely("message", () => { const m = JSON.parse(e.data); if (m && typeof m === "object") onCtl(m); }); };
@@ -2489,6 +2523,7 @@ function onCtl(m) {
     case "clip": // long text comes in parts
       S.clipParts += String(m.text ?? ""); if (m.more && S.clipParts.length < CLIP_MAX) break;
       onHostClip(S.clipParts); S.clipParts = ""; break;
+    case "clippic": case "clipfiles": Paste.theirs(m); break;
     case "shape": setCursorShape(m); break;
     case "hstats": S.hstats = m; break;
     case "pong": S.pongAt = now(); if (typeof m.ts === "number") S.ctlRtt = Math.max(0, now() - m.ts); break;
@@ -2528,6 +2563,7 @@ function onInfo(m) {
   $("secureText").textContent = `${S.host.name} is showing a secure screen (UAC prompt or lock screen). You can click it normally; clipboard is paused.`;
   for (const c of $$(".js-viewers")) { c.hidden = S.viewers < 2; c.textContent = `${S.viewers} watching`; }
   renderMonitors(); renderMore(); placeRemoteCursor();
+  Term.back();
 }
 const fmtMbps = (kbps) => `${+(kbps / 1000).toFixed(kbps % 1000 ? 1 : 0)} Mbps`;
 
@@ -2560,12 +2596,21 @@ function toggleBlock() {
   });
 }
 function renderTheirClip() {
-  const b = $("theirClip");
+  const b = $("theirClip"), rich = $("theirRich"), t = S.theirs;
+  b.hidden = !!t; rich.hidden = !t;
+  $$('[data-act="copyclip"]').forEach((x) => { x.parentElement.hidden = t?.t === "clipfiles"; x.nextElementSibling.hidden = t?.t !== "clippic"; });
   b.textContent = S.hostClip.length > 5000 ? S.hostClip.slice(0, 5000) + `\n… and ${(S.hostClip.length - 5000).toLocaleString()} more characters` : S.hostClip || "Nothing copied on their PC yet.";
   b.classList.toggle("empty-clip", !S.hostClip);
+  if (!t) { rich.replaceChildren(); return; }
+  if (t.t === "clippic") {
+    rich.replaceChildren(t.url ? el("img", { src: t.url, alt: "The picture on their clipboard" }) : "", el("span", { class: "hint", text: `A picture, ${t.w} × ${t.h}, ${fmtSize(t.size)}` }));
+    return;
+  }
+  rich.replaceChildren(...t.files.map((f) => Files.row("file", f.name, fmtSize(f.size), () => download(f.path, f.name, f.size))),
+    el("span", { class: "hint", text: t.n > t.files.length ? `And ${t.n - t.files.length} more. Choose one to download it.` : t.n > 1 ? "Choose one to download it." : "Choose it to download it." }));
 }
 function onHostClip(text) {
-  S.hostClip = text; renderTheirClip();
+  S.hostClip = text; S.theirs = null; S.sentSig = ""; renderTheirClip();
   if (!Prefs.get("clipAuto") || !text) return;
   const fail = () => {
     if (S.clipWriteNoticed) return;
@@ -2574,6 +2619,87 @@ function onHostClip(text) {
   };
   if (document.hasFocus() && navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(fail); else fail();
 }
+// Pictures and files on the clipboard. A page that lets a paste through gets everything on the clipboard handed to it,
+// in every browser and without asking for permission, so that is how Ctrl+V works here. It arrives as a "paste".
+const Paste = {
+  key: null, // set while a Ctrl+V waits for what it is about to paste
+  reset() { this.key = null; if (S.theirs?.url) URL.revokeObjectURL(S.theirs.url); S.theirs = null; S.sentSig = S.hereSig = ""; },
+  can: () => !!S.info?.version && !verLt(S.info.version, "0.4.1"),
+  // What a picture looks like, small: enough to tell whether it is the one that just came from there.
+  async look(blob) {
+    try {
+      const b = await createImageBitmap(blob), c = el("canvas", { width: 12, height: 12 }), g = c.getContext("2d", { willReadFrequently: true });
+      g.drawImage(b, 0, 0, 12, 12); const d = g.getImageData(0, 0, 12, 12).data; const sig = `${b.width}x${b.height}:` + Array.from(d, (v) => v >> 4).join(); b.close(); return sig;
+    } catch { return ""; }
+  },
+  // Puts pictures or files on their clipboard. Small things are worth a moment's wait, so Ctrl+V just works; for the
+  // rest there is a word when it's ready.
+  async send(files, pic, viaKey) {
+    if (clipPaused()) return;
+    if (!files.length) return;
+    if (!this.can()) {
+      uploadFiles(files); notify("Their version can't take pictures or files from the clipboard yet, so this goes to their Downloads folder. It updates by itself.", { level: "warn", ms: 7000 });
+      if (viaKey) throw new Error("later"); return;
+    }
+    const what = pic ? "The picture" : files.length === 1 ? files[0].name : `${files.length} files`, size = files.reduce((n, f) => n + f.size, 0);
+    const sig = pic ? await this.look(files[0]) : files.map((f) => `${f.name}|${f.size}|${f.lastModified}`).join("\n");
+    if (sig && (sig === S.sentSig || sig === S.hereSig)) { if (!viaKey) notify(`${what} is on their clipboard already. Paste there with Ctrl+V.`); return; } // still there from before
+    if (size > 100 * 1048576 && !(await ask({ msg: `${what}: ${fmtSize(size)}. Put that on their clipboard?`, yes: "Send" }))) { if (viaKey) throw new Error("no"); return; }
+    const wait = viaKey && size <= 8 << 20, gen = S.gen;
+    const job = new Promise((ok, no) => Xfer.add(files.map((file, i) => ({ kind: "put", file: pic ? new File([file], "picture.png", { type: file.type }) : file, clip: [i + 1, files.length], pic, saved: (r) => { if (i === files.length - 1) ok(r); }, fail: no }))));
+    const done = job.then(() => {
+      if (gen !== S.gen) return;
+      S.hostClip = ""; S.theirs = null; S.sentSig = sig; S.hereSig = ""; renderTheirClip();
+      if (!wait) notify(`${what} ${!pic && files.length > 1 ? "are" : "is"} on their clipboard. ${viaKey ? "Press Ctrl+V again to paste." : "Paste there with Ctrl+V."}`, { ms: 6000 });
+    }, () => { S.sentSig = ""; throw new Error("not sent"); });
+    if (wait) await done; else { done.catch(() => {}); if (viaKey) throw new Error("later"); }
+  },
+  // A picture or files were copied over there.
+  theirs(m) {
+    if (S.theirs?.url) URL.revokeObjectURL(S.theirs.url);
+    S.hostClip = ""; S.sentSig = S.hereSig = "";
+    if (m.t === "clipfiles") {
+      S.theirs = { t: m.t, n: +m.n || 0, files: (Array.isArray(m.files) ? m.files : []).filter((f) => f && typeof f.path === "string" && typeof f.name === "string") }; if (!S.theirs.files.length) S.theirs = null;
+      renderTheirClip();
+      if (S.theirs && !S.filesNoticed && Prefs.get("clipAuto")) { S.filesNoticed = true; notify(`Their PC copied ${m.n > 1 ? m.n + " files" : S.theirs.files[0].name}. Open Share to download ${m.n > 1 ? "them" : "it"}.`, { ms: 6000 }); }
+      return;
+    }
+    const t = (S.theirs = { t: m.t, id: +m.id, w: +m.w || 0, h: +m.h || 0, size: +m.size || 0 });
+    renderTheirClip();
+    if (Prefs.get("clipAuto") && t.size <= 12 << 20) this.pic(t).then((b) => this.here(t, b)).catch(() => {});
+  },
+  // The picture itself, fetched once.
+  pic(t) {
+    return (t.got ||= new Promise((ok, no) => Xfer.add([{ kind: "get", getpic: t.id, name: "picture.png", size: t.size, quiet: true, blob: ok, fail: no }])).then((b) => {
+      if (S.theirs === t) { t.url = URL.createObjectURL(b); renderTheirClip(); }
+      return b;
+    }, (e) => { t.got = null; throw e; }));
+  },
+  async here(t, b) {
+    const said = () => { if (!S.picNoticed) { S.picNoticed = true; notify("Their PC copied a picture. Open Share to copy it here.", { ms: 5000 }); } };
+    if (S.theirs !== t) return;
+    if (!document.hasFocus() || !navigator.clipboard?.write || !window.ClipboardItem) return said();
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); S.hereSig = await this.look(b); } catch { said(); }
+  },
+};
+addEventListener("paste", (e) => {
+  const t = e.target, box = t.id === "clipIn", key = Paste.key; Paste.key = null;
+  if (!active() || t.closest?.("dialog,#term") || !(box || t === kbd || isSurface(t) || !t.closest?.(LOCAL_SEL))) return;
+  const cd = e.clipboardData; if (!cd) return;
+  const files = Array.from(cd.files || []), text = cd.getData("text/plain");
+  // Office gives text and a picture of it: that's text. A Mac gives a file and its name: that's a file.
+  const isText = text && !(files.length && files.map((f) => f.name).join("\n") === text.replace(/\r\n?/g, "\n").trim());
+  if (isText && (box || t === kbd)) return; // goes into the box, or is typed
+  e.preventDefault();
+  let work = null;
+  if (isText) { if (!clipPaused() && text !== S.hostClip && pushClip(text)) work = sleep(60 + Math.min(text.length / 1000, 400)); }
+  else if (files.length) {
+    const pic = files.length === 1 && /^image\/(png|jpe?g|gif|webp|bmp)$/.test(files[0].type) && /^image\.\w+$/.test(files[0].name);
+    work = Promise.resolve(pic && files[0].type !== "image/png" ? toPng(files[0]) : files[0]).then((f) => Paste.send(pic ? [f] : files, pic, !!key));
+  }
+  if (key) key({ work }); else work?.catch?.(() => {});
+}, true);
+async function toPng(f) { const b = await createImageBitmap(f), c = el("canvas", { width: b.width, height: b.height }); c.getContext("2d").drawImage(b, 0, 0); return new Promise((ok) => c.toBlob((x) => ok(new File([x], "image.png", { type: "image/png" })), "image/png")); }
 function clipNotice() {
   if (S.clipNoticed) return;
   S.clipNoticed = true;
@@ -2591,15 +2717,20 @@ function pushClip(t) {
     let n = Math.min(i + CLIP_PART, t.length); if (n < t.length && /[\ud800-\udbff]/.test(t[n - 1])) n--; // never through the middle of an emoji
     ctl({ cmd: "clip", text: t.slice(i, n), more: n < t.length }); i = n; if (i >= t.length) break;
   }
-  S.hostClip = t; renderTheirClip(); return true;
+  S.hostClip = t; S.theirs = null; S.sentSig = S.hereSig = ""; renderTheirClip(); return true;
 }
 const clipPaused = () => { if (!S.info?.secure) return false; notify("Clipboard is paused while a secure screen is showing.", { level: "warn" }); return true; };
 async function sendMyClipboard() {
   if (clipPaused()) return;
-  if (!navigator.clipboard?.readText || isFirefox) { clipNotice(); Panels.open("share"); $("clipIn").focus(); return; }
+  if (!navigator.clipboard?.readText) { clipNotice(); Panels.open("share"); $("clipIn").focus(); return; }
   try {
-    const t = await navigator.clipboard.readText();
-    if (!t) { notify("Your clipboard has no text to send."); return; }
+    let t = "", pic = null;
+    if (navigator.clipboard.read) for (const it of await navigator.clipboard.read()) {
+      if (it.types.includes("text/plain")) t ||= await (await it.getType("text/plain")).text();
+      else if (it.types.includes("image/png")) pic ||= await it.getType("image/png");
+    } else t = await navigator.clipboard.readText();
+    if (!t && pic) { await Paste.send([new File([pic], "image.png", { type: "image/png" })], true, false); return; }
+    if (!t) { notify("There's nothing on your clipboard that can be sent this way. Files: copy them, then press Ctrl+V on their screen."); return; }
     if (pushClip(t)) notify("Sent your clipboard. Paste on their PC with Ctrl+V.");
   } catch { clipNotice(); Panels.open("share"); $("clipIn").focus(); }
 }
@@ -2611,6 +2742,12 @@ function sendTypedClip() {
   $("clipIn").value = ""; notify("Sent. Paste on their PC with Ctrl+V.");
 }
 async function copyTheirClip() {
+  if (S.theirs?.t === "clippic") {
+    const t = S.theirs;
+    try { await navigator.clipboard.write([new ClipboardItem({ "image/png": Paste.pic(t) })]); notify("Copied to this device."); Paste.pic(t).then((b) => Paste.look(b)).then((x) => { S.hereSig = x; }); }
+    catch { notify("This browser doesn't let pages copy pictures. Use Save it instead.", { level: "warn", ms: 5000 }); }
+    return;
+  }
   if (!S.hostClip) { notify("Nothing copied on their PC yet."); return; }
   try { await navigator.clipboard.writeText(S.hostClip); notify("Copied to this device."); }
   catch {
@@ -2804,31 +2941,39 @@ const LOCAL_SEL = "#bar,.panel,dialog,#xkeys,#fkeys,#overlay,input,textarea,sele
 const active = () => inSession && S.connected;
 addEventListener("keydown", (e) => {
   if (!inSession || e.target.closest?.("dialog")) return;
-  if (e.key === "Escape") { Tip.hide(); if (closeChrome()) { e.preventDefault(); refocus(); return; } }
+  const inTerm = !!e.target.closest?.("#term");
+  if (e.key === "Escape" && !inTerm) { Tip.hide(); if (closeChrome()) { e.preventDefault(); refocus(); return; } }
   if (e.ctrlKey && e.altKey && e.shiftKey && HK_BY_CODE[e.code] && !e.getModifierState?.("AltGraph")) { // AltGr types letters
     e.preventDefault(); e.stopPropagation();
     releaseSent();
     if (!e.repeat) HK_BY_CODE[e.code].run();
     return;
   }
-  if (e.target === kbd || (!isSurface(e.target) && e.target.closest?.(LOCAL_SEL))) return;
+  if (inTerm || e.target === kbd || (!isSurface(e.target) && e.target.closest?.(LOCAL_SEL))) return;
   if (!active()) return;
   const sc = scOf(e); if (!sc) return;
-  e.preventDefault();
-  if (e.repeat) { if (down.has(sc)) keyOut(sc, true); return; }
+  let pasting = false, drop = false;
+  if (!(e.code === "KeyV" && (e.ctrlKey || e.metaKey)) || e.repeat) e.preventDefault();
+  if (e.repeat) { if (down.has(sc) && !(gate && e.code === "KeyV")) keyOut(sc, true); return; }
   if (sc === 58) { Locks[1] = null; if (isMac) { macCaps(true); return; } }
   else syncLocks(e);
-  if (e.code === "KeyV" && (e.ctrlKey || e.metaKey) && Prefs.get("clipAuto") && !S.info?.secure) {
-    if (navigator.clipboard?.readText && !isFirefox) {
+  if (e.code === "KeyV" && (e.ctrlKey || e.metaKey) && !e.altKey && Prefs.get("clipAuto") && !S.info?.secure) {
+    if (isMac && !e.metaKey) { // a Mac pastes with Cmd: Ctrl+V has to ask for the clipboard
       let late = false;
       sleep(150).then(() => { late = true; });
       gateOn(Promise.race([
-        navigator.clipboard.readText().then((t) => { if (!late && t && t !== S.hostClip && pushClip(t)) return sleep(60 + Math.min(t.length / 1000, 400)); }),
+        navigator.clipboard?.readText?.().then((t) => { if (!late && t && t !== S.hostClip && pushClip(t)) return sleep(60 + Math.min(t.length / 1000, 400)); }),
         sleep(150),
       ]).catch(() => clipNotice()));
-    } else clipNotice();
+    } else pasting = true;
   }
-  down.add(sc); keyOut(sc, true);
+  if (pasting) { // V goes over once what it pastes is there
+    gateOn((async () => {
+      const got = await Promise.race([new Promise((ok) => { Paste.key = ok; }), sleep(250)]); Paste.key = null;
+      if (got?.work) await Promise.race([got.work, sleep(60000)]);
+    })().catch(() => { drop = true; })); // it isn't there (yet): don't paste something old
+  } else e.preventDefault();
+  down.add(sc); inOrder(() => { if (!drop) sendKey(sc, true); });
 }, true);
 addEventListener("keyup", (e) => {
   if (!inSession || e.target === kbd) return;
@@ -3271,6 +3416,8 @@ const ACT = {
   shot: () => screenshot(),
   draw: () => startDraw(),
   ocr: () => startRead(),
+  term: () => Term.toggle(),
+  saveclip: () => { const t = S.theirs; if (t?.t === "clippic") Paste.pic(t).then((b) => saveBlob(b, `Picture from ${S.host.name}.png`), (e) => notify(e.message, { level: "warn" })); },
   rec: () => toggleRec(),
   help: () => openHelp(),
   block: () => toggleBlock(),
@@ -3329,6 +3476,7 @@ const HK = [
   { code: "KeyD", key: "D", label: "Draw on their screen", act: "draw" },
   { code: "KeyT", key: "T", label: "Copy text from their screen", act: "ocr" },
   { code: "KeyE", key: "E", label: "Start or stop recording", act: "rec" },
+  { code: "Backquote", key: "`", label: "Terminal", act: "term" },
   { code: "Slash", key: "/", label: "Shortcuts and gestures", act: "help" },
 ];
 const HK_BY_CODE = {};
@@ -3563,6 +3711,89 @@ function uploadFiles(files) {
   const dir = Files.uploadDir();
   Xfer.add(files.map((file) => ({ kind: "put", file, dir })));
 }
+// ================================================================ a terminal on their PC
+// A shell over there, drawn here by xterm.js. That is loaded the first time it is needed. If the connection breaks the
+// shell goes on, and this finds its way back to it.
+const Term = {
+  x: null, fit: null, dc: null, id: null, as: Store.get("termAs", "admin"), shell: Store.get("termShell", "ps"), over: false, used: false, want: false, lib: null, was: "",
+  ps() { return this.lib ||= new Promise((ok, no) => { const j = el("script", { src: "/term-6.0.0.js" }); j.nonce = NONCE; j.onload = () => ok(window.XT); j.onerror = () => { this.lib = null; j.remove(); no(new Error("The terminal couldn't be loaded. Check your connection and try again.")); }; document.head.append(j); }); },
+  shown: () => !$("term").hidden,
+  toggle() { if (this.shown()) this.hide(); else this.open(); },
+  async open() {
+    if (!Paste.can()) { notify("The version on that PC has no terminal yet. It updates by itself when nobody is connected.", { level: "warn", ms: 6000 }); return; }
+    Panels.closeAll(); if (touchOnly) closeBar();
+    $("term").hidden = false; session.classList.add("termed"); setToggle("term", true); $("termT").textContent = `Terminal on ${S.host.name}`; $("termShell").value = this.shell;
+    try {
+      const XT = await this.ps(); if (!this.shown()) return;
+      if (!this.x) this.make(XT);
+      this.size(); this.x.focus();
+      if (!this.dc && !this.over) this.link();
+    } catch (e) { this.hide(); notify(e.message, { level: "error", ms: 5000 }); }
+  },
+  hide() { $("term").hidden = true; session.classList.remove("termed"); setToggle("term", false); syncFab(); refocus(); },
+  make(XT) {
+    if (!document.getElementById("xtcss")) document.head.append(el("style", { id: "xtcss", text: XT.css }));
+    const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
+    const x = (this.x = new XT.Terminal({ fontFamily: v("--mono"), fontSize: touchOnly ? 12 : 13, lineHeight: 1.15, cursorBlink: true, scrollback: 10000, macOptionIsMeta: true, rightClickSelectsWord: true,
+      theme: { background: v("--bg"), foreground: v("--text"), cursor: v("--acc"), cursorAccent: v("--bg"), selectionBackground: "#2f6d55", black: "#1b1f26", red: "#ff6b79", green: "#4de0a0", yellow: "#ffcf70", blue: "#6aa8ff", magenta: "#d79bff", cyan: "#5fd7e8", white: "#d7dce3",
+        brightBlack: "#7d8794", brightRed: "#ff94a0", brightGreen: "#8af0c4", brightYellow: "#ffe0a3", brightBlue: "#9cc5ff", brightMagenta: "#e7c3ff", brightCyan: "#9ae9f4", brightWhite: "#ffffff" } }));
+    x.loadAddon((this.fit = new XT.FitAddon())); x.open($("termBox"));
+    x.onData((d) => { if (this.over) { if (d === "\r") this.fresh(); return; } this.used = true; this.key(d); });
+    x.onResize(({ cols, rows }) => this.say({ size: [cols, rows] }));
+    x.attachCustomKeyEventHandler((e) => {
+      if (e.ctrlKey && e.altKey && e.shiftKey && HK_BY_CODE[e.code]) return false;
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && !e.altKey && e.code === "KeyC" && x.hasSelection()) { if (e.type === "keydown") { navigator.clipboard?.writeText(x.getSelection()).then(() => x.clearSelection(), () => {}); e.preventDefault(); } return false; }
+      if (mod && !e.altKey && e.code === "KeyV") return false; // the browser pastes, with everything that belongs to it
+      return true;
+    });
+    new ResizeObserver(() => { clearTimeout(this.rt); this.rt = setTimeout(() => this.size(), 60); }).observe($("termBox"));
+  },
+  size() { if (this.x && this.shown()) try { this.fit.fit(); } catch { /* not laid out yet */ } },
+  say(o) { if (this.dc?.readyState === "open") this.dc.send(JSON.stringify(o)); },
+  key(d) { if (this.dc?.readyState === "open") this.dc.send(new TextEncoder().encode(d)); },
+  note(t) { this.x?.write(`\r\n\x1b[0;2m${t}\x1b[0m\r\n`); },
+  link() {
+    if (!S.connected || !S.pc) return;
+    const dc = (this.dc = S.pc.createDataChannel("term", { ordered: true })); dc.binaryType = "arraybuffer"; this.over = false;
+    dc.onopen = () => { const { cols, rows } = this.x; dc.send(JSON.stringify(this.id ? { attach: this.id, cols, rows } : { open: { as: this.as, shell: this.shell, cols, rows } })); };
+    dc.onmessage = (e) => { if (dc === this.dc) safely("terminal", () => typeof e.data === "string" ? this.on(JSON.parse(e.data)) : this.x.write(new Uint8Array(e.data))); };
+    dc.onclose = () => { if (dc !== this.dc) return; this.dc = null; if (this.id && !this.over && inSession) this.note("The connection dropped. This terminal goes on over there, and comes back with it."); };
+  },
+  on(m) {
+    if (m.id) {
+      if (this.id === m.id) this.x.reset(); // everything it printed lately follows
+      this.id = m.id;
+      const who = S.info?.user || "them", names = { admin: `${who} (admin)`, user: who, system: "SYSTEM" };
+      $("termAs").replaceChildren(...(Array.isArray(m.can) ? m.can : []).filter((k) => names[k]).map((k) => el("option", { value: k, text: names[k] }))); $("termAs").value = this.now = m.as;
+    } else if ("exit" in m) { this.ended("This terminal has ended. Press Enter for a new one."); }
+    else if (m.err) { this.ended(m.over ? "This terminal ended while the connection was away. Press Enter for a new one." : `${m.err}. Press Enter to try again.`); }
+  },
+  ended(t) { this.over = true; this.id = null; this.used = false; const dc = this.dc; this.dc = null; dc?.close(); this.note(t); },
+  fresh() { this.kill(); this.over = false; this.x.reset(); this.link(); this.x.focus(); },
+  kill() { this.say({ kill: true }); const dc = this.dc; this.dc = null; this.id = null; this.used = false; if (dc) setTimeout(() => dc.close(), 300); },
+  // The X, or the session is over.
+  end() { this.kill(); this.want = this.over = false; if (this.shown()) this.hide(); this.x?.reset(); },
+  // A connection is there, new or again.
+  back() { if (!S.connected || !Paste.can()) return; if (this.want) { this.want = false; closeAllDialogs(); void this.open(); } else if (this.x && this.id && !this.dc) this.link(); },
+  async change(sel, what) {
+    const old = what === "as" ? this.now : this.shell; if (sel.value === old) return;
+    if (this.used && !this.over && !(await ask({ msg: "Start a new terminal? Whatever runs in this one ends.", yes: "Start a new one" }))) { sel.value = old; this.x.focus(); return; }
+    this[what] = sel.value; Store.set(what === "as" ? "termAs" : "termShell", sel.value); this.fresh();
+  },
+};
+$("termHide").addEventListener("click", () => Term.hide()); $("termEnd").addEventListener("click", () => Term.end());
+$("termAs").addEventListener("change", (e) => Term.change(e.target, "as")); $("termShell").addEventListener("change", (e) => Term.change(e.target, "shell"));
+for (const [t, k, tip] of [["Esc", "\x1b"], ["Tab", "\t"], ["Ctrl+C", "\x03", "Stops what is running"], ["↑", "\x1b[A", "Earlier command"], ["↓", "\x1b[B", "Later command"], ["←", "\x1b[D"], ["→", "\x1b[C"]])
+  $("termKeys").append(el("button", { type: "button", class: "btn", text: t, "data-tip": tip || null, "aria-label": { "↑": "Up", "↓": "Down", "←": "Left", "→": "Right" }[t] || null, on: { mousedown: (e) => e.preventDefault(), click: () => { if (!Term.over) Term.key(k); Term.x?.focus(); } } }));
+{ // the edge that can be dragged
+  const g = $("termGrip"), set = (px) => { const h = session.clientHeight, v = clamp(px, 140, h - 58); $("term").style.setProperty("--th", v + "px"); Store.set("termH", Math.round(v / h * 100)); };
+  const cur = () => $("term").offsetHeight;
+  if (Store.get("termH", 0)) $("term").style.setProperty("--th", clamp(+Store.get("termH", 46) || 46, 20, 95) + "%");
+  g.addEventListener("pointerdown", (e) => { e.preventDefault(); g.setPointerCapture(e.pointerId); const y = e.clientY, h = cur(), mv = (m) => set(h + y - m.clientY); g.addEventListener("pointermove", mv); const up = () => { g.removeEventListener("pointermove", mv); }; g.addEventListener("pointerup", up, { once: true }); g.addEventListener("pointercancel", up, { once: true }); });
+  g.addEventListener("dblclick", () => set(cur() > session.clientHeight * .7 ? session.clientHeight * .46 : 1e5));
+  g.addEventListener("keydown", (e) => { const d = { ArrowUp: 40, ArrowDown: -40 }[e.key]; if (d) { e.preventDefault(); set(cur() + d); } });
+}
 // ================================================================ bringing an old PC up to date
 // Versions before 0.3.11 can't update themselves safely: they went offline when they tried. So this does what
 // a helper would do by hand. It sends the new version over in a session, starts it from the Run box and says
@@ -3694,7 +3925,7 @@ const Xfer = {
     } catch (err) {
       t.fail?.(err);
       if (gen === this.gen && !t.cancelled) {
-        notify(err.message, { level: "error", ms: 5000 });
+        if (!t.quiet) notify(err.message, { level: "error", ms: 5000 });
         if (S.file?.readyState === "open") S.file.send(JSON.stringify({ cancel: true }));
       }
       t.writable?.abort().catch(() => {});
@@ -3711,7 +3942,7 @@ const Xfer = {
     if (dc?.readyState !== "open") throw new Error(`Couldn't send ${f.name}. The file connection isn't ready.`);
     t.size = f.size; t.off = 0;
     dc.bufferedAmountLowThreshold = 1 << 20;
-    dc.send(JSON.stringify({ put: f.name, size: f.size, dir: t.dir || undefined, id: t.id }));
+    dc.send(JSON.stringify({ put: f.name, size: f.size, dir: t.dir || undefined, id: t.id, clip: t.clip, pic: t.pic || undefined }));
     const CH = 64 * 1024;
     while (t.off < f.size) {
       if (dc.bufferedAmount > 4 << 20) await new Promise((r) => { dc.onbufferedamountlow = r; t.wake = r; });
@@ -3738,7 +3969,7 @@ const Xfer = {
     const dc = S.file;
     if (dc?.readyState !== "open") throw new Error(`Couldn't download ${t.name}. The file connection isn't ready.`);
     t.got = 0; t.meta = false; t.parts = []; t.wchain = Promise.resolve();
-    dc.send(JSON.stringify({ get: t.path, id: t.id }));
+    dc.send(JSON.stringify(t.getpic ? { getpic: t.getpic, id: t.id } : { get: t.path, id: t.id }));
     await t.settled;
   },
   onMeta(m) { const t = this.cur; if (t?.kind !== "get" || t.cancelled) return; t.meta = true; t.name = m.meta || t.name; t.size = m.size; t.got = 0; },
@@ -3753,6 +3984,7 @@ const Xfer = {
     const t = this.cur;
     if (t?.kind !== "get" || !t.meta || t.cancelled) return;
     if (t.got !== t.size) { t.rej(new Error(`The download of ${t.name} was incomplete. Try again.`)); return; }
+    if (t.blob) { t.blob(new Blob(t.parts, { type: "image/png" })); t.parts = null; t.res(); return; }
     try {
       if (t.writable) { await t.wchain; await t.writable.close(); t.writable = null; }
       else saveBlob(new Blob(t.parts), t.name);
@@ -3777,7 +4009,7 @@ const Xfer = {
   },
   render() {
     const chip = $("xfer"), t = this.cur;
-    if (!t) { chip.hidden = true; return; }
+    if (!t || t.quiet) { chip.hidden = true; return; }
     chip.hidden = false;
     let frac = 0;
     if (t.kind === "put") frac = t.size ? Math.max(0, (t.off || 0) - (S.file?.bufferedAmount || 0)) / t.size : t.sentAll ? 1 : 0;

@@ -46,6 +46,7 @@ type attack struct {
 	file    *webrtc.DataChannel
 	files   chan fileMsg
 	clip    chan string
+	rich    chan richMsg
 	clipBuf strings.Builder
 	clipMax int
 	blocked bool
@@ -57,7 +58,7 @@ type attack struct {
 }
 
 func newAttack() *attack {
-	return &attack{files: make(chan fileMsg, 100000), clip: make(chan string, 16)}
+	return &attack{files: make(chan fileMsg, 100000), clip: make(chan string, 16), rich: make(chan richMsg, 64)}
 }
 
 func (a *attack) onFile(m webrtc.DataChannelMessage) {
@@ -88,6 +89,10 @@ func (a *attack) onCtl(b []byte) {
 		a.shape = nil
 		json.Unmarshal(b, &a.shape)
 		a.shapes += fmt.Sprintf(" %vx%v", a.shape["w"], a.shape["h"])
+	case "clippic", "clipfiles":
+		var r richMsg
+		json.Unmarshal(b, &r)
+		a.rich <- r
 	case "clip":
 		a.clipMax = max(a.clipMax, len(b))
 		a.clipBuf.WriteString(m.Text)
@@ -417,6 +422,7 @@ func (a *attack) run(ctl, keys, inp *webrtc.DataChannel, frames func() int64, de
 	ps(`Add-Type -AssemblyName System.Windows.Forms; [IO.File]::WriteAllText('C:\nr-clip2.txt',[Windows.Forms.Clipboard]::GetText())`)
 	b2, _ := os.ReadFile(`C:\nr-clip2.txt`)
 	check(string(b2) == back, fmt.Sprintf("180,000 characters land on their clipboard whole (%d of %d bytes)", len(b2), len(back)))
+	a.richClip(ctl, check, say)
 
 	// ---- keys in a flood of mouse moves
 	stop := make(chan struct{})

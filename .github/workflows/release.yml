@@ -32,7 +32,7 @@ jobs:
           import json
           html = open('worker/client.html').read()
           src = open('worker/worker.src.js').read()
-          open('worker/neiner-remote-worker.js', 'w').write(src.replace('__CLIENT_HTML__', json.dumps(html)))
+          open('worker/neiner-remote-worker.js', 'w').write(src.replace('__TERM_JS__', json.dumps(open('worker/term.js').read())).replace('__CLIENT_HTML__', json.dumps(html)))
           PY
 
       - name: Deploy worker to Cloudflare

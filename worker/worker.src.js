@@ -14,6 +14,7 @@
 // Media never touches the Worker: it flows browser <-> host over WebRTC (DTLS-SRTP).
 
 const CLIENT_HTML = __CLIENT_HTML__;
+const TERM_JS = __TERM_JS__; // worker/term.js, for the page's terminal. A new version of it needs a new address below and in the page.
 
 const RELEASE = "https://github.com/wneiner/neiner-remote-dist/releases/latest/download";
 // Public half of the update signing key: PCs only install updates signed with the private half.
@@ -69,7 +70,7 @@ async function ensureSchema(db) {
   // Fresh isolate: one cheap probe of the newest columns instead of re-running all
   // the DDL, which alone could blow the free plan's 10 ms CPU limit.
   try {
-    await db.prepare("SELECT (SELECT ip FROM hosts LIMIT 1), (SELECT alias FROM hosts LIMIT 1), (SELECT manifest_url FROM release LIMIT 1), (SELECT id FROM cmds LIMIT 1), (SELECT id FROM chat LIMIT 1), (SELECT id FROM msgs LIMIT 1), (SELECT n FROM authfail LIMIT 1), (SELECT v FROM settings LIMIT 1), (SELECT gen FROM pckeys LIMIT 1), (SELECT code FROM enroll LIMIT 1), (SELECT endpoint FROM subs LIMIT 1), (SELECT host FROM watch LIMIT 1)").first();
+    await db.prepare("SELECT (SELECT ip FROM hosts LIMIT 1), (SELECT alias FROM hosts LIMIT 1), (SELECT manifest_url FROM release LIMIT 1), (SELECT id FROM cmds LIMIT 1), (SELECT id FROM chat LIMIT 1), (SELECT id FROM msgs LIMIT 1), (SELECT n FROM authfail LIMIT 1), (SELECT v FROM settings LIMIT 1), (SELECT gen FROM pckeys LIMIT 1), (SELECT code FROM enroll LIMIT 1), (SELECT endpoint FROM subs LIMIT 1), (SELECT host FROM watch LIMIT 1), (SELECT gap_n FROM hosts LIMIT 1)").first();
     schemaReady = true;
     return;
   } catch { /* missing table or column: build it below */ }
@@ -105,6 +106,8 @@ async function ensureSchema(db) {
   // ip: last public IP a PC checked in from, so update offers can be gated to
   // networks whose PCs all run the self-healing updater (0.3.11+).
   try { await db.prepare("ALTER TABLE hosts ADD COLUMN ip TEXT").run(); } catch { /* exists */ }
+  // gap_n, gap_from, gap_at: how often a PC dropped out lately, since when, and the last time (see GAP).
+  for (const c of ["gap_at", "gap_from", "gap_n"]) try { await db.prepare("ALTER TABLE hosts ADD COLUMN " + c + " INTEGER").run(); } catch { /* exists */ }
   schemaReady = true;
 }
 
@@ -243,7 +246,7 @@ export class Hub {
     const { id } = ws.deserializeAttachment();
     if (code === 4000 || this.live(id).some((w) => w !== ws)) return;
     // Give it 15 s to come back before the dashboard calls it offline.
-    await this.env.DB.prepare("UPDATE hosts SET last_seen = MIN(last_seen, ?2) WHERE id = ?1").bind(id, Date.now() - ONLINE_MS + 15000).run();
+    await this.env.DB.prepare("UPDATE hosts SET last_seen = MIN(last_seen, ?2), " + GAP("?4 - COALESCE(gap_at, 0) > ?3") + " WHERE id = ?1").bind(id, Date.now() - ONLINE_MS + 15000, 60000, Date.now()).run();
   }
   webSocketError() { /* close follows */ }
 }
@@ -267,11 +270,17 @@ function packInfo(info) {
   const cut = JSON.stringify(info, (k, v) => typeof v === "string" ? v.slice(0, 200) : Array.isArray(v) ? v.slice(0, 16) : v);
   return cut.length <= 8192 ? cut : JSON.stringify({ version: String(info.version || "").slice(0, 20), own: info.own === true });
 }
+// A PC that drops out and comes back again and again has a bad connection, and saying so saves its helper a long
+// search. Counted in the row that is written anyway: g is what makes it one more, and half an hour of peace ends the count.
+const GAP_REST = 1800000;
+const GAP = (g) => `gap_n = CASE WHEN ${g} THEN CASE WHEN ?4 - COALESCE(gap_at, 0) < ${GAP_REST} THEN gap_n + 1 ELSE 1 END ELSE gap_n END, ` +
+  `gap_from = CASE WHEN ${g} AND ?4 - COALESCE(gap_at, 0) >= ${GAP_REST} THEN ?4 ELSE gap_from END, gap_at = CASE WHEN ${g} THEN ?4 ELSE gap_at END`;
 // own: the PC used its own key. If that key's row is gone the PC was removed, and stays removed.
-const saveHost = (db, id, name, info, ip, own) => db
-  .prepare("INSERT INTO hosts (id, name, info, last_seen, ip) SELECT ?1, ?2, ?3, ?4, ?5 WHERE ?6 = 0 OR EXISTS (SELECT 1 FROM pckeys WHERE id = ?1) ON CONFLICT(id) DO UPDATE SET name = ?2, info = ?3, last_seen = ?4, ip = ?5 " +
-    "WHERE hosts.last_seen < ?4 - 20000 OR hosts.info IS NOT ?3 OR hosts.name IS NOT ?2")
-  .bind(id, (typeof name === "string" && name.trim() || id).slice(0, 80), packInfo(info), Date.now(), ip || "", own ? 1 : 0);
+// poll: it checked in by itself, every ~12 s, so 45 s of silence is a gap. A quarter of an hour is a PC that was off.
+const saveHost = (db, id, name, info, ip, own, poll) => db
+  .prepare("INSERT INTO hosts (id, name, info, last_seen, ip) SELECT ?1, ?2, ?3, ?4, ?5 WHERE ?6 = 0 OR EXISTS (SELECT 1 FROM pckeys WHERE id = ?1) ON CONFLICT(id) DO UPDATE SET name = ?2, info = ?3, last_seen = ?4, ip = ?5, " +
+    GAP(`(?7 = 1 AND hosts.last_seen BETWEEN ?4 - 900000 AND ?4 - ${ONLINE_MS} AND ?4 - COALESCE(gap_at, 0) > 60000)`) + " WHERE hosts.last_seen < ?4 - 20000 OR hosts.info IS NOT ?3 OR hosts.name IS NOT ?2")
+  .bind(id, (typeof name === "string" && name.trim() || id).slice(0, 80), packInfo(info), Date.now(), ip || "", own ? 1 : 0, poll ? 1 : 0);
 // Commands wait up to ten minutes for a PC to come back, but restarting, shutting down or signing
 // someone out only makes sense right now, not when the PC happens to turn up later.
 const CMDS = "UPDATE cmds SET status = 'sent' WHERE id IN (SELECT id FROM cmds WHERE host = ?1 AND status = 'queued' AND created > ?2 - CASE WHEN cmd IN ('reboot', 'shutdown', 'logoff', 'lock', 'kill', 'end', 'fix', 'programs', 'history', 'checkup') THEN 60000 ELSE 600000 END ORDER BY id LIMIT 5) RETURNING id, cmd, arg";
@@ -579,6 +588,7 @@ async function route(req, env, ctx) {
     }
     if (ICONS[p]) return new Response(unb64u(ICONS[p]), { headers: { "content-type": "image/png", "cache-control": "public, max-age=604800" } });
     if (p === "/app.webmanifest") return new Response(APP, { headers: { "content-type": "application/manifest+json", "cache-control": "public, max-age=86400" } });
+    if (p === "/term-6.0.0.js") return new Response(TERM_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
     if (p === "/sw.js") return new Response(SW, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" } });
     if (p.startsWith("/get/") && env.DB && (req.method === "GET" || req.method === "HEAD")) { await ensureSchema(env.DB); return getPage(req, env, env.DB, p); }
     if (!p.startsWith("/api/")) return new Response("not found", { status: 404 });
@@ -642,16 +652,17 @@ async function route(req, env, ctx) {
     if (isClient) {
       if (p === "/api/hosts") {
         if (Math.random() < 0.05) ctx.waitUntil(housekeeping(db).catch(() => {}));
-        const { results } = await db.prepare("SELECT id, name, alias, info, last_seen, ip, (SELECT MAX(c.id) FROM chat c WHERE c.host = hosts.id AND c.who <> 'me') AS chat, " +
+        const { results } = await db.prepare("SELECT id, name, alias, info, last_seen, ip, gap_n, gap_from, gap_at, (SELECT MAX(c.id) FROM chat c WHERE c.host = hosts.id AND c.who <> 'me') AS chat, " +
           "(SELECT MAX(c.created) FROM chat c WHERE c.host = hosts.id AND c.who = 'help' AND c.created > ?) AS help, (SELECT 1 FROM watch w WHERE w.host = hosts.id) AS watch FROM hosts ORDER BY COALESCE(NULLIF(alias,''), name) COLLATE NOCASE").bind(Date.now() - 86400000).all();
         const now = Date.now();
         for (const h of results) h.info = parseInfo(h.info);
         await markOnline(env, results);
+        const shaky = results.filter((h) => h.gap_n >= 3 && now - h.gap_at < GAP_REST), label = (h) => (h.alias && h.alias.trim()) || h.name;
         return json({
           me: await helperName(env, db),
           hosts: results.map((h) => {
             const age = Math.max(0, now - h.last_seen);
-            return { id: h.id, name: (h.alias && h.alias.trim()) || h.name, realName: h.name, info: h.info, online: age < ONLINE_MS, age, chat: h.chat || 0, help: h.help ? Math.max(0, now - h.help) : undefined, watch: !!h.watch, wake: age >= ONLINE_MS && wakers(results, h, now).length > 0 };
+            return { id: h.id, name: (h.alias && h.alias.trim()) || h.name, realName: h.name, info: h.info, online: age < ONLINE_MS, age, chat: h.chat || 0, help: h.help ? Math.max(0, now - h.help) : undefined, watch: !!h.watch, drops: shaky.includes(h) ? { n: h.gap_n, for: now - h.gap_from, too: shaky.filter((x) => x !== h && x.ip && x.ip === h.ip).map(label).slice(0, 3) } : undefined, wake: age >= ONLINE_MS && wakers(results, h, now).length > 0 };
           }),
         });
       }
@@ -862,7 +873,7 @@ async function route(req, env, ctx) {
         // One round trip for heartbeat, queued commands and the first look in the mailbox:
         // every separate D1 call costs CPU, and the free plan stops a request at 10 ms.
         const now = Date.now(), box = "host:" + hid;
-        const [, cmdRows, mail, back] = await db.batch([saveHost(db, hid, body.name, body.info, req.headers.get("cf-connecting-ip"), !!host.id), db.prepare(CMDS).bind(hid, now), db.prepare(CLAIM).bind(box), db.prepare(BACK).bind(hid)]);
+        const [, cmdRows, mail, back] = await db.batch([saveHost(db, hid, body.name, body.info, req.headers.get("cf-connecting-ip"), !!host.id, true), db.prepare(CMDS).bind(hid, now), db.prepare(CLAIM).bind(box), db.prepare(BACK).bind(hid)]);
         if (back.results.length) ctx.waitUntil(backOn(env, hid, back).catch(() => {}));
         if (Math.random() < 0.05) await housekeeping(db);
         const cq = cmdRows.results;

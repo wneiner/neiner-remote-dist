@@ -29,7 +29,7 @@ const (
 	serviceName = "NeinerRemote"
 	displayName = "neiner//remote Host"
 	pipeName    = `\\.\pipe\neinerremote`
-	version     = "0.4.0"
+	version     = "0.4.1"
 
 	defaultServer = "https://remote.neiner.cyou"
 	// Public half of the update signing key: this PC installs only what the private half signed.

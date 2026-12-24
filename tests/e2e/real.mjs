@@ -6,7 +6,7 @@ const ok = (x, w) => { console.log((x ? "PASS  " : "FAIL  ") + w); if (!x) bad++
 const now = () => performance.now(); // not the system clock: this test changes that one
 const until = async (s, f) => { const t = now(); while (now() - t < s * 1000) { try { if (await f()) return now() - t || 1; } catch { /* not up yet */ } await zz(250); } return 0; };
 http.createServer((q, r) => fs.createReadStream(exe).pipe(r)).listen(8097);
-const src = fs.readFileSync("worker/worker.src.js", "utf8").replace("__CLIENT_HTML__", '""').replace(/const RELEASE = "[^"]+"/, 'const RELEASE = "http://127.0.0.1:8097"');
+const src = fs.readFileSync("worker/worker.src.js", "utf8").replace("__CLIENT_HTML__", '""').replace("__TERM_JS__", '""').replace(/const RELEASE = "[^"]+"/, 'const RELEASE = "http://127.0.0.1:8097"');
 const start = () => new Miniflare({ modules: true, script: src, port: 8098, host: "127.0.0.1", compatibilityDate: "2026-06-01", d1Databases: ["DB"], d1Persist: "./mfdata", durableObjectsPersist: "./mfdata", bindings: { ADMIN_PASSWORD: "pw", HOST_KEY: "hk", HELPER: "Wade" }, durableObjects: { HUB: { className: "Hub", useSQLite: true } } });
 let mf = start(); await mf.ready;
 const api = async (p, b) => { const r = await fetch(B + p, { method: b ? "POST" : "GET", headers: { authorization: "Bearer " + T, "content-type": "application/json" }, body: b && JSON.stringify(b) }); return { s: r.status, ...(await r.json()) }; };
