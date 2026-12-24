@@ -7,7 +7,6 @@ import (
 	"image/png"
 	"log"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -69,10 +68,11 @@ type Clipboard struct {
 	OnFiles   func(paths []string)
 	active    func() bool
 	rich      func() bool // someone is watching who can take pictures and files
+	user      clipUser
 }
 
 func NewClipboard(active, rich func() bool, onLocal func(string), onPicture func([]byte, int, int), onFiles func([]string)) *Clipboard {
-	c := &Clipboard{set: make(chan clipItem, 4), OnLocal: onLocal, OnPicture: onPicture, OnFiles: onFiles, active: active, rich: rich}
+	c := &Clipboard{set: make(chan clipItem, 4), OnLocal: onLocal, OnPicture: onPicture, OnFiles: onFiles, active: active, rich: rich, user: clipUser{seen: make(chan clipSeen)}}
 	go c.loop()
 	return c
 }
@@ -121,12 +121,30 @@ func (c *Clipboard) SetFiles(paths []string) bool {
 
 func (c *Clipboard) loop() {
 	runtime.LockOSThread()
-	hwnd, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("STATIC"))),
-		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("neinerremote-clip"))), 0, 0, 0, 0, 0,
-		^uintptr(2) /* HWND_MESSAGE = -3 */, 0, 0, 0)
-	seq, _, _ := procClipSeq.Call()
+	hwnd := clipWindow()
+	seq := clipSeq()
+	own := seq // what we put there ourselves, and all before it, is old news
 	last := ""
-	tick := time.NewTicker(600 * time.Millisecond)
+	tell := func(s clipSeen) {
+		switch {
+		case s.Text != "":
+			if s.Text != last {
+				last = s.Text
+				c.OnLocal(s.Text)
+			}
+		case s.Files != nil:
+			last = ""
+			go c.OnFiles(s.Files)
+		case s.pic != nil:
+			last = ""
+			go func() { // unpacking and packing a picture takes a moment
+				if b, w, h := s.png(); b != nil {
+					c.OnPicture(b, w, h)
+				}
+			}()
+		}
+	}
+	tick := time.NewTicker(300 * time.Millisecond)
 	for {
 		select {
 		case it := <-c.set:
@@ -140,92 +158,122 @@ func (c *Clipboard) loop() {
 				last = it.text
 			}
 			if ok {
-				seq, _, _ = procClipSeq.Call()
+				seq = clipSeq()
+				own = seq
+			}
+		case s := <-c.user.seen:
+			if int32(s.Seq-own) > 0 {
+				seq = s.Seq
+				tell(s)
 			}
 		case <-tick.C:
 			if !c.active() {
+				c.user.stop()
 				continue
 			}
-			n, _, _ := procClipSeq.Call()
-			if n == seq {
-				continue
+			if c.user.running(seq, c.rich()) {
+				continue // it looks for us
 			}
-			// A program puts things on the clipboard one by one. Look once it has finished, or the mark that says
-			// "leave this alone" may still be missing.
-			for i := 0; i < 20; i++ {
-				time.Sleep(60 * time.Millisecond)
-				m, _, _ := procClipSeq.Call()
-				if m == n {
-					break
-				}
-				n = m
-			}
-			seq = n
-			log.Printf("clipdebug: seq %d private %v (%d) files %v dib %v text %v rich %v offered %s", n, has(cfPrivate()), cfPrivate(), has(cfHDrop), has(cfDIB), has(cfUnicodeText), c.rich(), clipdebug(hwnd))
-			if has(cfPrivate()) {
-				continue
-			}
-			if s, ok := c.read(hwnd); ok && s != "" {
-				if s != last {
-					last = s
-					c.OnLocal(s)
-				}
-				continue
-			}
-			if c.rich() {
-				last = ""
-				c.readRich(hwnd)
+			if s, ok := clipLook(hwnd, &seq, c.rich()); ok {
+				tell(s)
 			}
 		}
 	}
+}
+
+func clipWindow() uintptr {
+	hwnd, _, _ := procCreateWindowExW.Call(0, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("STATIC"))),
+		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr("neinerremote-clip"))), 0, 0, 0, 0, 0,
+		^uintptr(2) /* HWND_MESSAGE = -3 */, 0, 0, 0)
+	return hwnd
+}
+
+func clipSeq() uint32 {
+	n, _, _ := procClipSeq.Call()
+	return uint32(n)
+}
+
+// clipSeen is what somebody at the PC copied: a text, files or a picture.
+type clipSeen struct {
+	Seq   uint32   `json:"seq"`
+	Text  string   `json:"text,omitempty"`
+	Files []string `json:"files,omitempty"`
+	pic   []byte
+	isPNG bool
+}
+
+// clipLook reads the clipboard if it changed after *seq.
+func clipLook(hwnd uintptr, seq *uint32, rich bool) (s clipSeen, ok bool) {
+	n := clipSeq()
+	if n == *seq {
+		return s, false
+	}
+	// A program puts things on the clipboard one by one. Look once it has finished, or the mark that says
+	// "leave this alone" may still be missing.
+	for i := 0; i < 20; i++ {
+		time.Sleep(50 * time.Millisecond)
+		m := clipSeq()
+		if m == n {
+			break
+		}
+		n = m
+	}
+	s.Seq = n
+	if has(cfPrivate()) {
+		*seq = n
+		return s, false
+	}
+	if !openClip(hwnd) {
+		return s, false // somebody has it open for long: next time
+	}
+	defer procCloseClipboard.Call()
+	*seq = n
+	if s.Text = clipText(); s.Text != "" {
+		return s, true
+	}
+	if !rich {
+		return s, false
+	}
+	if has(cfHDrop) {
+		b := globalBytes(cfHDrop, 4<<20)
+		if s.Files = parseDropFiles(b); s.Files == nil {
+			log.Printf("clipboard: files that can't be read (%d bytes)", len(b))
+		}
+		return s, s.Files != nil
+	}
+	if s.isPNG = has(cfPNG()); s.isPNG {
+		s.pic = globalBytes(cfPNG(), maxClipPic)
+	} else if has(cfDIB) {
+		s.pic = globalBytes(cfDIB, maxPicPixels*4+4096)
+	}
+	return s, s.pic != nil
+}
+
+// png is the picture as it crosses the line, nil when it makes no sense or is too big.
+func (s clipSeen) png() (b []byte, w, h int) {
+	b = s.pic
+	if !s.isPNG {
+		img, err := decodeDIB(b)
+		if err != nil {
+			log.Printf("clipboard picture: %v (%d bytes)", err, len(b))
+			return nil, 0, 0
+		}
+		var out bytes.Buffer
+		if (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&out, img) != nil {
+			return nil, 0, 0
+		}
+		b = out.Bytes()
+	}
+	w, h, ok := pngInfo(b)
+	if !ok || len(b) > maxClipPic {
+		return nil, 0, 0
+	}
+	return b, w, h
 }
 
 func has(format uintptr) bool {
 	r, _, _ := procHasClipFormat.Call(format)
 	return r != 0
-}
-
-// readRich looks for files or a picture. Unpacking and packing a picture takes a moment, so that happens on the side.
-func (c *Clipboard) readRich(hwnd uintptr) {
-	files, pic := has(cfHDrop), has(cfPNG())
-	if !files && !pic && !has(cfDIB) || !openClip(hwnd) {
-		return
-	}
-	var b []byte
-	switch {
-	case files:
-		b = globalBytes(cfHDrop, 4<<20)
-	case pic:
-		b = globalBytes(cfPNG(), maxClipPic)
-	default:
-		b = globalBytes(cfDIB, maxPicPixels*4+4096)
-	}
-	procCloseClipboard.Call()
-	if files {
-		if l := parseDropFiles(b); len(l) > 0 {
-			go c.OnFiles(l)
-		} else {
-			log.Printf("clipboard: files that can't be read (%d bytes)", len(b))
-		}
-		return
-	}
-	go func() {
-		if !pic {
-			img, err := decodeDIB(b)
-			if err != nil {
-				log.Printf("clipboard picture: %v (%d bytes)", err, len(b))
-				return
-			}
-			var out bytes.Buffer
-			if (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&out, img) != nil {
-				return
-			}
-			b = out.Bytes()
-		}
-		if w, h, ok := pngInfo(b); ok && len(b) <= maxClipPic {
-			c.OnPicture(b, w, h)
-		}
-	}()
 }
 
 // globalBytes copies one format off the open clipboard, nil when there is none or it is bigger than most.
@@ -259,27 +307,19 @@ func openClip(hwnd uintptr) bool {
 	return false
 }
 
-func (c *Clipboard) read(hwnd uintptr) (string, bool) {
-	if !openClip(hwnd) {
-		return "", false
-	}
-	defer procCloseClipboard.Call()
+// clipText is the text on the open clipboard, "" when there is none.
+func clipText() string {
 	h, _, _ := procGetClipboardData.Call(cfUnicodeText)
 	if h == 0 {
-		return "", false
+		return ""
 	}
 	p, _, _ := procGlobalLock.Call(h)
 	if p == 0 {
-		return "", false
+		return ""
 	}
 	defer procGlobalUnlock.Call(h)
 	size, _, _ := procGlobalSize.Call(h)
-	n := int(size / 2)
-	if n > 4<<20 {
-		n = 4 << 20
-	}
-	u := unsafe.Slice((*uint16)(globalPtr(p)), n)
-	return windows.UTF16ToString(u), true
+	return windows.UTF16ToString(unsafe.Slice((*uint16)(globalPtr(p)), min(int(size/2), 4<<20)))
 }
 
 func (c *Clipboard) write(hwnd uintptr, s string) bool {
@@ -329,19 +369,4 @@ func setGlobal(format uintptr, b []byte) bool {
 	}
 	procGlobalFree.Call(h)
 	return false
-}
-
-func clipdebug(hwnd uintptr) string {
-	var l []string
-	if !openClip(hwnd) {
-		return "can't open"
-	}
-	defer procCloseClipboard.Call()
-	enum, name := user32.NewProc("EnumClipboardFormats"), user32.NewProc("GetClipboardFormatNameW")
-	for f, _, _ := enum.Call(0); f != 0; f, _, _ = enum.Call(f) {
-		var b [80]uint16
-		n, _, _ := name.Call(f, uintptr(unsafe.Pointer(&b[0])), 80)
-		l = append(l, windows.UTF16ToString(b[:n])+"="+strconv.Itoa(int(f)))
-	}
-	return strings.Join(l, ", ")
 }

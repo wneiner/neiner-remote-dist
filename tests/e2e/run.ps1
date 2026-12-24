@@ -107,6 +107,7 @@ Set-Content C:\asker.ps1 "Start-Process powershell.exe '-NoProfile -ExecutionPol
 "create vdisk file=C:\small.vhd maximum=30`nselect vdisk file=C:\small.vhd`nattach vdisk`ncreate partition primary`nformat fs=ntfs quick`nassign letter=V" | Set-Content C:\dp.txt; (diskpart /s C:\dp.txt | Where-Object { $_ -match "DiskPart|rror" }) -join " | "; Test-Path V:\
 & .\b\e2eviewer.exe http://127.0.0.1:8099 $pw session.h264
 Check ($LASTEXITCODE -eq 0) 'remote session through the lock screen'
+Start-Sleep 2; $l = @(Get-CimInstance Win32_Process -Filter "Name='neiner-remote.exe'" | Where-Object CommandLine -like '*clipwatch*').Count; Check ($l -eq 0) "nothing watches the clipboard once nobody is connected ($l)"
 Select-String clip,'lock key' "$pd\agent.log" | Select-Object -Last 40 | ForEach-Object Line
 Get-Content "$pd\agent.log", "$pd\service.log" -Tail 25
 "--- the app is killed"

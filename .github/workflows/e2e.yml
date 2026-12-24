@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { name: b, path: b }
-      - run: ./b/agent-test.exe '-test.v' '-test.run' 'Real'
+      - run: ./b/agent-test.exe '-test.v' '-test.run' 'Real|Seen'
         shell: pwsh
         env: { REAL_WINDOWS: '1' }
   windows:

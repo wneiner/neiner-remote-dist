@@ -19,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -235,6 +236,11 @@ func main() {
 		runAgent(true)
 	case "help": // the desktop icon
 		helpCommand()
+	case "clipwatch": // started by the agent, as the person signed in
+		if len(os.Args) > 2 {
+			n, _ := strconv.ParseUint(os.Args[2], 10, 32)
+			clipWatch(uint32(n))
+		}
 	case "status":
 		fmt.Println(serviceStatus())
 	case "keygen":

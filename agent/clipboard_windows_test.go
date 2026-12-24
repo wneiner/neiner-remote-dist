@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -127,4 +129,21 @@ func TestRealLockKey(t *testing.T) {
 		}
 	}
 	t.Logf("the old way was wrong %d times of 20", wrongOld)
+}
+
+func TestSeenCrossesThePipe(t *testing.T) {
+	var b bytes.Buffer
+	want := []clipSeen{{Seq: 7, Text: "x\u2028\"é\n"}, {Seq: 8, Files: []string{`C:\a b\ß.txt`}}, {Seq: 9}, {Seq: 4294967295, pic: []byte("\x89PNG")}}
+	for _, s := range want {
+		writeSeen(&b, s, s.pic)
+	}
+	for _, w := range want {
+		s, err := readSeen(&b)
+		if err != nil || s.Seq != w.Seq || s.Text != w.Text || strings.Join(s.Files, "|") != strings.Join(w.Files, "|") || string(s.pic) != string(w.pic) {
+			t.Errorf("%+v came over as %+v %v", w, s, err)
+		}
+	}
+	if _, err := readSeen(strings.NewReader("\xff\xff\xff\xff\x00\x00\x00\x00")); err == nil || err == io.EOF {
+		t.Errorf("nonsense: %v", err)
+	}
 }
