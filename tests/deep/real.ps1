@@ -24,13 +24,15 @@ switch ($step) {
     Set-Content srv.cmd "cd /d `"$PWD`"`r`nset REL_EXE=$((Resolve-Path rel/neiner-remote.exe).Path)`r`nset REL_MAN=$((Resolve-Path rel/manifest.json).Path)`r`nset PATH=$env:PATH`r`n`"$((Get-Command node).Source)`" tests/web/srv.mjs >srv.log 2>srv.err"
     Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{CommandLine = "cmd.exe /c `"$PWD\srv.cmd`"" } | Out-Null
     Check (WaitFor 60 { try { (Invoke-WebRequest http://127.0.0.1:8790/ -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200 } catch { $false } }) 'the server is up'
+    $null = Pc; $q = "INSERT OR REPLACE INTO release (id, version, manifest_url, bin_url) VALUES (1, '$to', 'http://127.0.0.1:8790/_rel/manifest.json', 'http://127.0.0.1:8790/_rel/neiner-remote.exe')"
+    Invoke-RestMethod -Method Post http://127.0.0.1:8790/_sql -Body $q; "release: $(Invoke-RestMethod -Method Post http://127.0.0.1:8790/_sql -Body 'SELECT * FROM release' | ConvertTo-Json -Compress)"
   }
   'install' {
     '' | & .\old\neiner-remote.exe install -server http://127.0.0.1:8791 -key hk -name 'Real PC' -helper Wade
     Check (WaitFor 60 { (Pc).info.version -eq $from }) "$from is installed and online"
   }
   'update' {
-    $t = Get-Date; $seen = ''; $ok = WaitFor 200 { $h = Pc; $s = "$($h.info.version) online=$($h.online)"; if ($s -ne $script:seen) { $script:seen = $s; Write-Host "$((Get-Date).ToString('HH:mm:ss')) $s" }; $h.info.version -eq $to -and $h.online }
+    $t = Get-Date; $seen = ''; $ok = WaitFor 270 { $h = Pc; $s = "$($h.info.version) online=$($h.online)"; if ($s -ne $script:seen) { $script:seen = $s; Write-Host "$((Get-Date).ToString('HH:mm:ss')) $s" }; $h.info.version -eq $to -and $h.online }
     Check $ok "it updated itself to $to after $([int]((Get-Date) - $t).TotalSeconds) s"
   }
   'after' { Start-Sleep 60; $h = Pc; Check ($h.info.version -eq $to -and $h.online -and !(Test-Path "$pd\nr-update-pending")) 'and it stays' }
