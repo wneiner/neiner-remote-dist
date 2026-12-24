@@ -339,7 +339,7 @@ button.pill{min-height:var(--ctl);color:var(--text)}
 #termKeys{flex:none;display:flex;gap:var(--s1);padding:var(--s1) var(--s2) max(var(--s1),var(--sab));overflow-x:auto;scrollbar-width:none;border-top:1px solid var(--line)}
 #termKeys .btn{flex:1 0 auto;min-width:var(--tap);padding:0 var(--s2);font:600 var(--fs-13) var(--mono)}
 @media (hover:hover){#termKeys{display:none}}
-@media (max-width:599px){#termHead h2{display:none}#termHead select{padding-left:var(--s2);max-width:42vw}}
+@media (max-width:599px){#termHead h2{display:none}#termHead select{padding:0 26px 0 var(--s2);background-position:right 6px center;text-overflow:ellipsis}#termAs{flex:0 0 auto;max-width:42vw}#termShell{flex:1 1 0}}
 #session.termed .stack.bot,#session.termed #fab,#session.termed #xkeys{display:none!important}
 #theirRich{display:grid;gap:var(--s2)}#theirRich img{max-width:100%;max-height:180px;object-fit:contain;justify-self:start;border:1px solid var(--line);border-radius:var(--r2);background:var(--panel2)}
 #theirRich .frow{width:100%}
@@ -2661,7 +2661,7 @@ const Paste = {
     if (m.t === "clipfiles") {
       S.theirs = { t: m.t, n: +m.n || 0, files: (Array.isArray(m.files) ? m.files : []).filter((f) => f && typeof f.path === "string" && typeof f.name === "string") }; if (!S.theirs.files.length) S.theirs = null;
       renderTheirClip();
-      if (S.theirs && !S.filesNoticed && Prefs.get("clipAuto")) { S.filesNoticed = true; notify(`Their PC copied ${m.n > 1 ? m.n + " files" : S.theirs.files[0].name}. Open Share to download ${m.n > 1 ? "them" : "it"}.`, { ms: 6000 }); }
+      if (S.theirs && !S.filesNoticed && Prefs.get("clipAuto") && !Panels.isOpen("share")) { S.filesNoticed = true; notify(`Their PC copied ${m.n > 1 ? m.n + " files" : S.theirs.files[0].name}. Open Share to download ${m.n > 1 ? "them" : "it"}.`, { ms: 6000 }); }
       return;
     }
     const t = (S.theirs = { t: m.t, id: +m.id, w: +m.w || 0, h: +m.h || 0, size: +m.size || 0 });
@@ -2676,7 +2676,7 @@ const Paste = {
     }, (e) => { t.got = null; throw e; }));
   },
   async here(t, b) {
-    const said = () => { if (!S.picNoticed) { S.picNoticed = true; notify("Their PC copied a picture. Open Share to copy it here.", { ms: 5000 }); } };
+    const said = () => { if (!S.picNoticed && !Panels.isOpen("share")) { S.picNoticed = true; notify("Their PC copied a picture. Open Share to copy it here.", { ms: 5000 }); } };
     if (S.theirs !== t) return;
     if (!document.hasFocus() || !navigator.clipboard?.write || !window.ClipboardItem) return said();
     try { await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); S.hereSig = await this.look(b); } catch { said(); }
