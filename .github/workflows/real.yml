@@ -28,6 +28,14 @@ jobs:
       - run: Install-WindowsFeature Server-Media-Foundation | Format-Table
         continue-on-error: true
         if: matrix.os != 'windows-11-arm'
-      - run: ./tests/deep/real.ps1 -from "${{ inputs.from || '0.4.0' }}" -to "${{ inputs.to || '0.4.1' }}"
+      - name: Virus protection
+        run: ./tests/deep/protect.ps1 -from "${{ inputs.from || '0.4.0' }}" -to "${{ inputs.to || '0.4.1' }}"
+        shell: pwsh
+        timeout-minutes: 12
+        continue-on-error: true
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - name: Update
+        timeout-minutes: 15
+        run: ./tests/deep/real.ps1 -from "${{ inputs.from || '0.4.0' }}" -to "${{ inputs.to || '0.4.1' }}"
         shell: pwsh
         env: { GH_TOKEN: "${{ github.token }}" }
