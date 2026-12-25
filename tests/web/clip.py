@@ -6,7 +6,7 @@ def T(k): return not only or k in only
 # The PC's side of it: keeps what lands on its clipboard, has a picture to give, and a shell that echoes.
 PC=r"""()=>{ window.keysSeen=[];window.board=null;window.puts=[];let up=null,batch=[];window.picBytes=null;window.slowPut=0;
  window.onHost=(l,d)=>{ if(l==='keys'){const b=new Uint8Array(d);if(b[0]===5)keysSeen.push((b[1]?'+':'-')+(b[2]|b[3]<<8));return}
-  if(l==='ctl'&&typeof d==='string'){const m=JSON.parse(d);if(m.cmd==='ping')H.ctl.send(JSON.stringify({t:'pong',ts:m.ts}));if(m.cmd==='clip'){window.txt=(window.part||'')+m.text;window.part=m.more?txt:'';if(!m.more)board={text:txt}}return}
+  if(l==='ctl'&&typeof d==='string'){const m=JSON.parse(d);if(m.cmd==='ping')H.ctl.send(JSON.stringify({t:'pong',ts:m.ts}));if(m.cmd==='clip'){window.txt=(window.part||'')+m.text;window.part=m.more?txt:'';if(!m.more){board={text:txt};H.ctl.send(JSON.stringify({t:'clipset',ok:true}))}}return}
   if(l!=='file')return;
   if(typeof d!=='string'){if(up)up.parts.push(d);return}
   const m=JSON.parse(d);

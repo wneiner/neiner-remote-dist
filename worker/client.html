@@ -1401,6 +1401,7 @@ function hostRow(h) {
     acts.append(iconBtn("chat", `Chat with ${name}` + (unread ? ", new message" : ""), "Chat with the person at this PC", "t:" + h.id, () => openChat(h), unread));
     acts.append(iconBtn("more", `Manage ${name}`, "Lock, restart, run commands, rename, without connecting", "m:" + h.id, () => manageHost(h)));
   } else {
+    if (h.chat > (Store.get("read:" + h.id, 0) || 0)) acts.append(iconBtn("chat", `Read the message from ${name}`, "Read what they wrote. Answering works once the PC is on", "t:" + h.id, () => openChat(h), true));
     if (h.wake) acts.append(el("button", { type: "button", class: "btn pri", text: Waking.has(h.id) ? "Waking…" : "Wake it up", disabled: Waking.has(h.id), "data-fid": "w:" + h.id, on: { click: () => wake(h) } }));
     if (canAlert) acts.append(el("button", { type: "button", class: "btn tell", "aria-pressed": String(!!h.watch), "data-fid": "wa:" + h.id, on: { click: () => watchFor(h) } }, icon("bell"), el("span", { text: h.watch ? "You'll hear when it's on" : "Tell me when it's on" })));
     acts.append(iconBtn("more", `Manage ${name}`, "Rename or remove this PC", "m:" + h.id, () => manageHost(h)));
@@ -1639,7 +1640,7 @@ const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform 
 let swReady = null, installAsk = null;
 if (canAlert) {
   swReady = navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready).catch(() => null);
-  navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.nrGo) goTo(e.data.nrGo); else if (e.data?.nrPush) onAlert(e.data.nrPush); });
+  navigator.serviceWorker.addEventListener("message", (e) => { if (e.data?.nrGo) goTo(e.data.nrGo); else if (e.data?.nrPush && token) { onAlert(e.data.nrPush); e.ports[0]?.postMessage(1); } }); // no answer: it shows as a notification
 }
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installAsk = e; $("installApp").hidden = false; });
 addEventListener("appinstalled", () => { installAsk = null; $("installApp").hidden = true; });
@@ -2149,11 +2150,12 @@ async function connectNow() {
       for (const m of res.msgs || []) {
         if (m.data?.type === "offer") offer = m.data;
         else if (m.data?.type === "cand") lateCand(pc, m.data);
-        else if (m.data?.type === "error") throw Object.assign(new Error(m.data.msg), { host: true });
+        else if (m.data?.type === "error") throw Object.assign(new Error(m.data.msg), { host: true, no: m.data.final });
       }
     }
   } catch (e) {
     if (!alive() || e.code === "auth") return;
+    if (e.no) return overlayFail(e.message); // they ended it: only a tap asks again
     if (e.name !== "AbortError") return fail(e.host ? e.message : e.code === "net" ? NET_MSG : e.message);
   }
   if (!alive()) return;
@@ -2228,9 +2230,9 @@ function startReofferListen() {
           if (m.data?.type === "offer") {
             since = now() + 6000; // it's working on it: give that time
             try {
-              await S.pc.setRemoteDescription(m.data); lateCands(S.pc);
-              await S.pc.setLocalDescription(await S.pc.createAnswer());
-              signal(S.sid, { type: "answer", sdp: S.pc.localDescription.sdp });
+              const pc = S.pc, sid = S.sid; await pc.setRemoteDescription(m.data); lateCands(pc);
+              await pc.setLocalDescription(await pc.createAnswer()); if (!alive() || pc !== S.pc) break;
+              signal(sid, { type: "answer", sdp: pc.localDescription.sdp });
             } catch { /* renegotiation failed; the failed-state path will retry */ }
           } else if (m.data?.type === "cand") lateCand(S.pc, m.data);
           else if (m.data?.type === "error") { overlayFail(m.data.msg); ac.abort(); break; }
@@ -2454,9 +2456,10 @@ function wcDraw() {
   if (a != null) { WC.stat.lat += now() - a; WC.stat.latN++; WC.arr.delete(frame.timestamp); }
   try {
     const w = frame.displayWidth || frame.codedWidth, h = frame.displayHeight || frame.codedHeight;
-    if (w && h && (vcanvas.width !== w || vcanvas.height !== h)) { vcanvas.width = w; vcanvas.height = h; invalidate(); placeRemoteCursor(); }
+    if (w && h && (vcanvas.width !== w || vcanvas.height !== h)) { vcanvas.width = w; vcanvas.height = h; WC.sized = true; }
     WC.ctx.drawImage(frame, 0, 0, vcanvas.width, vcanvas.height);
     WC.stat.painted++; WC.decodedAny = true; WC.bad = 0; // only what reached the screen counts
+    if (WC.sized) { WC.sized = false; invalidate(); placeRemoteCursor(); }
   } catch { if (WC.decodedAny && ++WC.bad === 90) setTimeout(() => wcFail("the picture can't be drawn")); } finally { try { frame.close(); } catch { /* already closed */ } }
 }
 function wcDropPending() { // release any un-painted frame on reset/teardown
@@ -2587,6 +2590,7 @@ function onCtl(m) {
     case "clip": // long text comes in parts
       S.clipParts += String(m.text ?? ""); if (m.more && S.clipParts.length < CLIP_MAX) break;
       onHostClip(S.clipParts, staleClip(m)); S.clipParts = ""; break;
+    case "clipset": S.clipSaid?.(m.ok !== false); break;
     case "clippic": case "clipfiles": Paste.theirs(m); break;
     case "shape": setCursorShape(m); break;
     case "hstats": S.hstats = m; break;
@@ -2765,7 +2769,7 @@ addEventListener("paste", (e) => {
   if (isText && (box || t === kbd)) return; // goes into the box, or is typed
   e.preventDefault();
   let work = null; const from = S.gen;
-  if (isText) { if (!clipPaused() && text !== S.hostClip && pushClip(text)) work = sleep(60 + Math.min(text.length / 1000, 400)); }
+  if (isText) { if (!clipPaused() && text !== S.hostClip && pushClip(text)) work = clipThere(text); }
   else if (files.length) {
     const pic = files.length === 1 && /^image\/(png|jpe?g|gif|webp|bmp)$/.test(files[0].type) && /^image\.\w+$/.test(files[0].name);
     work = Promise.resolve(pic && files[0].type !== "image/png" ? toPng(files[0]) : files[0]).then((f) => Paste.send(pic ? [f] : files, pic, !!key, from));
@@ -2791,6 +2795,11 @@ function pushClip(t) {
     ctl({ cmd: "clip", text: t.slice(i, n), more: n < t.length }); i = n; if (i >= t.length) break;
   }
   S.hostClip = t; S.theirs = null; S.sentSig = S.hereSig = ""; renderTheirClip(); return true;
+}
+// Until the text is on their clipboard, so that V pastes this and not what was there before. Older versions don't say.
+function clipThere(t) {
+  if (!S.info?.version || verLt(S.info.version, "0.4.4")) return sleep(60 + Math.min(t.length / 1000, 400));
+  return new Promise((ok, no) => { S.clipSaid = (done) => { S.clipSaid = null; if (done) ok(); else { S.hostClip = ""; notify("Their PC wouldn't take the text. Press Ctrl+V again.", { level: "warn", ms: 5000 }); no(new Error("not taken")); } }; const mine = S.clipSaid; setTimeout(() => { if (S.clipSaid === mine) mine(false); }, 4000); });
 }
 const clipPaused = () => { if (!S.info?.secure) return false; notify("Clipboard is paused while a secure screen is showing.", { level: "warn" }); return true; };
 const LEFT = "That was for the PC you were on before, so nothing was sent.";
@@ -3039,7 +3048,7 @@ addEventListener("keydown", (e) => {
       let late = false; const from = S.gen;
       sleep(150).then(() => { late = true; });
       gateOn(Promise.race([
-        navigator.clipboard?.readText?.().then((t) => { if (!late && from === S.gen && t && t !== S.hostClip && pushClip(t)) return sleep(60 + Math.min(t.length / 1000, 400)); }),
+        navigator.clipboard?.readText?.().then((t) => { if (!late && from === S.gen && t && t !== S.hostClip && pushClip(t)) return clipThere(t); }),
         sleep(150),
       ]).catch(() => clipNotice()));
     } else pasting = true;
@@ -3511,7 +3520,7 @@ function pullLogs() {
   if (S.ctl?.readyState !== "open") { notify("Connect to the PC first", { level: "warn" }); return; }
   const out = $("logOut");
   out.hidden = false; out.textContent = "Pulling logs from " + (S.host?.name || "the PC") + "…";
-  LOGS.agent = LOGS.service = undefined; document.querySelector('[data-act="savelog"]')?.setAttribute("aria-disabled", "true");
+  LOGS.agent = LOGS.service = undefined; LOGS.of = S.host.id; document.querySelector('[data-act="savelog"]')?.setAttribute("aria-disabled", "true");
   ctl({ cmd: "getlog", which: "service" });
   ctl({ cmd: "getlog", which: "agent" });
 }
@@ -3525,7 +3534,7 @@ function renderLogs() {
   if (save) save.setAttribute("aria-disabled", parts.length === 2 ? "false" : "true");
 }
 function saveLogs() {
-  const text = $("logOut")?.textContent || ""; if (!text) return;
+  const text = $("logOut")?.textContent || ""; if (!text || LOGS.of !== S.host?.id) return; // of another PC
   const name = "neiner-remote-" + (S.host?.name || "host").replace(/[^a-z0-9]+/gi, "-") + "-logs.txt";
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));

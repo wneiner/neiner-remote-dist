@@ -88,8 +88,19 @@ func (c *Clipboard) Set(s string) {
 	}
 }
 
+// SetNow is Set, and says whether it is there.
+func (c *Clipboard) SetNow(s string) bool {
+	if len(s) > 4<<20 {
+		s = s[:4<<20]
+	}
+	return c.do(clipItem{text: s, done: make(chan bool, 1)})
+}
+
 func (c *Clipboard) put(data map[uintptr][]byte) bool {
-	it := clipItem{data: data, done: make(chan bool, 1)}
+	return c.do(clipItem{data: data, done: make(chan bool, 1)})
+}
+
+func (c *Clipboard) do(it clipItem) bool {
 	select {
 	case c.set <- it:
 	case <-time.After(3 * time.Second):
@@ -166,9 +177,11 @@ func (c *Clipboard) loop() {
 				if ok = c.writeData(it.data); ok {
 					last = ""
 				}
-				it.done <- ok
 			} else if ok = c.write(it.text); ok {
 				last, lastOld = "t"+it.text, false
+			}
+			if it.done != nil {
+				it.done <- ok
 			}
 			if ok {
 				seq = clipSeq()

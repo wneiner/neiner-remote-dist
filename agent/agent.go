@@ -1651,8 +1651,9 @@ func (p *Peer) onCtl(b []byte) {
 			p.clipBuf.WriteString(m.Text)
 		}
 		if !m.More {
-			s.clip.Set(p.clipBuf.String())
+			text := p.clipBuf.String()
 			p.clipBuf.Reset()
+			go func() { p.sendCtl(map[string]any{"t": "clipset", "ok": s.clip.SetNow(text)}) }() // the viewer waits with V until it's there
 		}
 	case "keyframe":
 		requestKeyframe()
@@ -1863,7 +1864,7 @@ func runAgent(foreground bool) {
 				}
 				if m.Opts.Again && time.Since(time.Unix(0, st.stopped.Load())) < 30*time.Minute {
 					log.Printf("connect %s refused: the person at the PC ended it", sid)
-					go sig.Send(sid, map[string]any{"type": "error", "msg": "The person at that PC ended the session. Tap Retry to ask again."})
+					go sig.Send(sid, map[string]any{"type": "error", "final": true, "msg": "The person at that PC ended the session. Tap Retry to ask again."})
 					continue
 				}
 				mu.Lock()

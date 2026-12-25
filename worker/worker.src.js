@@ -38,8 +38,9 @@ self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("push", (e) => e.waitUntil((async () => {
   let m = {}; try { m = e.data.json(); } catch {}
   const open = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter((c) => c.visibilityState === "visible" && c.focused);
-  for (const c of open) c.postMessage({ nrPush: m }); // they're looking at the page: it says so itself
-  if (open.length && !m.test) return;
+  // They're looking at the page, so it says so itself. If it doesn't answer (signed out, say), a notification does.
+  const said = await Promise.all(open.map((c) => new Promise((r) => { const ch = new MessageChannel(); ch.port1.onmessage = () => r(true); setTimeout(() => r(false), 700); c.postMessage({ nrPush: m }, [ch.port2]); })));
+  if (said.includes(true) && !m.test) return;
   await self.registration.showNotification(m.title || "neiner//remote", {
     body: m.body || "", tag: m.tag || "nr", renotify: true, icon: "/icon-192.png", badge: "/badge.png", data: { host: m.host || "", kind: m.kind || "" },
     requireInteraction: m.kind === "help", vibrate: m.kind === "help" ? [200, 100, 200, 100, 400] : [120],
@@ -259,7 +260,7 @@ const hubCall = async (env, path, body) => {
 // Sends straight down the PC's line. False means use the mailbox.
 async function push(env, id, msg) {
   if (!env.HUB) return false;
-  try { return (await hubCall(env, "/push", { id, msg })).ok; } catch { return false; }
+  for (let i = 0; ; i++) try { return (await hubCall(env, "/push", { id, msg })).ok; } catch { if (i) return false; await sleep(250); } // a hiccup, not a PC without a line
 }
 async function toHost(env, id, msg) {
   if (!(await push(env, id, { msgs: [{ ...msg, age: 0 }], cmds: [] }))) await put(env.DB, "host:" + id, msg);
@@ -358,7 +359,10 @@ const pcName = async (db, id) => { const h = await db.prepare("SELECT COALESCE(N
 // "Tell me when it's back on" is asked for once and answered once.
 const BACK = "DELETE FROM watch WHERE host = ? RETURNING host";
 async function backOn(env, id, rows) {
-  if (rows.results?.length) await tell(env, { kind: "on", host: id, tag: "on-" + id, title: (await pcName(env.DB, id)) + " is back on", body: "You asked to be told. Tap to connect." });
+  if (!rows.results?.length) return;
+  const told = await tell(env, { kind: "on", host: id, tag: "on-" + id, title: (await pcName(env.DB, id)) + " is back on", body: "You asked to be told. Tap to connect." });
+  // Nobody could be reached just now: it stays asked for, until the next time this PC connects.
+  if (!told) await env.DB.prepare("INSERT INTO watch (host, created) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM subs) ON CONFLICT(host) DO NOTHING").bind(id, Date.now()).run();
 }
 
 // ---------------------------------------------------------------- authenticator codes (TOTP)
@@ -822,7 +826,7 @@ async function route(req, env, ctx) {
         if (!/^https:\/\//.test(bin_url)) return json({ error: "bin_url must be an https URL" }, 400);
         await db.prepare(
           "INSERT INTO release (id, version, sha256, sig, bin_url, updated) VALUES (1, ?1, ?2, ?3, ?4, ?5) " +
-          "ON CONFLICT(id) DO UPDATE SET version = ?1, sha256 = ?2, sig = ?3, bin_url = ?4, updated = ?5"
+          "ON CONFLICT(id) DO UPDATE SET version = ?1, sha256 = ?2, sig = ?3, bin_url = ?4, updated = ?5, manifest_url = NULL"
         ).bind(version, sha256, sig, bin_url, Date.now()).run();
         return json({ ok: true, version });
       }
@@ -901,7 +905,9 @@ async function route(req, env, ctx) {
         const hid = String(body.id).slice(0, 128), now = Date.now(), help = body.help === true;
         const n = (await db.prepare("SELECT COUNT(*) AS n FROM chat WHERE host = ? AND who <> 'me' AND created > ?").bind(hid, now - 60000).first()).n;
         if (n >= 30) return json({ error: "Too many messages at once. Wait a minute." }, 429);
-        await db.prepare("INSERT INTO chat (host, who, body, created) VALUES (?, ?, ?, ?)").bind(hid, help ? "help" : "them", text, now).run();
+        // The PC asks again when it didn't hear back, though the first one may have got here.
+        const twice = help && (await db.prepare("SELECT 1 FROM chat WHERE host = ? AND who = 'help' AND body = ? AND created > ?").bind(hid, text, now - 25000).first());
+        if (!twice) await db.prepare("INSERT INTO chat (host, who, body, created) VALUES (?, ?, ?, ?)").bind(hid, help ? "help" : "them", text, now).run();
         const name = await pcName(db, hid), alert = help ? { kind: "help", host: hid, tag: "help-" + hid, title: name + " asks for help", body: "Tap to answer, or connect right away." } : { kind: "chat", host: hid, tag: "chat-" + hid, title: name, body: text.slice(0, 300) };
         if (!help) { ctx.waitUntil(tell(env, alert).catch(() => {})); return json({ ok: true }); }
         return json({ ok: true, told: await tell(env, alert).catch(() => 0) }); // the person is waiting to hear whether it got through
