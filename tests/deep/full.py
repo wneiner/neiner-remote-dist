@@ -58,7 +58,7 @@ with sync_playwright() as p:
     g.evaluate("()=>{(MEDIA===vcanvas?vcanvas:video).focus()}"); g.keyboard.press('F3'); g.wait_for_timeout(500)
     g.evaluate("""([x,y])=>{const c=document.createElement('canvas');c.width=c.height=1;const g=c.getContext('2d',{willReadFrequently:true});window.__lat=[];let t0=0,last=null,sh=0;
       addEventListener('keydown',()=>{t0=performance.now()},true);
-      const px=()=>{const kx=mediaW()/S.info.outw||1;g.drawImage(MEDIA,x*(mediaW()/(S.info.w||mediaW())),y*(mediaH()/(S.info.h||mediaH())),1,1,0,0,1,1);return g.getImageData(0,0,1,1).data[0]>127};
+      const px=()=>{if(!mediaW())return false;const kx=mediaW()/S.info.outw||1;g.drawImage(MEDIA,x*(mediaW()/(S.info.w||mediaW())),y*(mediaH()/(S.info.h||mediaH())),1,1,0,0,1,1);return g.getImageData(0,0,1,1).data[0]>127};
       const f=()=>{if(!S.info){last=null;return requestAnimationFrame(f)}const v=px();if(last!==null&&v!==last&&t0){__lat.push(performance.now()-t0);t0=0}last=v;requestAnimationFrame(f)};f()}""",[PX,PY])
     n0=len(log()); front=[]
     for i in range(40):
