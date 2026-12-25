@@ -170,6 +170,9 @@ func (in *Injector) checkBlock() {
 	}
 	in.mu.Lock()
 	ours := time.Since(in.ownSAS) < 15*time.Second
+	if ours && time.Since(in.ownSAS) < 12*time.Second { // it goes back on for ours; soon after that it is the person there who wants out
+		in.ownSAS = time.Now().Add(-12 * time.Second)
+	}
 	if !ours {
 		in.blocked, in.blockedBy = false, ""
 	}

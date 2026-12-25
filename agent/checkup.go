@@ -253,10 +253,20 @@ func askClock(server string) (*float64, error) {
 func runFix(k string, cfg *Config) (string, error) {
 	log.Printf("fix: %s", k)
 	out, err := doFix(k, cfg)
-	if err == nil {
+	if err == nil && !(k == "cleanup" && stillFull()) {
 		clearProblem(map[string]string{"cleanup": "disk-C", "avupdate": "virus", "avon": "virus", "firewall": "firewall", "spooler": "printer", "clock": "clock"}[k])
 	}
 	return out, err
+}
+
+// stillFull goes by the same limit as the checkup: a cleanup that freed nothing solved nothing.
+func stillFull() bool {
+	for _, d := range driveFacts() {
+		if d.Letter == "C" {
+			return d.Free < 20 || d.Free < 60 && d.Free/d.Total < .08
+		}
+	}
+	return false
 }
 
 func doFix(k string, cfg *Config) (string, error) {
@@ -285,7 +295,7 @@ func doFix(k string, cfg *Config) (string, error) {
 		_, err := runPS(60*time.Second, `$ErrorActionPreference='Stop';Set-NetFirewallProfile -All -Enabled True`)
 		return said(err, "The firewall is on.", "Windows wouldn't turn it on")
 	case "spooler":
-		out, err := runPS(80*time.Second, `$ErrorActionPreference='Stop';Stop-Service Spooler -Force;Get-ChildItem "$env:windir\System32\spool\PRINTERS" -File -Force|Remove-Item -Force -ErrorAction SilentlyContinue;Start-Service Spooler`)
+		out, err := runPS(80*time.Second, `$ErrorActionPreference='Stop';try{Stop-Service Spooler -Force;Get-ChildItem "$env:windir\System32\spool\PRINTERS" -File -Force|Remove-Item -Force -ErrorAction SilentlyContinue}finally{Start-Service Spooler}`)
 		return said(err, "Stuck print jobs are gone and printing was restarted. Print it again.", "Printing couldn't be restarted. "+firstLine(out))
 	case "clock":
 		runPS(80*time.Second, `Set-Service w32time -StartupType Automatic;Start-Service w32time;Start-Sleep 1;w32tm /resync /force;if($LASTEXITCODE){w32tm /config /syncfromflags:manual /manualpeerlist:"time.windows.com,0x8 time.cloudflare.com,0x8" /update;Restart-Service w32time;Start-Sleep 2;w32tm /resync /force}`)

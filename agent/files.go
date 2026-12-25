@@ -29,29 +29,37 @@ var procImpersonateLoggedOnUser = windows.NewLazySystemDLL("advapi32.dll").NewPr
 // enforces that user's file ACLs instead of the agent's SYSTEM rights. This
 // keeps file read/write to what the signed-in person could do themselves: no
 // reading SYSTEM-only hives (SAM/SYSTEM), no writing into protected system dirs.
-// If no console token is available (already running as the user, or nobody is
-// signed in), f runs unchanged.
-func asUser(f func()) {
+// When it already runs as a person, f runs as it is. As SYSTEM with nobody to act for, or when
+// Windows won't let us, f does not run at all: it must never quietly get SYSTEM's rights instead.
+func asUser(f func()) error {
+	if !isSystem() {
+		f()
+		return nil
+	}
 	sid := windows.WTSGetActiveConsoleSessionId()
 	if sid == 0xFFFFFFFF {
-		f()
-		return
+		return errNoUser
 	}
 	var tok windows.Token
 	if err := windows.WTSQueryUserToken(sid, &tok); err != nil {
-		f()
-		return
+		return errNoUser
 	}
 	defer tok.Close()
 	runtime.LockOSThread() // impersonation is per-thread; don't let the runtime move us
 	defer runtime.UnlockOSThread()
-	if r, _, _ := procImpersonateLoggedOnUser.Call(uintptr(tok)); r == 0 {
-		f()
-		return
+	if r, _, e := procImpersonateLoggedOnUser.Call(uintptr(tok)); r == 0 {
+		log.Printf("acting as the person signed in: %v", e)
+		return errNoUser
 	}
 	defer windows.RevertToSelf()
 	f()
+	return nil
 }
+
+var isSystem = sync.OnceValue(func() bool {
+	tu, err := windows.GetCurrentProcessToken().GetTokenUser()
+	return err == nil && tu.User.Sid.IsWellKnown(windows.WinLocalSystemSid)
+})
 
 // userHome returns the profile folder of the user logged into the console session.
 func userHome() string {
@@ -116,6 +124,9 @@ func createNew(dir, name string) (*os.File, string, error) {
 func humanErr(err error) string {
 	if err == nil {
 		return ""
+	}
+	if errors.Is(err, errNoUser) {
+		return "Nobody is signed in on that PC, so its files can't be used yet"
 	}
 	var errno windows.Errno
 	if errors.As(err, &errno) {
@@ -314,12 +325,14 @@ func (fc *FileChannel) onMessage(m webrtc.DataChannelMessage) {
 		var f *os.File
 		var p string
 		var err error
-		asUser(func() { // create at the signed-in user's privilege, not SYSTEM's
+		if e := asUser(func() { // create at the signed-in user's privilege, not SYSTEM's
 			if err = os.MkdirAll(dir, 0o755); err != nil {
 				return
 			}
 			f, p, err = createNew(dir, cleanName(req.Put))
-		})
+		}); e != nil {
+			err = e
+		}
 		if err != nil {
 			fc.fail(req.ID, "Couldn't save the file: "+humanErr(err))
 			return
@@ -440,7 +453,9 @@ func (fc *FileChannel) list(p string, n int64) {
 	}
 	var des []os.DirEntry
 	var err error
-	asUser(func() { des, err = os.ReadDir(p) }) // list at the signed-in user's privilege
+	if e := asUser(func() { des, err = os.ReadDir(p) }); e != nil { // list at the signed-in user's privilege
+		err = e
+	}
 	if err != nil {
 		out["error"] = humanErr(err)
 	}
@@ -505,7 +520,9 @@ func (fc *FileChannel) sendJSON(v any) {
 func (fc *FileChannel) send(p string, id int64, cancel chan struct{}) {
 	var f *os.File
 	var err error
-	asUser(func() { f, err = os.Open(p) }) // read at the signed-in user's privilege, not SYSTEM's
+	if e := asUser(func() { f, err = os.Open(p) }); e != nil { // read at the signed-in user's privilege, not SYSTEM's
+		err = e
+	}
 	if err != nil {
 		fc.fail(id, humanErr(err))
 		return
@@ -534,16 +551,21 @@ func (fc *FileChannel) stream(name string, size int64, f io.Reader, id int64, ca
 	for {
 		n, err := f.Read(buf)
 		if n > 0 {
-			for fc.dc.BufferedAmount() > 4<<20 {
+			for still, was := time.Now(), fc.dc.BufferedAmount(); fc.dc.BufferedAmount() > 4<<20; {
+				if now := fc.dc.BufferedAmount(); now < was { // slow, but it moves
+					still, was = time.Now(), now
+				}
 				select {
 				case <-fc.low:
 				case <-fc.done:
 					return
 				case <-cancel:
 					return
-				case <-time.After(15 * time.Second):
-					fc.fail(id, "The download stalled. Please try again")
-					return
+				case <-time.After(time.Second):
+					if time.Since(still) > 20*time.Second {
+						fc.fail(id, "The download stalled. Please try again")
+						return
+					}
 				}
 			}
 			select {

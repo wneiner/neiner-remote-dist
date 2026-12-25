@@ -6,6 +6,7 @@ package main
 // and the helper's phone buzzes. The chat window opens so there's room to say what's wrong.
 
 import (
+	"bytes"
 	"log"
 	"os"
 	"path/filepath"
@@ -112,8 +113,21 @@ func publicDesktop() string {
 
 // helpIcons lists ours, whatever the helper was called when it was made.
 func helpIcons() []string {
-	m, _ := filepath.Glob(filepath.Join(publicDesktop(), "Get help*.lnk"))
+	all, _ := filepath.Glob(filepath.Join(publicDesktop(), "Get help*.lnk"))
+	var m []string
+	for _, p := range all { // "Get help with the printer" is somebody else's
+		if b, err := os.ReadFile(p); err == nil && (bytes.Contains(b, []byte("neiner-remote.exe")) || bytes.Contains(b, wide("neiner-remote.exe"))) {
+			m = append(m, p)
+		}
+	}
 	return m
+}
+
+func wide(s string) (b []byte) {
+	for i := 0; i < len(s); i++ {
+		b = append(b, s[i], 0)
+	}
+	return b
 }
 
 // hasHelpIcon is asked with every heartbeat, so it only looks now and then.

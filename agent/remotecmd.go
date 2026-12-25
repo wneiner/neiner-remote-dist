@@ -18,6 +18,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,9 +50,28 @@ var (
 	procWTSLogoffSession   = wtsapi.NewProc("WTSLogoffSession")
 )
 
+var (
+	doneMu   sync.Mutex
+	doneCmds []int64 // the last few hundred
+)
+
+func firstTime(id int64) bool {
+	doneMu.Lock()
+	defer doneMu.Unlock()
+	if slices.Contains(doneCmds, id) {
+		return false
+	}
+	doneCmds = append(doneCmds[max(0, len(doneCmds)-400):], id)
+	return true
+}
+
 func runTileCmds(cmds []tileCmd, sig *Signal, cfg *Config, st *Streamer) {
 	for _, c := range cmds {
 		c := c
+		if !firstTime(c.ID) {
+			log.Printf("tile cmd %d %s came twice, done once", c.ID, c.Cmd)
+			continue
+		}
 		var out string
 		var err error
 		if c.Cmd == "chat" { // quick, and messages must appear in the order they were written

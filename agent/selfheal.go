@@ -46,10 +46,9 @@ func signalServiceRestart() error {
 // restartRequests returns a channel that fires when an update asks the service to restart.
 func restartRequests() <-chan struct{} {
 	ch := make(chan struct{}, 1)
-	h, err := windows.CreateEvent(nil, 0, 0, windows.StringToUTF16Ptr(restartEventName))
-	if err != nil {
-		log.Printf("restart event: %v", err)
-		return ch
+	h := ownEvent(restartEventName, 0)
+	if h == 0 {
+		return ch // the watchdog task restarts the service instead
 	}
 	go func() {
 		if ev, _ := windows.WaitForSingleObject(h, windows.INFINITE); ev == windows.WAIT_OBJECT_0 {
@@ -106,7 +105,7 @@ func watchdogScript(server string) string {
 		"if ((Test-Path $pend) -and (Test-Path $old)) {",
 		"  $n = [int](Get-Content $ticks)",
 		"  $up = $false",
-		"  try { [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; $up = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 -Uri ($server + '/')).StatusCode -eq 200 } catch { }",
+		"  try { [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; $up = (Invoke-WebRequest -UseBasicParsing -TimeoutSec 20 -Uri ($server + '/up')).StatusCode -eq 200 } catch { }", // it can take a check-in, not just show a page
 		"  if ($up) { $n++; Set-Content $ticks $n }",
 		"} else { Remove-Item $ticks -Force }",
 		"if ($n -ge 4 -and (Test-Path $pend)) {",
@@ -115,9 +114,14 @@ func watchdogScript(server string) string {
 		"  Stop-Service $svc -Force",
 		"  Get-Process neiner-remote | Stop-Process -Force",
 		"  Start-Sleep 2",
-		"  Copy-Item $old $exe -Force",
+		"  $tmp = $exe + '.back'",
+		"  Copy-Item $old $tmp -Force",
+		"  $want = (Get-FileHash $old).Hash",
+		"  if ($want -and (Get-FileHash $tmp).Hash -eq $want) { Move-Item $tmp $exe -Force }",
+		"  if ($want -and (Get-FileHash $exe).Hash -eq $want) {", // only a version that is really back ends this; anything else is tried again
 		"  Set-Content $rb ('rolled back ' + $what + ' at ' + (Get-Date -Format s))",
 		"  Remove-Item $pend, $ticks -Force",
+		"  } else { L 'putting the old version back did not work, trying again' }",
 		"}",
 		"$s = Get-Service $svc",
 		"if ($s -and $s.Status -ne 'Running' -and $s.Status -ne 'StartPending') { L ('service ' + $s.Status + ', starting'); Start-Service $svc }",

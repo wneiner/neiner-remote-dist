@@ -17,6 +17,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -78,30 +79,84 @@ func httpGetAuth(url, key string, timeout time.Duration) (*http.Response, error)
 	return (&http.Client{Timeout: timeout}).Do(req)
 }
 
+// publishedNow is what is offered right now, with its signature checked. nil: nothing is.
+func publishedNow(cfg *Config) (*manifest, error) {
+	pub, err := base64.StdEncoding.DecodeString(strings.TrimSpace(cfg.UpdatePubKey))
+	if err != nil || len(pub) != ed25519.PublicKeySize {
+		return nil, fmt.Errorf("bad update_pubkey")
+	}
+	resp, err := httpGetAuth(strings.TrimRight(cfg.Server, "/")+"/api/agent/manifest", cfg.key(), 20*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil // no release published
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("manifest http %d", resp.StatusCode)
+	}
+	var m manifest
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&m); err != nil {
+		return nil, err
+	}
+	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(m.Sig))
+	if err != nil {
+		return nil, fmt.Errorf("bad signature encoding")
+	}
+	if !ed25519.Verify(ed25519.PublicKey(pub), updateMsg(m.Version, m.SHA256), sig) {
+		return nil, fmt.Errorf("update signature INVALID for %s - refusing", m.Version)
+	}
+	return &m, nil
+}
+
+func updatePending() bool {
+	_, err := os.Stat(updatePendingPath())
+	return err == nil
+}
+
+var (
+	errWithdrawn = errors.New("it isn't offered any more")
+	updStagedSHA string // what was staged, to look at once more before it takes over
+)
+
+// stillGood looks again right before the switch: a session may have held it up for hours, and what was offered
+// then may have been taken back, or the file may not be what it was.
+func stillGood(cfg *Config) error {
+	m, err := publishedNow(cfg)
+	if err != nil {
+		return err
+	}
+	if m == nil || m.Version != updStagedVersion || !strings.EqualFold(strings.TrimSpace(m.SHA256), updStagedSHA) {
+		return errWithdrawn
+	}
+	f, err := os.Open(stagePath())
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), updStagedSHA) {
+		return errors.New("the file changed since it was checked")
+	}
+	return nil
+}
+
 // checkAndStage fetches the manifest and, if it names a newer validly-signed
 // version, downloads the binary next to the installed one, verifies its hash and starts it once.
 // It never touches the installed exe. Returns the staged version, or "" if none.
 func checkAndStage(cfg *Config, forced bool) (string, error) {
-	pub, err := base64.StdEncoding.DecodeString(strings.TrimSpace(cfg.UpdatePubKey))
-	if err != nil || len(pub) != ed25519.PublicKeySize {
-		return "", fmt.Errorf("bad update_pubkey")
+	if updatePending() {
+		return "", nil // this version hasn't proven itself yet. Until then the one before it stays the one to go back to
+	}
+	m, err := publishedNow(cfg)
+	if err != nil || m == nil {
+		return "", err
 	}
 	base := strings.TrimRight(cfg.Server, "/")
-	resp, err := httpGetAuth(base+"/api/agent/manifest", cfg.key(), 20*time.Second)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return "", nil // no release published
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("manifest http %d", resp.StatusCode)
-	}
-	var m manifest
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 8192)).Decode(&m); err != nil {
-		return "", err
-	}
 	if !versionGreater(m.Version, version) {
 		return "", nil // not newer
 	}
@@ -110,13 +165,6 @@ func checkAndStage(cfg *Config, forced bool) (string, error) {
 	}
 	if b := getUpdBlock(); b != nil && b.V == m.Version && !forced && time.Now().Before(b.Again) {
 		return "", nil // it didn't run here
-	}
-	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(m.Sig))
-	if err != nil {
-		return "", fmt.Errorf("bad signature encoding")
-	}
-	if !ed25519.Verify(ed25519.PublicKey(pub), updateMsg(m.Version, m.SHA256), sig) {
-		return "", fmt.Errorf("update signature INVALID for %s - refusing", m.Version)
 	}
 	binResp, err := httpGetAuth(base+"/api/agent/bin", cfg.key(), 30*time.Minute)
 	if err != nil {
@@ -138,7 +186,10 @@ func checkAndStage(cfg *Config, forced bool) (string, error) {
 		os.Remove(stage)
 		return "", err
 	}
-	f.Close()
+	if err := errors.Join(f.Sync(), f.Close()); err != nil {
+		os.Remove(stage)
+		return "", err
+	}
 	if got := hex.EncodeToString(h.Sum(nil)); !strings.EqualFold(got, strings.TrimSpace(m.SHA256)) {
 		os.Remove(stage)
 		return "", fmt.Errorf("downloaded hash mismatch - refusing (%s)", m.Version)
@@ -150,6 +201,7 @@ func checkAndStage(cfg *Config, forced bool) (string, error) {
 		return "", nil
 	}
 	_ = os.Remove(updBlockPath())
+	updStagedSHA = strings.TrimSpace(m.SHA256)
 	return m.Version, nil
 }
 
@@ -170,20 +222,28 @@ func applyStaged() error {
 	if _, err := os.Stat(stage); err != nil {
 		return fmt.Errorf("no staged binary: %w", err)
 	}
+	// Something has to be there to undo it, and it has to know what is going on before anything moves.
+	if _, err := os.Stat(watchdogScriptPath()); err != nil {
+		if err := installWatchdog(); err != nil {
+			return fmt.Errorf("no watchdog to undo it: %w", err)
+		}
+	}
+	_ = os.Remove(filepath.Join(dataDir, "nr-update-ticks"))
+	if err := os.WriteFile(updatePendingPath(), []byte(version+" -> "+updStagedVersion), 0o644); err != nil {
+		return fmt.Errorf("note the update: %w", err)
+	}
 	// Windows lets a running exe be renamed, so swap in place: the running build
 	// becomes .old, the staged one becomes neiner-remote.exe. No stop/start script.
 	_ = os.Remove(old)
 	if err := rename(target, old); err != nil {
+		_ = os.Remove(updatePendingPath())
 		return fmt.Errorf("move running exe aside: %w", err)
 	}
 	if err := rename(stage, target); err != nil {
 		_ = rename(old, target)
+		_ = os.Remove(updatePendingPath())
 		return fmt.Errorf("move new exe in: %w", err)
 	}
-	// Pending marker: the watchdog rolls back to .old if the new build doesn't check
-	// in while the server is reachable (see selfheal.go).
-	_ = os.Remove(filepath.Join(dataDir, "nr-update-ticks"))
-	_ = os.WriteFile(updatePendingPath(), []byte(version+" -> "+updStagedVersion), 0o644)
 	// Ask the service to exit as a failure; Windows' recovery policy restarts it
 	// within seconds on the new exe. The watchdog task is the backstop.
 	if err := signalServiceRestart(); err != nil {
@@ -201,6 +261,10 @@ func updateRolledBackPath() string { return filepath.Join(dataDir, "nr-rolledbac
 func confirmUpdate() {
 	if b, err := os.ReadFile(updatePendingPath()); err == nil {
 		_ = os.Remove(updatePendingPath())
+		if !strings.HasSuffix(strings.TrimSpace(string(b)), "-> "+version) {
+			log.Printf("update didn't take (%s), still %s", strings.TrimSpace(string(b)), version)
+			return
+		}
 		_ = os.Remove(updateRolledBackPath())
 		log.Printf("update confirmed (%s)", strings.TrimSpace(string(b)))
 	}
@@ -237,6 +301,14 @@ func updateManager(cfg *Config, st *Streamer) {
 	var lastCheck time.Time
 	for {
 		if updStagedVersion != "" && st.viewers.Load() == 0 {
+			if err := stillGood(cfg); err != nil {
+				log.Printf("update: %s is not installed: %v", updStagedVersion, err)
+				os.Remove(stagePath())
+				updStagedVersion = ""
+				theTray.SetStatus("Ready")
+				time.Sleep(20 * time.Second)
+				continue
+			}
 			theTray.SetStatus("Updating…")
 			theTray.Balloon("neiner//remote", "Installing the latest update. This takes a few seconds and needs nothing from you.")
 			writeUpdatedMarker(updStagedVersion) // the next startup announces success

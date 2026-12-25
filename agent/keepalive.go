@@ -25,6 +25,7 @@ const agentAliveEvent = `Global\NeinerRemoteAgentAlive`
 const (
 	stuckSelf    = 4 * time.Minute // longer than any wait the loop makes on purpose
 	stuckService = 6 * time.Minute
+	stuckStart   = 5 * time.Minute // from its start to the first sign of life
 )
 
 var (

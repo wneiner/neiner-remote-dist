@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/eventlog"
 	"golang.org/x/sys/windows/svc/mgr"
 )
 
@@ -88,6 +90,10 @@ func serviceRunning() bool {
 
 const uninstallKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NeinerRemote`
 
+const sasPolicy = `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`
+
+func sasBefore() string { return filepath.Join(dataDir, "nr-sas-before") }
+
 // checkServer makes one authenticated request to the Worker. Returns a friendly error.
 func checkServer(cfg *Config) error {
 	cl := &http.Client{Timeout: 15 * time.Second}
@@ -139,7 +145,7 @@ func install(server, key, name, helper, code string) (string, error) {
 		if cfg.Server == "" {
 			cfg.Server = defaultServer
 		}
-		if code == "" {
+		if code == "" && isAdmin() { // asked once, after Windows' question
 			code = askCode()
 		}
 	} else if server == "" || key == "" {
@@ -178,7 +184,7 @@ func install(server, key, name, helper, code string) (string, error) {
 	}
 	cfg.ID = ""
 	cfg.normalize()
-	if cfg.Key == "" && code == "" {
+	if cfg.Key == "" && code == "" && isAdmin() {
 		return "", errors.New("Setup needs a setup code. Please download the installer again from the link you were sent.")
 	}
 	if cfg.Key != "" && cfg.placeholderProblem() {
@@ -202,6 +208,12 @@ func install(server, key, name, helper, code string) (string, error) {
 	if cfg.Key == "" {
 		if err := enroll(cfg, code, name != ""); err != nil {
 			return "", err
+		}
+		// This PC's earlier key has just stopped working. If anything goes wrong from here on, the version that is
+		// installed must still get in.
+		if err := saveConfig(cfg); err != nil {
+			log.Printf("install: write config: %v", err)
+			return "", fmt.Errorf("Setup couldn't save its settings. Restart the PC and try again, or call %s.", cfg.Helper)
 		}
 	}
 	if err := checkServer(cfg); err != nil {
@@ -234,6 +246,12 @@ func install(server, key, name, helper, code string) (string, error) {
 
 	// 3. allow software Ctrl+Alt+Del from services
 	if k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, registry.SET_VALUE|registry.WOW64_64KEY); err == nil {
+		if r, err := registry.OpenKey(registry.LOCAL_MACHINE, sasPolicy, registry.QUERY_VALUE|registry.WOW64_64KEY); err == nil {
+			if v, _, err := r.GetIntegerValue("SoftwareSASGeneration"); err == nil && v != 1 { // somebody chose this: put back when we go
+				os.WriteFile(sasBefore(), []byte(strconv.FormatUint(v, 10)), 0o600)
+			}
+			r.Close()
+		}
 		k.SetDWordValue("SoftwareSASGeneration", 1)
 		k.Close()
 	}
@@ -282,6 +300,13 @@ func install(server, key, name, helper, code string) (string, error) {
 func keepForRollback(target string) {
 	if _, err := os.Stat(target); err != nil {
 		return
+	}
+	if _, err := os.Stat(updatePendingPath()); err == nil {
+		if _, err := os.Stat(target + ".old"); err == nil { // what is installed hasn't proven itself: the one before it stays the one to go back to
+			_ = os.WriteFile(updatePendingPath(), []byte("the last one that worked -> "+version), 0o644)
+			_ = os.Remove(filepath.Join(dataDir, "nr-update-ticks"))
+			return
+		}
 	}
 	from := "an older version"
 	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, uninstallKey, registry.QUERY_VALUE|registry.WOW64_64KEY); err == nil {
@@ -433,7 +458,12 @@ func uninstall() error {
 	exec.Command(sys32("netsh.exe"), "advfirewall", "firewall", "delete", "rule", "name=NEINER REMOTE").Run()
 	registry.DeleteKey(registry.LOCAL_MACHINE, uninstallKey)
 	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, registry.SET_VALUE|registry.WOW64_64KEY); err == nil {
-		k.DeleteValue("SoftwareSASGeneration")
+		b, _ := os.ReadFile(sasBefore())
+		if v, err := strconv.ParseUint(string(b), 10, 32); err == nil {
+			k.SetDWordValue("SoftwareSASGeneration", uint32(v))
+		} else {
+			k.DeleteValue("SoftwareSASGeneration")
+		}
 		k.Close()
 	}
 	for _, p := range helpIcons() {
@@ -498,6 +528,19 @@ type service struct{}
 
 func runService() {
 	permErr := secureDataDir()
+	for i := 0; i < 5 && permErr != nil; i++ { // a virus scanner in the way, usually
+		time.Sleep(2 * time.Second)
+		permErr = secureDataDir()
+	}
+	if permErr != nil && !(lockedDown(dataDir) && trustedOwner(configPath)) {
+		// Somebody without rights could write our settings, so nothing in there may be followed. Windows and the
+		// watchdog start the service again, and it looks again.
+		if l, err := eventlog.Open(serviceName); err == nil {
+			l.Error(1, "neiner//remote didn't start: its data folder can't be protected: "+permErr.Error())
+			l.Close()
+		}
+		os.Exit(1)
+	}
 	setupLog("service")
 	log.Printf("service %s starting", version)
 	if permErr != nil {
@@ -555,19 +598,15 @@ func sessionLoop(stop chan struct{}) {
 	var proc windows.Handle
 	var procSession uint32 = 0xFFFFFFFF
 	// Manual-reset event the agent waits on to shut down cleanly (bye to viewers, unblock input).
-	stopEv, err := windows.CreateEvent(nil, 1, 0, windows.StringToUTF16Ptr(agentStopEvent))
-	if err != nil {
-		log.Printf("agent stop event: %v", err)
-	} else {
+	stopEv := ownEvent(agentStopEvent, 1)
+	if stopEv != 0 {
 		defer windows.CloseHandle(stopEv)
 	}
-	aliveH, err := windows.CreateEvent(nil, 0, 0, windows.StringToUTF16Ptr(agentAliveEvent)) // resets itself
-	if err != nil {
-		log.Printf("agent alive event: %v", err)
-	} else {
+	aliveH := ownEvent(agentAliveEvent, 0) // resets itself
+	if aliveH != 0 {
 		defer windows.CloseHandle(aliveH)
 	}
-	seen, silent := false, 0 // rounds of a second without a sign of life; only counted once there was one
+	seen, silent, mute := false, 0, 0 // silent: rounds of a second without a sign of life. mute: agents in a row that never gave one
 	kill := func() {
 		if proc != 0 {
 			if stopEv != 0 {
@@ -602,9 +641,13 @@ func sessionLoop(stop chan struct{}) {
 		}
 		if aliveH != 0 {
 			if ev, _ := windows.WaitForSingleObject(aliveH, 0); ev == windows.WAIT_OBJECT_0 {
-				seen, silent = true, 0
+				seen, silent, mute = true, 0, 0
 			} else if silent++; alive && seen && silent > int(stuckService/time.Second) {
 				log.Printf("agent hangs: no sign of life for %v, replacing it", stuckService)
+				alive = false
+			} else if alive && !seen && mute < 3 && silent > int(stuckStart/time.Second) { // not forever: maybe it just can't tell us
+				mute++
+				log.Printf("agent never got going in %v, replacing it", stuckStart)
 				alive = false
 			}
 		}

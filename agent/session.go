@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,34 @@ var errNoUser = errors.New("nobody is signed in")
 
 // consoleUserToken returns the primary token of the user signed in at the console.
 // errNoUser means the PC is at the sign-in screen.
+// ownEvent makes a named event that only SYSTEM may use. Anybody can put an event of that name there first, and
+// then it would be theirs: such a one is not used. 0 when there is none to be had.
+func ownEvent(name string, manual uint32) windows.Handle {
+	sd, err := windows.SecurityDescriptorFromString("O:SYG:SYD:P(A;;GA;;;SY)")
+	if err != nil {
+		return 0
+	}
+	sa := &windows.SecurityAttributes{SecurityDescriptor: sd}
+	sa.Length = uint32(unsafe.Sizeof(*sa))
+	h, err := windows.CreateEvent(sa, manual, 0, windows.StringToUTF16Ptr(name))
+	if h == 0 {
+		log.Printf("event %s: %v", name, err)
+		return 0
+	}
+	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) { // of a service that is on its way out, or somebody else's
+		sd, err := windows.GetSecurityInfo(h, windows.SE_KERNEL_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+		if err == nil {
+			if o, _, e := sd.Owner(); e == nil && (o.IsWellKnown(windows.WinLocalSystemSid) || o.IsWellKnown(windows.WinBuiltinAdministratorsSid)) {
+				return h
+			}
+		}
+		log.Printf("event %s belongs to somebody else, going without", name)
+		windows.CloseHandle(h)
+		return 0
+	}
+	return h
+}
+
 func consoleUserToken() (windows.Token, error) {
 	var tok windows.Token
 	err := windows.WTSQueryUserToken(windows.WTSGetActiveConsoleSessionId(), &tok)

@@ -79,7 +79,7 @@ func TestJudge(t *testing.T) {
 	want("crashing app", win(`{"apps":[{"n":"OUTLOOK.EXE","c":5}]}`), "apps", "warn", "OUTLOOK.EXE keeps", "")
 	want("app crashed once", win(`{"apps":[{"n":"a.exe","c":1}]}`), "apps", "", "", "")
 	want("failing drive", hw(`{"n":1,"disks":[{"n":"WD","h":"Warning"}]}`), "drive", "bad", "failing", "")
-	want("drive that won't say", hw(`{"n":1,"disks":[{"n":"Virtual","h":"Unknown"}]}`), "drive", "ok", "healthy", "")
+	want("drive that won't say", hw(`{"n":1,"disks":[{"n":"Virtual","h":"Unknown"}]}`), "drive", "ok", "don't say", "")
 	want("worn battery", hw(`{"n":1,"bat":31}`), "battery", "warn", "worn out", "")
 	want("no battery", hw(`{"n":1}`), "battery", "", "", "")
 	want("stuck jobs", prn(`{"jobs":3}`), "printer", "warn", "3 print jobs stuck", "spooler")

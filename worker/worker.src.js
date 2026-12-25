@@ -54,7 +54,7 @@ self.addEventListener("notificationclick", (e) => {
     const tabs = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const tab = tabs.find((c) => c.focused) || tabs.find((c) => c.visibilityState === "visible") || tabs[0];
     if (tab) try { await tab.focus(); tab.postMessage({ nrGo: { go, host } }); return; } catch {}
-    await self.clients.openWindow(go ? "/#" + (go === "connect" ? "host" : go) + "=" + encodeURIComponent(host) : "/");
+    await self.clients.openWindow(go ? "/#" + go + "=" + encodeURIComponent(host) : "/");
   })());
 });`;
 const json = (v, status = 200) =>
@@ -233,11 +233,13 @@ export class Hub {
     if (m?.t !== "hb") return;
     try { // a hiccup in the database must not cost the PC its line; the next heartbeat makes up for it
       await saveHost(this.env.DB, id, m.name, m.info, ip, own).run();
+      ws.send('{"msgs":[],"cmds":[],"ok":true}'); // it is on record: only now may a new version call itself working
       if (m.first) { const me = await setting(this.env.DB, "me"); if (me?.name) ws.send(JSON.stringify({ msgs: [], cmds: [], helper: me.name })); }
       if (m.first) await backOn(this.env, id, await this.env.DB.prepare(BACK).bind(id).all());
       for (let more = m.first ? 6 : 0; more > 0; more--) { // just connected: hand over whatever was waiting
         const { msgs, cmds } = await waiting(this.env.DB, id);
-        if (msgs.length || cmds.length) ws.send(JSON.stringify({ msgs, cmds }));
+        if (msgs.length || cmds.length) try { ws.send(JSON.stringify({ msgs, cmds })); }
+        catch (e) { if (cmds.length) await this.env.DB.batch(cmds.map((c) => this.env.DB.prepare("UPDATE cmds SET status = 'queued' WHERE id = ? AND status = 'sent'").bind(c.id))); throw e; } // the line closed: they go with the next one
         if (cmds.length < 5 && msgs.length < 50) break;
       }
     } catch (e) { console.error("heartbeat", id, e?.stack || e); }
@@ -283,7 +285,7 @@ const saveHost = (db, id, name, info, ip, own, poll) => db
   .bind(id, (typeof name === "string" && name.trim() || id).slice(0, 80), packInfo(info), Date.now(), ip || "", own ? 1 : 0, poll ? 1 : 0);
 // Commands wait up to ten minutes for a PC to come back, but restarting, shutting down or signing
 // someone out only makes sense right now, not when the PC happens to turn up later.
-const CMDS = "UPDATE cmds SET status = 'sent' WHERE id IN (SELECT id FROM cmds WHERE host = ?1 AND status = 'queued' AND created > ?2 - CASE WHEN cmd IN ('reboot', 'shutdown', 'logoff', 'lock', 'kill', 'end', 'fix', 'programs', 'history', 'checkup') THEN 60000 ELSE 600000 END ORDER BY id LIMIT 5) RETURNING id, cmd, arg";
+const CMDS = "UPDATE cmds SET status = 'sent' WHERE id IN (SELECT id FROM cmds WHERE host = ?1 AND status = 'queued' AND created > ?2 - CASE WHEN cmd IN ('reboot', 'shutdown', 'logoff', 'lock', 'kill', 'end', 'fix', 'programs', 'history', 'checkup', 'peek', 'captest', 'stats', 'processes', 'services') THEN 60000 ELSE 600000 END ORDER BY id LIMIT 5) RETURNING id, cmd, arg";
 async function waiting(db, id) {
   const [mail, cmds] = await db.batch([db.prepare(CLAIM).bind("host:" + id), db.prepare(CMDS).bind(id, Date.now())]);
   return { msgs: claimed(mail.results), cmds: cmds.results };
@@ -336,8 +338,8 @@ async function sealFor(sub, text) {
   return join(salt, new Uint8Array([0, 0, 16, 0, 65]), ours, body);
 }
 // Sends one alert to every device that wants them. Returns how many took it.
-async function tell(env, m) {
-  const db = env.DB, { results } = await db.prepare("SELECT endpoint, p256dh, auth FROM subs ORDER BY created DESC LIMIT 10").all();
+async function tell(env, m, only) {
+  const db = env.DB, results = (await db.prepare("SELECT endpoint, p256dh, auth FROM subs ORDER BY created DESC LIMIT 10").all()).results.filter((s) => !only || s.endpoint === only);
   if (!results.length) return 0;
   const text = JSON.stringify(m), gone = [];
   const sent = await Promise.all(results.map(async (s) => {
@@ -453,7 +455,8 @@ const housekeeping = (db, now = Date.now()) => db.batch([
 ]);
 
 // A call for help is over once somebody connects, writes back or waves it off, on any device.
-const answered = (db, id) => db.prepare("UPDATE chat SET who = 'them' WHERE host = ? AND who = 'help'").bind(id).run();
+// upto: the last one they could have seen. One that came in since stays open.
+const answered = (db, id, upto) => db.prepare("UPDATE chat SET who = 'them' WHERE host = ?1 AND who = 'help' AND id <= ?2").bind(id, Number(upto) || 9e15).run();
 
 // Queues a tile command and nudges the PC's open check-in, so it runs in about 2 s instead of
 // waiting for the next one. Agents ignore a message without a session id, old ones included.
@@ -461,8 +464,12 @@ const answered = (db, id) => db.prepare("UPDATE chat SET who = 'them' WHERE host
 async function queueCmd(env, host, cmd, arg) {
   const db = env.DB, r = await db.prepare("INSERT INTO cmds (host, cmd, arg, status, created) SELECT ?1, ?2, ?3, 'queued', ?4 WHERE EXISTS (SELECT 1 FROM hosts WHERE id = ?1) RETURNING id").bind(host, cmd, arg, Date.now()).first();
   if (!r) return 0;
-  if (await push(env, host, { msgs: [], cmds: [{ id: r.id, cmd, arg }] })) await db.prepare("UPDATE cmds SET status = 'sent' WHERE id = ? AND status = 'queued'").bind(r.id).run();
-  else await put(db, "host:" + host, { t: "wake" });
+  // Claimed before it is sent, like everywhere else: a PC that connects in this very moment can't get it twice.
+  if (!(await db.prepare("UPDATE cmds SET status = 'sent' WHERE id = ? AND status = 'queued' RETURNING id").bind(r.id).first())) return r.id;
+  const msg = { msgs: [], cmds: [{ id: r.id, cmd, arg }] };
+  if (await push(env, host, msg)) return r.id;
+  await db.prepare("UPDATE cmds SET status = 'queued' WHERE id = ? AND status = 'sent'").bind(r.id).run();
+  await put(db, "host:" + host, { t: "wake" });
   return r.id;
 }
 
@@ -591,6 +598,7 @@ async function route(req, env, ctx) {
     if (p === "/term-6.0.0.js") return new Response(TERM_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
     if (p === "/sw.js") return new Response(SW, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" } });
     if (p.startsWith("/get/") && env.DB && (req.method === "GET" || req.method === "HEAD")) { await ensureSchema(env.DB); return getPage(req, env, env.DB, p); }
+    if (p === "/up") { try { await env.DB.prepare("SELECT 1").first(); return new Response("ok", { headers: { "cache-control": "no-store" } }); } catch { return new Response("no", { status: 503 }); } }
     if (!p.startsWith("/api/")) return new Response("not found", { status: 404 });
     if (!env.DB) return json({ error: "D1 binding DB is missing" }, 500);
     if (!env.ADMIN_PASSWORD || !env.HOST_KEY) return json({ error: "ADMIN_PASSWORD and HOST_KEY must be set" }, 500);
@@ -653,7 +661,7 @@ async function route(req, env, ctx) {
       if (p === "/api/hosts") {
         if (Math.random() < 0.05) ctx.waitUntil(housekeeping(db).catch(() => {}));
         const { results } = await db.prepare("SELECT id, name, alias, info, last_seen, ip, gap_n, gap_from, gap_at, (SELECT MAX(c.id) FROM chat c WHERE c.host = hosts.id AND c.who <> 'me') AS chat, " +
-          "(SELECT MAX(c.created) FROM chat c WHERE c.host = hosts.id AND c.who = 'help' AND c.created > ?) AS help, (SELECT 1 FROM watch w WHERE w.host = hosts.id) AS watch FROM hosts ORDER BY COALESCE(NULLIF(alias,''), name) COLLATE NOCASE").bind(Date.now() - 86400000).all();
+          "(SELECT MAX(c.created) FROM chat c WHERE c.host = hosts.id AND c.who = 'help' AND c.created > ?1) AS help, (SELECT MAX(c.id) FROM chat c WHERE c.host = hosts.id AND c.who = 'help') AS help_id, (SELECT 1 FROM watch w WHERE w.host = hosts.id) AS watch FROM hosts ORDER BY COALESCE(NULLIF(alias,''), name) COLLATE NOCASE").bind(Date.now() - 86400000).all();
         const now = Date.now();
         for (const h of results) h.info = parseInfo(h.info);
         await markOnline(env, results);
@@ -662,7 +670,7 @@ async function route(req, env, ctx) {
           me: await helperName(env, db),
           hosts: results.map((h) => {
             const age = Math.max(0, now - h.last_seen);
-            return { id: h.id, name: (h.alias && h.alias.trim()) || h.name, realName: h.name, info: h.info, online: age < ONLINE_MS, age, chat: h.chat || 0, help: h.help ? Math.max(0, now - h.help) : undefined, watch: !!h.watch, drops: shaky.includes(h) ? { n: h.gap_n, for: now - h.gap_from, too: shaky.filter((x) => x !== h && x.ip && x.ip === h.ip).map(label).slice(0, 3) } : undefined, wake: age >= ONLINE_MS && wakers(results, h, now).length > 0 };
+            return { id: h.id, name: (h.alias && h.alias.trim()) || h.name, realName: h.name, info: h.info, online: age < ONLINE_MS, age, chat: h.chat || 0, help: h.help ? Math.max(0, now - h.help) : undefined, helpId: h.help ? h.help_id : undefined, watch: !!h.watch, drops: shaky.includes(h) ? { n: h.gap_n, for: now - h.gap_from, too: shaky.filter((x) => x !== h && x.ip && x.ip === h.ip).map(label).slice(0, 3) } : undefined, wake: age >= ONLINE_MS && wakers(results, h, now).length > 0 };
           }),
         });
       }
@@ -715,7 +723,7 @@ async function route(req, env, ctx) {
         if (body.act === "off") await db.prepare("DELETE FROM subs WHERE endpoint = ?").bind(e).run();
         if (body.act === "test") {
           if (!(await mayTry(db, "alerttest", 10))) return json({ error: "That's a lot of tests. Wait a few minutes." }, 429);
-          return json({ told: await tell(env, { kind: "test", test: true, tag: "test", title: "Alerts work", body: "This is how you'll hear about it when someone needs help." }) });
+          return json({ told: await tell(env, { kind: "test", test: true, tag: "test", title: "Alerts work", body: "This is how you'll hear about it when someone needs help." }, e) });
         }
         return json({ key: (await getVapid(db)).pub, on: !!(e && (await db.prepare("SELECT 1 FROM subs WHERE endpoint = ?").bind(e).first())) });
       }
@@ -727,7 +735,7 @@ async function route(req, env, ctx) {
       }
       if (p === "/api/hosts/chat") {
         const hid = String(body.id || ""), text = String(body.text || "").trim().slice(0, 1000);
-        if (text || body.seen) await answered(db, hid);
+        if (body.seen) await answered(db, hid, body.upto);
         if (text) {
           const h = await db.prepare("SELECT id, info, last_seen FROM hosts WHERE id = ?").bind(hid).first();
           if (h && Date.now() - h.last_seen >= ONLINE_MS) await markOnline(env, [h]);
@@ -737,6 +745,7 @@ async function route(req, env, ctx) {
           const canChat = v[0] > 0 || v[1] > 3 || (v[1] === 3 && v[2] >= 15);
           await db.prepare("INSERT INTO chat (host, who, body, created) VALUES (?, 'me', ?, ?)").bind(hid, text, Date.now()).run();
           await queueCmd(env, hid, canChat ? "chat" : "message", text);
+          await answered(db, hid);
         }
         const { results } = await db.prepare("SELECT id, who, body, created FROM chat WHERE host = ?1 AND id > ?2 ORDER BY id DESC LIMIT 100").bind(hid, Number(body.after) || 0).all();
         return json({ msgs: results.reverse() });
@@ -827,7 +836,6 @@ async function route(req, env, ctx) {
           if (age >= ONLINE_MS) return json({ error: "offline", age }, 409);
           await put(db, "host:" + id, msg);
         }
-        ctx.waitUntil(answered(db, id).catch(() => {}));
         return json({ sid, sidTok: await sidToken(env, sid) });
       }
       if (p === "/api/client/send") {

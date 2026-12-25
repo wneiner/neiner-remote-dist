@@ -1224,7 +1224,7 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
             release_video();
             return -1;
         }
-    } else if (MFCreateDXGIDeviceManager(&S.devToken, &S.devmgr), S.devmgr->ResetDevice(S.dev, S.devToken), !try_encoders(true)) {
+    } else if (FAILED(MFCreateDXGIDeviceManager(&S.devToken, &S.devmgr)) || !S.devmgr || FAILED(S.devmgr->ResetDevice(S.dev, S.devToken)) || !try_encoders(true)) {
         D3D11_TEXTURE2D_DESC sd = nd;
         sd.Usage = D3D11_USAGE_STAGING; sd.BindFlags = 0; sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         if (FAILED(hr = S.dev->CreateTexture2D(&sd, nullptr, &S.staging)) || !try_encoders(false)) {

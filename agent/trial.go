@@ -41,7 +41,7 @@ func doTrial() {
 	}
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 	resp.Body.Close()
-	if resp.StatusCode >= http.StatusInternalServerError {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound { // 404: nothing published
 		fmt.Println(trialNet + resp.Status)
 		os.Exit(1)
 	}

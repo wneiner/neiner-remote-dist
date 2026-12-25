@@ -123,6 +123,7 @@ with sync_playwright() as p:
     g.wait_for_timeout(1000); y0=(R[1]+R[3])//2; print('   banner lets the mouse through:',bool(u32.GetWindowLongW(bw,-20)&0x20),'| there:',name(at(R[0]+60,y0)))
     out=person(f'm {R[0]+60} {y0};d;'+';'.join(f'm {R[0]+60-k*15} {y0+k*20}' for k in range(1,11))+';u'); Q=(ctypes.c_long*4)(); u32.GetWindowRect(bw,Q); Q=list(Q); ok('the person can drag it out of the way',abs(Q[0]-(R[0]-150))<20 and abs(Q[1]-(R[1]+200))<20,(R,Q,out))
     pic('dragged'); person(f'm {Q[2]-50} {(Q[1]+Q[3])//2};d;u'); ended=until(g,"/The person at Real PC ended the session/.test($('ovText').textContent)",8000); ok('and their click on Disconnect still ends the session',ended,g.inner_text('#overlay'))
+    g.evaluate("()=>{S.wasUp=true;void connect()}"); ok('   a page that comes back by itself is turned away',until(g,"/Tap Retry to ask again/.test($('ovText').textContent)",15000),g.inner_text('#overlay'))
     if not ended: g.evaluate("overlayFail('test')")
     g.click('#ovRetry'); ok('Retry connects again',until(g,"S.connected&&mediaW()>0&&WC.stat.painted>3",15000)); g.wait_for_timeout(1500)
     # ---- the app dies on the PC, the page finds its way back alone

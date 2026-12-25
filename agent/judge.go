@@ -195,14 +195,23 @@ func judge(f facts) []finding {
 	}
 
 	if h := f.Hw; h != nil {
-		sick := false
+		sick, silent := false, 0
 		for _, d := range h.Disks {
+			if d.H == "" || d.H == "Unknown" {
+				silent++
+			}
 			if d.H == "Warning" || d.H == "Unhealthy" {
 				sick = true
 				add("drive", "bad", "A drive is failing", d.N+" says so itself. Back up what's on this PC now.", "")
 			}
 		}
-		if !sick && h.N > 0 {
+		if !sick && silent > 0 {
+			if silent >= h.N {
+				add("drive", "ok", "The drives don't say how they are", "Nothing points to a problem, but these drives don't report their health.", "")
+			} else {
+				add("drive", "ok", "The drives are healthy", plural(silent, "drive")+" of them won't say.", "")
+			}
+		} else if !sick && h.N > 0 {
 			add("drive", "ok", "The drives are healthy", "", "")
 		}
 		if h.Bat != nil && *h.Bat > 0 {
@@ -226,7 +235,7 @@ func judge(f facts) []finding {
 		real := name != "" && !paperless(name)
 		switch {
 		case p.Jobs > 0:
-			add("printer", "warn", plural(p.Jobs, "print job")+" stuck", "Clearing them out usually gets the printer going again.", "spooler")
+			add("printer", "warn", plural(p.Jobs, "print job")+" stuck", "Clearing them out usually gets the printer going again. Whatever is still waiting has to be printed again.", "spooler")
 		case p.Down:
 			add("printer", "warn", "Printing has stopped working", "The part of Windows that prints isn't running.", "spooler")
 		case real && p.Prn.St >= 3 && p.Prn.St <= 8 && p.Prn.St != 5:

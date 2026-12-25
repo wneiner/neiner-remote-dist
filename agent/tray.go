@@ -85,6 +85,12 @@ const trayClass = "NeinerRemoteTray" // the desktop icon looks for this window
 var taskbarCreated uintptr // registered message id, set before the message loop starts
 
 // NewTray starts the tray thread and adds the icon. Safe to call once per agent.
+// Set once there is something to stop. The banner has the same button, but it can be in the way of the viewer's mouse or fail to show.
+var (
+	stopHelp func()
+	viewing  func() bool
+)
+
 func NewTray(helper string) *Tray {
 	t := &Tray{helper: helper, status: "Starting"}
 	theTray = t
@@ -393,6 +399,9 @@ func (t *Tray) showMenu(hwnd uintptr) {
 		add(0, mfGrayed, helper+" can help you")
 	}
 	procAppendMenuW.Call(menu, mfSeparator, 0, 0)
+	if viewing != nil && viewing() {
+		add(4, 0, "Disconnect "+t.helperName()+" now")
+	}
 	add(3, 0, "Ask "+t.helperName()+" for help")
 	add(2, 0, "Chat with "+t.helperName())
 	add(1, 0, "What is this?")
@@ -400,6 +409,9 @@ func (t *Tray) showMenu(hwnd uintptr) {
 	procGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
 	procSetForegroundWindow.Call(hwnd) // so the menu closes when clicked away
 	cmd, _, _ := procTrackPopupMenu.Call(menu, tpmRightBtn|tpmReturnCmd, uintptr(p.X), uintptr(p.Y), 0, hwnd, 0)
+	if cmd == 4 && stopHelp != nil {
+		go stopHelp()
+	}
 	if cmd == 3 && theChat != nil {
 		askForHelp()
 	}

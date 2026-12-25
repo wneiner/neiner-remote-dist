@@ -91,7 +91,8 @@ extern "C" int nr_audio_open(int kbps) {
     hr = A.dev->Activate(NR_IID_IAudioClient, CLSCTX_ALL, nullptr, (void**)&A.client);
     if (FAILED(hr)) return -3;
     WAVEFORMATEX* wf = nullptr;
-    A.client->GetMixFormat(&wf);
+    hr = A.client->GetMixFormat(&wf);
+    if (FAILED(hr) || !wf) return -7; // the device went away this very moment
     A.rate = wf->nSamplesPerSec;
     A.ch = wf->nChannels;
     A.bits = wf->wBitsPerSample;
@@ -112,7 +113,7 @@ extern "C" int nr_audio_open(int kbps) {
     opus_encoder_ctl(A.enc, OPUS_SET_BITRATE(kbps * 1000));
     opus_encoder_ctl(A.enc, OPUS_SET_COMPLEXITY(5));
     opus_encoder_ctl(A.enc, OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));
-    A.client->Start();
+    if (FAILED(A.client->Start())) return -8;
     A.lastData = GetTickCount64();
     return 0;
 }

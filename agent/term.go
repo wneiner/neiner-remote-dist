@@ -97,7 +97,11 @@ func ServeTerm(dc *webrtc.DataChannel) {
 			n, err := startTerm(*req.Open)
 			if err != nil {
 				log.Printf("terminal: %v", err)
-				say(map[string]any{"err": err.Error()})
+				m := map[string]any{"err": err.Error()}
+				if errors.Is(err, errNoUser) {
+					m["err"], m["can"] = "Nobody is signed in on that PC. To open a terminal as Windows itself, choose SYSTEM above", []string{"system"}
+				}
+				say(m)
 				return
 			}
 			t = n
@@ -170,10 +174,12 @@ func startTerm(o termOpen) (*term, error) {
 	switch {
 	case o.As != "user" && o.As != "system" && admin != 0:
 		o.As, tok = "admin", admin
-	case o.As == "user" && user != 0:
-		tok = user
-	default:
-		o.As, who = "system", "SYSTEM"
+	case o.As != "system" && user != 0: // also when full rights were asked for and that person has none
+		o.As, tok = "user", user
+	case o.As == "system":
+		who = "SYSTEM"
+	default: // never SYSTEM without being asked for it by name
+		return nil, errNoUser
 	}
 
 	var inR, inW, outR, outW, con windows.Handle

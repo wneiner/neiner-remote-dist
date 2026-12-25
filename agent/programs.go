@@ -18,12 +18,13 @@ import (
 )
 
 type program struct {
-	Exe  string  `json:"exe"`
-	Name string  `json:"name"`
-	CPU  float64 `json:"cpu"`           // percent of the whole PC, over about a second
-	Mem  uint64  `json:"mem"`           // MB
-	N    int     `json:"n"`             // how many processes
-	Sys  bool    `json:"sys,omitempty"` // part of Windows (or us): can't be ended from here
+	Exe  string   `json:"exe"`
+	Name string   `json:"name"`
+	CPU  float64  `json:"cpu"`           // percent of the whole PC, over about a second
+	Mem  uint64   `json:"mem"`           // MB
+	N    int      `json:"n"`             // how many processes
+	IDs  []string `json:"ids"`           // which ones: pid, and when it started, since Windows uses a pid again
+	Sys  bool     `json:"sys,omitempty"` // part of Windows (or us): can't be ended from here
 }
 
 var procMemInfo = windows.NewLazySystemDLL("kernel32.dll").NewProc("K32GetProcessMemoryInfo")
@@ -109,6 +110,7 @@ func listPrograms() ([]program, error) {
 			by[k] = g
 		}
 		g.N++
+		g.IDs = append(g.IDs, procID(p))
 		g.Mem += p.mem
 		if q, ok := a[pid]; ok && q.start == p.start && p.cpu > q.cpu {
 			g.CPU += float64(p.cpu-q.cpu) / whole * 100
@@ -146,8 +148,24 @@ func programsJSON() (string, error) {
 	return string(b), err
 }
 
-// endProgram ends every process of one program.
-func endProgram(exe string) (string, error) {
+func procID(p proc) string { return fmt.Sprintf("%d.%x", p.pid, p.start) }
+
+// endProgram ends one program: the very processes the helper saw in the list. Pages from before 0.4.4 only send its name.
+func endProgram(arg string) (string, error) {
+	exe, only := arg, map[string]bool(nil)
+	if strings.HasPrefix(strings.TrimSpace(arg), "{") {
+		var q struct {
+			Exe string   `json:"exe"`
+			IDs []string `json:"ids"`
+		}
+		if err := json.Unmarshal([]byte(arg), &q); err != nil || len(q.IDs) == 0 {
+			return "", fmt.Errorf("that request was damaged")
+		}
+		exe, only = q.Exe, map[string]bool{}
+		for _, id := range q.IDs {
+			only[id] = true
+		}
+	}
 	k := strings.ToLower(strings.TrimSpace(exe))
 	if k == "" || neverEnd[k] {
 		return "", fmt.Errorf("Windows needs %s, so it can't be ended", exe)
@@ -158,11 +176,16 @@ func endProgram(exe string) (string, error) {
 	}
 	n, left := 0, 0
 	for _, p := range ps {
-		if strings.ToLower(p.exe) != k {
+		if strings.ToLower(p.exe) != k || only != nil && !only[procID(p)] {
 			continue
 		}
-		h, err := windows.OpenProcess(windows.PROCESS_TERMINATE, false, p.pid)
+		h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, p.pid)
 		if err == nil {
+			var c, x, kt, ut windows.Filetime // the handle holds on to it, so this is still the one we looked at
+			if p.start != 0 && windows.GetProcessTimes(h, &c, &x, &kt, &ut) == nil && uint64(c.HighDateTime)<<32|uint64(c.LowDateTime) != p.start {
+				windows.CloseHandle(h)
+				continue
+			}
 			err = windows.TerminateProcess(h, 1)
 			windows.CloseHandle(h)
 		}
@@ -175,6 +198,8 @@ func endProgram(exe string) (string, error) {
 	switch {
 	case left > 0 && n == 0:
 		return "", fmt.Errorf("Windows wouldn't let go of %s", exe)
+	case left > 0:
+		return fmt.Sprintf("Ended %d of %d parts of %s. Windows wouldn't let go of the rest.", n, n+left, exe), nil
 	case n == 0:
 		return "It wasn't running any more.", nil
 	}

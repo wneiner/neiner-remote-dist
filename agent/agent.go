@@ -181,13 +181,14 @@ type Settings struct {
 	MaxW    int    `json:"maxw"`
 	MaxH    int    `json:"maxh"`
 	Audio   bool   `json:"audio"`
-	Perf    string `json:"perf"`           // "" = balanced (adaptive), "ultra" = LAN/low-latency (start near ceiling)
-	Vmode   string `json:"vmode"`          // "" = RTP video track, "wc" = WebCodecs: H.264 AUs over a data channel
-	Late    bool   `json:"late,omitempty"` // only when connecting: this viewer takes addresses after the offer
+	Perf    string `json:"perf"`            // "" = balanced (adaptive), "ultra" = LAN/low-latency (start near ceiling)
+	Vmode   string `json:"vmode"`           // "" = RTP video track, "wc" = WebCodecs: H.264 AUs over a data channel
+	Again   bool   `json:"again,omitempty"` // only when connecting: the page does this by itself, nobody tapped Connect
+	Late    bool   `json:"late,omitempty"`  // only when connecting: this viewer takes addresses after the offer
 }
 
 func (s Settings) norm() Settings {
-	s.Late = false
+	s.Late, s.Again = false, false
 	if s.FPS <= 0 {
 		s.FPS = 60
 	}
@@ -252,6 +253,8 @@ type Streamer struct {
 		png []byte
 	}
 	banner  *Banner
+	showMu  sync.Mutex   // the count on screen is always the last one
+	stopped atomic.Int64 // when the person at the PC ended it, unix nanoseconds
 	viewers atomic.Int32
 	name    string
 	frames  atomic.Int64
@@ -290,10 +293,8 @@ func NewStreamer(cfg *Config) *Streamer {
 	})
 	s.sharp = newSharpSender(s)
 	s.clip = NewClipboard(func() bool { return s.viewers.Load() > 0 }, func() bool { return s.richClip() != nil }, s.sendClip, s.sendClipPicture, s.sendClipFiles)
-	s.banner = NewBanner(cfg.Helper, func() {
-		log.Printf("disconnect requested by the person at the PC")
-		s.DisconnectAll("disconnected by the person at the PC")
-	})
+	stopHelp, viewing = s.localStop, func() bool { return s.viewers.Load() > 0 }
+	s.banner = NewBanner(cfg.Helper, s.localStop)
 	go s.watchdog()
 	return s
 }
@@ -426,11 +427,8 @@ func (s *Streamer) infoMsg() map[string]any {
 func (s *Streamer) broadcastInfo() { s.broadcast(s.infoMsg()) }
 
 func (s *Streamer) join(p *Peer) {
-	if p.closed.Load() {
-		return
-	}
 	s.mu.Lock()
-	if _, ok := s.peers[p.sid]; ok {
+	if _, ok := s.peers[p.sid]; ok || p.closed.Load() { // looked at in here: Close may be running, and it only takes out who is in
 		s.mu.Unlock()
 		return
 	}
@@ -445,11 +443,18 @@ func (s *Streamer) join(p *Peer) {
 	}
 	s.mu.Unlock()
 	s.updateAudio()
-	s.banner.SetViewers(int(n))
-	theTray.Connected(int(n))
+	s.showViewers()
 	native.ForceKeyframe()
 	log.Printf("viewer %s joined (%d watching)", p.sid, n)
 	s.broadcastInfo()
+}
+
+func (s *Streamer) showViewers() {
+	s.showMu.Lock()
+	defer s.showMu.Unlock()
+	n := int(s.viewers.Load())
+	s.banner.SetViewers(n)
+	theTray.Connected(n)
 }
 
 func (s *Streamer) leave(sid string) {
@@ -468,8 +473,7 @@ func (s *Streamer) leave(sid string) {
 	s.mu.Unlock()
 	s.updateAudio()
 	s.inj.ReleaseAll()
-	s.banner.SetViewers(int(n))
-	theTray.Connected(int(n))
+	s.showViewers()
 	if blocked, by := s.inj.Blocked(); blocked && (by == sid || n == 0) {
 		log.Printf("releasing blocked input (viewer %s left)", sid)
 		s.inj.BlockLocal(false, "")
@@ -490,17 +494,15 @@ func (s *Streamer) watchdog() {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for range t.C {
-		blocked, _ := s.inj.Blocked()
+		blocked, by := s.inj.Blocked()
 		if !blocked {
 			continue
 		}
 		s.mu.Lock()
 		n := len(s.peers)
 		var newest int64
-		for _, p := range s.peers {
-			if lp := p.lastPing.Load(); lp > newest {
-				newest = lp
-			}
+		if p := s.peers[by]; p != nil { // whoever paused it has to be there; somebody else watching doesn't count
+			newest = p.lastPing.Load()
 		}
 		s.mu.Unlock()
 		if n == 0 || time.Since(time.Unix(0, newest)) > pingTimeout {
@@ -524,6 +526,17 @@ func (s *Streamer) DisconnectAll(reason string) {
 	for _, p := range ps {
 		p.Close(reason)
 	}
+}
+
+// localStop is the person at the PC saying no. It holds even when the viewer never hears of it: input is theirs
+// again, terminals end, and a page that reconnects by itself is turned away until somebody taps Connect.
+func (s *Streamer) localStop() {
+	log.Printf("disconnect requested by the person at the PC")
+	s.stopped.Store(time.Now().UnixNano())
+	s.inj.BlockLocal(false, "")
+	s.DisconnectAll("disconnected by the person at the PC")
+	s.inj.ReleaseAll()
+	endTerms()
 }
 
 // Shutdown says goodbye to every viewer and releases the local input block.
@@ -1846,6 +1859,11 @@ func runAgent(foreground bool) {
 			case "connect":
 				if m.Age > 30000 {
 					log.Printf("connect %s ignored: %.0f ms old", sid, m.Age)
+					continue
+				}
+				if m.Opts.Again && time.Since(time.Unix(0, st.stopped.Load())) < 30*time.Minute {
+					log.Printf("connect %s refused: the person at the PC ended it", sid)
+					go sig.Send(sid, map[string]any{"type": "error", "msg": "The person at that PC ended the session. Tap Retry to ask again."})
 					continue
 				}
 				mu.Lock()

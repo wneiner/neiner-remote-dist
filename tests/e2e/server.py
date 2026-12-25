@@ -11,7 +11,7 @@ class H(BaseHTTPRequestHandler):
         b = body if isinstance(body, bytes) else json.dumps(body).encode()
         self.send_response(code); self.send_header("content-type", ct); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
-        if self.path == "/": return self.out(200, b"ok", "text/plain")
+        if self.path in ("/", "/up"): return self.out(200, b"ok", "text/plain")
         if self.path == "/t/state": return self.out(200, {"polls": ST["polls"][-1:], "count": len(ST["polls"]), "results": ST["results"], "chat": ST["chat"], "help": ST["help"], "alerts": ST["alerts"], "lines": ST.get("lines", 0), "beat": ST.get("beat", 0), "now": time.time()})
         if self.path.startswith("/t/client?"): return self.out(200, ST["client"].pop(self.path.split("?")[1], []))
         if self.headers.get("authorization") != "Bearer testkey-e2e": return self.out(401, {"error": "no"})
@@ -34,6 +34,8 @@ class H(BaseHTTPRequestHandler):
             ST["beat"] = time.time()
             if d == b"ping": self.wfile.write(b"\x81\x04pong"); self.wfile.flush(); continue
             m = json.loads(d); ST["polls"].append({"t": time.time(), "name": m.get("name"), "info": m["info"]})
+            o = b'{"msgs":[],"cmds":[],"ok":true}'
+            if not ST.get("deaf"): self.wfile.write(bytes([0x81, len(o)]) + o); self.wfile.flush()
     def do_POST(self):
         b = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
         if self.path == "/t/cmd": ST["n"] += 1; ST["queue"].append({"id": ST["n"], "cmd": b["cmd"], "arg": b.get("arg", "")}); return self.out(200, {"id": ST["n"]})

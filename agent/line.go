@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +28,7 @@ type hostMsgs struct {
 	Msgs []signalMsg `json:"msgs"`
 	Cmds []tileCmd   `json:"cmds"`
 
+	OK     bool   `json:"ok"`     // the check-in is on record over there
 	Helper string `json:"helper"` // the helper's name, when it's set on the dashboard
 }
 
@@ -65,7 +67,7 @@ func heartbeat(cfg *Config, st *Streamer) map[string]any {
 }
 
 // holdLine opens the line and serves it until it breaks. up runs once it is open.
-func holdLine(cfg *Config, st *Streamer, up func(), handle func(hostMsgs)) error {
+func holdLine(cfg *Config, st *Streamer, up, onRecord func(), handle func(hostMsgs)) error {
 	u, err := url.Parse(cfg.Server)
 	if err != nil {
 		return err
@@ -100,6 +102,8 @@ func holdLine(cfg *Config, st *Streamer, up func(), handle func(hostMsgs)) error
 	up()
 
 	var heard atomic.Int64
+	var recorded atomic.Bool
+	again := 0
 	heard.Store(time.Now().UnixNano())
 	gone := make(chan error, 1)
 	go func() {
@@ -115,6 +119,10 @@ func holdLine(cfg *Config, st *Streamer, up func(), handle func(hostMsgs)) error
 			}
 			var m hostMsgs
 			if json.Unmarshal(b, &m) == nil {
+				if m.OK {
+					recorded.Store(true)
+					onRecord()
+				}
 				handle(m)
 			}
 		}
@@ -163,6 +171,14 @@ func holdLine(cfg *Config, st *Streamer, up func(), handle func(hostMsgs)) error
 				return err
 			}
 		}
+		if !recorded.Load() && again < 40 && now.Sub(sent) >= 15*time.Second { // the server didn't manage to write it down
+			again++
+			sent = now
+			if last, err = beat(true); err != nil {
+				return err
+			}
+			continue
+		}
 		info, _ := json.Marshal(heartbeat(cfg, st))
 		if since := now.Sub(sent); (!bytes.Equal(info, last) && since >= 10*time.Second) || since >= 5*time.Minute {
 			sent = now
@@ -175,12 +191,13 @@ func holdLine(cfg *Config, st *Streamer, up func(), handle func(hostMsgs)) error
 
 // talkToServer keeps this PC reachable, forever.
 func talkToServer(sig *Signal, cfg *Config, st *Streamer, handle func(hostMsgs)) {
+	var confirm sync.Once // on record at the server: this build works, so a pending update is final
+	onRecord := func() { confirm.Do(confirmUpdate) }
 	confirmed := false
 	online := func() {
 		theTray.SetOnline(true)
 		if !confirmed {
 			confirmed = true
-			confirmUpdate() // this build reached the server: commit any pending update
 			go tradeKey(sig, cfg)
 			go sig.keepICE()
 		}
@@ -191,7 +208,7 @@ func talkToServer(sig *Signal, cfg *Config, st *Streamer, handle func(hostMsgs))
 		alive()
 		if !time.Now().Before(nextLine) {
 			opened := time.Time{}
-			err := holdLine(cfg, st, func() { opened = time.Now(); fails = 0; log.Printf("line open"); online() }, handle)
+			err := holdLine(cfg, st, func() { opened = time.Now(); fails = 0; log.Printf("line open"); online() }, onRecord, handle)
 			log.Printf("line: %v", err)
 			sig.client.CloseIdleConnections() // what broke the line broke these too
 			if !opened.IsZero() && time.Since(opened) > time.Minute {
@@ -226,6 +243,7 @@ func talkToServer(sig *Signal, cfg *Config, st *Streamer, handle func(hostMsgs))
 			lineFails, nextLine = 0, time.Time{}
 		}
 		fails = 0
+		onRecord()
 		online()
 		handle(resp)
 	}
