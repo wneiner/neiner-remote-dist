@@ -50,6 +50,8 @@ jobs:
           (sudo apt-get update -q; sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends gdm3 gnome-shell ubuntu-session gnome-session gnome-terminal yaru-theme-gtk yaru-theme-icon adwaita-icon-theme-full fonts-ubuntu xwayland python3-gi gir1.2-gtk-3.0 dbus-user-session gsettings-ubuntu-schemas) > /tmp/apt.log 2>&1 || tail -5 /tmp/apt.log
           sudo systemctl unmask gdm3 gdm display-manager
           PW=Tr0ub4dor-3; echo "runner:$PW" | sudo chpasswd; sudo systemctl start getty@tty1; sudo chvt 1; sleep 2
+          ls -lad ~ ~/.config ~/.cache ~/.config/* | head; echo "$XDG_CONFIG_HOME|$XDG_RUNTIME_DIR|$TMPDIR"; ls -lad /tmp; mkdir -p /tmp/xc /tmp/xd; export XDG_CONFIG_HOME=/tmp/xc XDG_CACHE_HOME=/tmp/xd
+          google-chrome --headless=new --dump-dom about:blank 2>&1 | tail -5
           export PW DESKTOP=1 SHOTS=$PWD/shots; python3 -u tests/linux/desktop.py
       - if: always()
         run: sudo neiner-remote log 2>/dev/null | tail -60; sudo cat /var/lib/neiner-remote/agent.log 2>/dev/null | tail -5; tail -5 /tmp/srv.log; sudo journalctl -b --no-pager | grep -iE "gnome-shell|gdm|mutter" | tail -25
