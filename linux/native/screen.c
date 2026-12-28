@@ -36,12 +36,12 @@ static const char *conn_name(int t) {
 }
 
 int nr_monitors(nr_mon *out, int max) {
-  int got = 0;
+  int got = 0, there = 0;
   for (int c = 0; c < 16 && got < max; c++) {
     int fd = card_open(c); if (fd < 0) continue;
     uint32_t crtcs[32], conns[64];
     struct drm_mode_card_res r = {0}; r.crtc_id_ptr = (uintptr_t)crtcs; r.connector_id_ptr = (uintptr_t)conns; r.count_crtcs = 32; r.count_connectors = 64;
-    if (io(fd, DRM_IOCTL_MODE_GETRESOURCES, &r) == 0)
+    if (io(fd, DRM_IOCTL_MODE_GETRESOURCES, &r) == 0) {
       for (unsigned i = 0; i < r.count_crtcs && i < 32 && got < max; i++) {
         struct drm_mode_crtc k = {.crtc_id = crtcs[i]};
         if (io(fd, DRM_IOCTL_MODE_GETCRTC, &k) || !k.mode_valid || !k.mode.hdisplay) continue;
@@ -53,8 +53,14 @@ int nr_monitors(nr_mon *out, int max) {
           if (io(fd, DRM_IOCTL_MODE_GETENCODER, &e) == 0 && e.crtc_id == crtcs[i]) snprintf(m->name, sizeof m->name, "%s %u", conn_name(o.connector_type), o.connector_type_id);
         }
       }
+      for (unsigned j = 0; !got && j < r.count_connectors && j < 64; j++) {
+        struct drm_mode_get_connector o = {.connector_id = conns[j]}; struct drm_mode_modeinfo one; o.count_modes = 1; o.modes_ptr = (uintptr_t)&one;
+        if (io(fd, DRM_IOCTL_MODE_GETCONNECTOR, &o) == 0 && o.connection == 1 && o.connector_type != DRM_MODE_CONNECTOR_WRITEBACK) there = 1;
+      }
+    }
     close(fd);
   }
+  if (!got && there) return -1; // a desktop switched it off. The plain framebuffer would show an old text console now
   if (!got) { // no modern driver: the plain framebuffer
     int fd = open("/dev/fb0", O_RDWR | O_CLOEXEC); struct fb_var_screeninfo v;
     if (fd >= 0) { if (io(fd, FBIOGET_VSCREENINFO, &v) == 0 && v.xres) out[got++] = (nr_mon){-1, 0, v.xres, v.yres, "Screen"}; close(fd); }
@@ -91,6 +97,7 @@ static uint64_t prop(uint32_t obj, uint32_t type, const char *name, uint32_t *id
 
 int nr_open(int n) {
   nr_close(); nr_mon m[16]; int c = nr_monitors(m, 16);
+  if (c < 0) { snprintf(err, sizeof err, "the screen is asleep"); return -3; }
   if (!c) { snprintf(err, sizeof err, "this machine has no screen switched on"); return -1; }
   if (n >= c) n = c - 1;
   S.w = m[n].w; S.h = m[n].h; S.crtc = m[n].crtc;
@@ -210,7 +217,7 @@ int nr_grab(nr_info *in) {
   } else {
     struct drm_mode_crtc k = {.crtc_id = S.crtc};
     if (io(S.fd, DRM_IOCTL_MODE_GETCRTC, &k)) return fail("screen");
-    if (!k.mode_valid || !k.fb_id) { snprintf(err, sizeof err, "the screen is switched off"); return -1; }
+    if (!k.mode_valid || !k.fb_id) { snprintf(err, sizeof err, "the screen is asleep"); return -3; }
     if (k.mode.hdisplay != S.w || k.mode.vdisplay != S.h) return -2;
     struct drm_mode_fb_cmd2 f; uint8_t *p = map_fb(k.fb_id, &f, &dma); if (!p) return -1;
     fmt = f.pixel_format; bpp = bytes_of(fmt); stride = f.pitches[0];

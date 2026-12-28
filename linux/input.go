@@ -71,6 +71,21 @@ func (in *Injector) Wake() {
 	}
 }
 
+// WakeUp does it for a screen a desktop switched off: some only listen to keys. Shift alone types nothing.
+func (in *Injector) WakeUp(key bool) {
+	select {
+	case in.ch <- func() {
+		native.Rel(9, 0)
+		native.Rel(-9, 0)
+		if key {
+			native.Key(42, true)
+			native.Key(42, false)
+		}
+	}:
+	default:
+	}
+}
+
 func (in *Injector) Handle(b []byte) {
 	if len(b) == 0 {
 		return

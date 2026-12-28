@@ -5,7 +5,7 @@ extern "C" {
 #endif
 // ---- the picture on the screen, straight from the kernel: the desktop, the sign-in screen and the text console alike
 typedef struct { int card, crtc, w, h; char name[32]; } nr_mon;
-int nr_monitors(nr_mon *out, int max);
+int nr_monitors(nr_mon *out, int max); // -1: there is one, but it is switched off
 typedef struct {
   int w, h;             // of the screen
   int curW, curH;       // pointer drawn by the graphics card, 0 when there is none

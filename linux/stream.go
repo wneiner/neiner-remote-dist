@@ -426,6 +426,8 @@ func (s *Streamer) videoLoop(stop, prev, done chan struct{}) {
 	defer native.EncClose()
 	defer native.Close()
 	s.inj.Wake()
+	var asleep time.Time
+	woken := 0
 	for {
 		select {
 		case <-stop:
@@ -434,7 +436,26 @@ func (s *Streamer) videoLoop(stop, prev, done chan struct{}) {
 		}
 		why := s.capture(stop)
 		if why == nil {
+			asleep = time.Time{}
 			continue
+		}
+		if why == native.ErrAsleep { // someone wants to see it, so it is woken, and only when that doesn't help they hear about it
+			if asleep.IsZero() {
+				asleep, woken = time.Now(), 0
+				log.Printf("the screen is asleep, waking it")
+			}
+			if time.Since(asleep) < 12*time.Second {
+				s.inj.WakeUp(woken%5 == 0 && woken < 15) // five times Shift would switch sticky keys on
+				woken++
+				select {
+				case <-stop:
+					return
+				case <-time.After(600 * time.Millisecond):
+				}
+				continue
+			}
+		} else {
+			asleep = time.Time{}
 		}
 		s.setCap("failed", why.Error())
 		if time.Since(s.lastCapToast) > 15*time.Second {
@@ -534,7 +555,7 @@ func (s *Streamer) capture(stop chan struct{}) error {
 		if err == native.ErrSize {
 			return nil
 		} else if err != nil { // between two pictures of a desktop that is starting, this happens for a moment
-			if fails++; fails > 20 {
+			if fails++; fails > 20 || err == native.ErrAsleep && fails > 4 {
 				return err
 			}
 			time.Sleep(50 * time.Millisecond)

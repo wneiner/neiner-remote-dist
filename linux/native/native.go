@@ -26,23 +26,44 @@ type Monitor struct {
 	Name string `json:"name"`
 }
 
+// Monitors lists the screens. While they are switched off it is the list from before.
 func Monitors() []Monitor {
 	var m [16]C.nr_mon
 	n := int(C.nr_monitors(&m[0], 16))
+	last.Lock()
+	defer last.Unlock()
+	if n < 0 {
+		if last.m == nil {
+			return []Monitor{{0, 1024, 768, "Screen"}}
+		}
+		return last.m
+	}
 	out := make([]Monitor, n)
 	for i := range out {
 		out[i] = Monitor{i, int(m[i].w), int(m[i].h), C.GoString(&m[i].name[0])}
 	}
+	last.m = out
 	return out
 }
+
+var last struct {
+	sync.Mutex
+	m []Monitor
+}
+
+// ErrAsleep: a desktop switched the screen off to save power. A key press brings it back.
+var ErrAsleep = errors.New("the screen is asleep")
 
 func lastErr() error { return errors.New(C.GoString(C.nr_error())) }
 
 func Open(n int) error {
-	if C.nr_open(C.int(n)) != 0 {
-		return lastErr()
+	switch C.nr_open(C.int(n)) {
+	case 0:
+		return nil
+	case -3:
+		return ErrAsleep
 	}
-	return nil
+	return lastErr()
 }
 func Close()      { C.nr_close() }
 func How() string { return C.GoString(C.nr_how()) }
@@ -65,6 +86,8 @@ func Grab() (Info, bool, error) {
 	switch r {
 	case -2:
 		return i, false, ErrSize
+	case -3:
+		return i, false, ErrAsleep
 	case -1:
 		return i, false, lastErr()
 	}
