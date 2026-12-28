@@ -532,6 +532,34 @@ async function codeGuard(db, req) {
   return { stop: !!row && row.n >= 10 && row.until > now - 600000, wrong: () => db.prepare("INSERT INTO authfail (ip, n, until) VALUES (?1, 1, ?2) ON CONFLICT(ip) DO UPDATE SET n = n + 1, until = ?2").bind(ip, now).run() };
 }
 const cleanCode = (t) => String(t || "").toUpperCase().replace(/[018]/g, (c) => ({ 0: "O", 1: "I", 8: "B" })[c]).replace(/[^A-Z2-7]/g, ""); // codes have no 0, 1 or 8, so those are misread letters
+// /l/CODE is the same for Linux: a script to run as root. The code can only be letters and digits, so nothing else gets into it.
+async function linuxSetup(req, env, db, path) {
+  const code = cleanCode(path.split("/")[2]), sh = (t, status = 200) => new Response(t, { status, headers: { "content-type": "text/x-shellscript; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex", "x-content-type-options": "nosniff" } });
+  const say = (t) => sh(`echo; echo "${t}"; echo; exit 1\n`); // 200, or curl -f would keep the reason to itself
+  const guard = await codeGuard(db, req);
+  if (guard.stop) return say("Too many commands from here didn't work. Try again in ten minutes.");
+  const row = code.length === 12 && (await db.prepare("SELECT pc FROM enroll WHERE code = ? AND exp > ?").bind(await codeHash(env, code), Date.now()).first());
+  if (!row) { await guard.wrong(); return say("This command is too old or a part of it is missing. Get a new one from Add a PC on the dashboard."); }
+  return sh(`#!/bin/bash
+# Sets up neiner//remote on this Linux machine. Take it off again with: sudo neiner-remote uninstall
+main() {
+  set -eu
+  [ "$(id -u)" = 0 ] || { echo "Setup needs root. Run the command with sudo in front of bash."; exit 1; }
+  [ "$(uname -s)" = Linux ] || { echo "This command is for Linux."; exit 1; }
+  case "$(uname -m)" in x86_64|amd64) A=amd64;; *) echo "neiner//remote runs on 64-bit Intel and AMD machines so far, not on $(uname -m)."; exit 1;; esac
+  [ -d /run/systemd/system ] || { echo "This Linux doesn't use systemd, which neiner//remote needs."; exit 1; }
+  D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
+  echo "Getting neiner//remote..."
+  URL="${RELEASE}/neiner-remote-linux-$A"
+  if command -v curl >/dev/null; then curl -fsSL --retry 3 -o "$D/neiner-remote" "$URL"; else wget -q -O "$D/neiner-remote" "$URL"; fi || { echo "The download didn't work. Check the internet connection and run the command again."; exit 1; }
+  chmod 755 "$D/neiner-remote"
+  install -d -m 755 /opt/neiner-remote; cp "$D/neiner-remote" /opt/neiner-remote/setup; chmod 755 /opt/neiner-remote/setup # /tmp may not allow programs
+  /opt/neiner-remote/setup install -server "${new URL(req.url).origin}" -code "${dashed(code)}" || { X=$?; rm -f /opt/neiner-remote/setup; exit $X; }
+  rm -f /opt/neiner-remote/setup
+}
+main </dev/null # all of it is here before any of it runs
+`);
+}
 const html = (t) => String(t).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 // /get/CODE is what gets sent to a parent: one button and three steps, no sign-in, no script.
 async function getPage(req, env, db, path) {
@@ -549,6 +577,7 @@ ol{list-style:none;margin:28px 0;padding:0;counter-reset:s}li{counter-increment:
   if (row.pc) return page("This link was already used", `<h1>This link was already used</h1><p>If this computer has a small pill icon by the clock, you're all set. Otherwise ask ${whom} to send you a new link: each one works for one computer.</p>`, 410);
   if (file) return installer(dashed(code));
   const ua = req.headers.get("user-agent") || "", title = `Let ${me ? who : "someone you trust"} help with this computer`;
+  if (/Linux/.test(ua) && !/Android/.test(ua)) return page(title, `<h1>${title}</h1><p>Open a terminal on it and run this command. It asks for the password of that machine.</p><div class="box"><b>Command</b><span>curl -fsSL ${html(new URL(req.url).origin)}/l/${dashed(code)} | sudo bash</span></div><ol><li><b>That's all</b><span>It says when it's done. ${who} can then see this screen and open a terminal on it.</span></li></ol><small>This is only for this machine and works for seven days. Didn't expect it? Close this page, nothing has happened yet.</small>`);
   if (!/Windows NT/.test(ua) || /Phone|Xbox/.test(ua)) return page(title, `<h1>Open this on the computer that needs help</h1><p>This page sets up a Windows PC, so it has to be opened there. The easiest way is to send yourself the link by email and open that email on the PC.</p><div class="box"><b>Or type this address on that PC</b><span>${html(new URL(req.url).host)}/get/${dashed(code)}</span></div>`);
   return page(title, `<h1>${title}</h1><p>${who} can then see this screen and help from far away. You always see it when someone is connected, and you can stop it at any time.</p><a class="go" href="/get/${dashed(code)}/setup">Download</a><ol><li><b>Open the file you just downloaded</b><span>It's in the top right corner of this window, or in your Downloads folder.</span></li><li><b>If Windows says it protected your PC</b><span>Click <strong>More info</strong>, then <strong>Run anyway</strong>. It says that about files it hasn't seen often.</span></li><li><b>Click Yes when Windows asks</b><span>That's all. A small pill icon shows up by the clock.</span></li></ol><small>This link is only for this computer and works for seven days. Didn't expect it? Close this page, nothing has happened yet.</small>`);
 }
@@ -605,6 +634,7 @@ async function route(req, env, ctx) {
     if (p === "/app.webmanifest") return new Response(APP, { headers: { "content-type": "application/manifest+json", "cache-control": "public, max-age=86400" } });
     if (p === "/term-6.0.0.js") return new Response(TERM_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
     if (p === "/sw.js") return new Response(SW, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" } });
+    if (p.startsWith("/l/") && env.DB && req.method === "GET") { await ensureSchema(env.DB); return linuxSetup(req, env, env.DB, p); }
     if (p.startsWith("/get/") && env.DB && (req.method === "GET" || req.method === "HEAD")) { await ensureSchema(env.DB); return getPage(req, env, env.DB, p); }
     if (p === "/up") { try { await env.DB.prepare("SELECT 1").first(); return new Response("ok", { headers: { "cache-control": "no-store" } }); } catch { return new Response("no", { status: 503 }); } }
     if (!p.startsWith("/api/")) return new Response("not found", { status: 404 });
@@ -883,7 +913,7 @@ async function route(req, env, ctx) {
       // makes it this PC's is a one-time setup code in the file name; no key is in the download.
       if (p === "/api/installer" && req.method === "GET") return installer(await newCode(env, db, url.searchParams.get("name")));
       // The same thing as a link to send to whoever sits at that PC.
-      if (p === "/api/installer/link") { const code = await newCode(env, db, body.name); return json({ code, url: url.origin + "/get/" + code }); }
+      if (p === "/api/installer/link") { const code = await newCode(env, db, body.name); return json({ code, url: url.origin + "/get/" + code, linux: `curl -fsSL ${url.origin}/l/${code} | sudo bash` }); }
     }
 
     if (isHost) {
@@ -964,6 +994,10 @@ async function route(req, env, ctx) {
           allowed = same.length > 0 && same.every((h) => { try { return vge(parseInfo(h.info).version); } catch { return false; } });
         }
         if (!allowed) return json({ error: "no release for this agent" }, 404);
+        if (url.searchParams.get("os") === "linux") { // signed on its own, with "linux/" in front of the version
+          const up = await fetch(RELEASE + "/manifest-linux.json", { redirect: "follow", cf: { cacheTtl: 0 } });
+          return up.ok ? new Response(up.body, { headers: { "content-type": "application/json", "cache-control": "no-store" } }) : json({ error: "no release" }, 404);
+        }
         const r = await db.prepare("SELECT version, sha256, sig, manifest_url FROM release WHERE id = 1").first();
         if (r && r.manifest_url) {
           const up = await fetch(r.manifest_url, { redirect: "follow", cf: { cacheTtl: 0 } });
@@ -975,6 +1009,10 @@ async function route(req, env, ctx) {
         return json({ error: "no release" }, 404);
       }
       if (p === "/api/agent/bin") {
+        if (url.searchParams.get("os") === "linux") {
+          const up = await fetch(RELEASE + "/neiner-remote-linux-amd64", { redirect: "follow", cf: { cacheTtl: 0 } });
+          return up.ok ? new Response(up.body, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } }) : new Response("upstream " + up.status, { status: 502 });
+        }
         const r = await db.prepare("SELECT bin_url FROM release WHERE id = 1").first();
         if (r && r.bin_url) {
           const up = await fetch(r.bin_url, { redirect: "follow", cf: { cacheTtl: 0 } });

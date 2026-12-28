@@ -422,6 +422,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 .logrow summary .grow{flex:1;min-width:0;display:grid;gap:1px;padding:var(--s1) 0}.logrow summary b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .logrow ol{margin:0 0 var(--s3);padding:0;list-style:none;display:grid;gap:var(--s1);font-size:var(--fs-12);color:var(--dim);user-select:text;-webkit-user-select:text}
 .logrow li{display:flex;gap:var(--s2)}.logrow li.is{color:var(--text)}.logrow li b{color:var(--warn)}.logrow time{flex:none;width:78px;font-variant-numeric:tabular-nums}.logrow li span{min-width:0;overflow-wrap:anywhere}
+.linux :is([data-act="draw"],[data-act="ocr"]),.linux .psec:has([data-act="block"],#setSound),.linux #termShell{display:none}
 #probe{position:fixed;visibility:hidden;pointer-events:none;padding:var(--sat) var(--sar) var(--sab) var(--sal)}
 
 @media (prefers-reduced-motion:reduce){
@@ -502,7 +503,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     <div class="brand">neiner<b>//</b>remote</div>
     <div class="hdr-acts">
       <button class="btn ghost" id="splitBtn" type="button" aria-label="Side by side" data-tip="Open two or more PCs on one screen" hidden><svg class="icon"><use href="#i-split"/></svg><span class="wide">Side by side</span></button>
-      <button class="btn ghost" id="addpc" type="button" aria-label="Add a PC" data-tip="Download an installer for a new PC"><svg class="icon"><use href="#i-plus"/></svg><span class="wide">Add a PC</span></button>
+      <button class="btn ghost" id="addpc" type="button" aria-label="Add a PC" data-tip="Set up a new Windows or Linux PC"><svg class="icon"><use href="#i-plus"/></svg><span class="wide">Add a PC</span></button>
     </div>
   </header>
   <div id="resume" class="resume" hidden></div>
@@ -693,9 +694,12 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 <dialog id="addpcDlg" class="sheet" aria-labelledby="addpcTitle">
   <form id="addpcForm">
     <h2 id="addpcTitle" class="dtitle">Add a PC</h2>
-    <p class="dmsg">Send a link to whoever sits at that PC, or download the installer here and run it there yourself. Either one works for one PC, for seven days.</p>
+    <p class="dmsg" id="addpcMsg">Send a link to whoever sits at that PC, or download the installer here and run it there yourself. Either one works for one PC, for seven days.</p>
     <label class="fld"><span>PC name</span>
       <input id="addpcName" type="text" maxlength="60" placeholder="Mom PC" autocomplete="off" required>
+    </label>
+    <label class="fld"><span>It runs</span>
+      <select id="addpcOs"><option value="win">Windows</option><option value="linux">Linux (Ubuntu, Debian, …)</option></select>
     </label>
     <label class="fld" id="addpcMeBox" hidden><span>Your name, as they'll see it on that PC</span>
       <input id="addpcMe" type="text" maxlength="40" autocomplete="given-name">
@@ -744,7 +748,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 
 <script>
 "use strict";
-const VERSION = "0.4.6", NONCE = document.currentScript.nonce;
+const VERSION = "0.5.0", NONCE = document.currentScript.nonce;
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1210,9 +1214,17 @@ function openAddPc(name) {
   if (d.open) return;
   addSeq++; $("addpcErr").hidden = true; $("addpcName").value = name; $("addpcMeBox").hidden = myName !== ""; $("addpcMe").value = "";
   $("addpcGo").disabled = $("addpcLink").disabled = false; $("addpcGo").textContent = "Download installer";
+  $("addpcOs").value = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) && !touchOnly ? "linux" : "win"; addpcFor();
   d.showModal();
   requestAnimationFrame(() => $("addpcName").focus());
 }
+const addpcMsg = $("addpcMsg").textContent;
+function addpcFor() {
+  const lin = $("addpcOs").value === "linux";
+  $("addpcGo").hidden = lin; $("addpcLink").textContent = lin ? "Get the command" : "Get a link to send"; $("addpcName").placeholder = lin ? "My server" : "Mom PC";
+  $("addpcMsg").textContent = lin ? "You get one line to run in a terminal on that machine. It works for one machine, for seven days, and nobody has to sign in here for it." : addpcMsg;
+}
+$("addpcOs").addEventListener("change", addpcFor);
 $("addpcCancel").addEventListener("click", () => $("addpcDlg").close());
 let addSeq = 0; // each time the window opens is its own: an answer for an earlier one is dropped
 let wantFile = false; // Enter gets the link; the file only comes when its own button is pressed
@@ -1229,7 +1241,7 @@ $("addpcForm").addEventListener("submit", async (e) => {
   if (!here()) return;
   if (!file) {
     const b = $("addpcLink"); err.hidden = true;
-    try { const r = await api("/api/installer/link", { name }); if (here()) { $("addpcDlg").close(); sendLink(name, r.url); } }
+    try { const r = await api("/api/installer/link", { name }); if (here()) { const lin = $("addpcOs").value === "linux"; $("addpcDlg").close(); if (lin) sendCommand(name, r.linux); else sendLink(name, r.url); } }
     catch (x) { if (x.code !== "auth" && here()) { err.textContent = x.message; err.hidden = false; } } finally { if (seq === addSeq) b.disabled = go.disabled = false; }
     return;
   }
@@ -1251,6 +1263,14 @@ $("addpcForm").addEventListener("submit", async (e) => {
     err.textContent = NET_MSG; err.hidden = false;
   } finally { $("addpcDlg").removeEventListener("close", quit); if (seq === addSeq) { go.disabled = $("addpcLink").disabled = false; go.textContent = "Download installer"; } }
 });
+function sendCommand(name, line) {
+  const d = $("gen"), copy = async () => { try { await navigator.clipboard.writeText(line); notify("Command copied"); } catch { notify("Couldn't copy. Select the command instead.", { level: "warn" }); } };
+  d.replaceChildren(el("h2", { class: "dtitle", id: "genT", text: `Command for ${name}` }),
+    el("p", { class: "dmsg", text: "Run this in a terminal on that machine. It asks for that machine's own password, not the one for this site." }), el("div", { class: "secret", text: line }),
+    el("p", { class: "hint", style: "margin-top:12px", text: `${name} shows up in your list a few seconds after it says Done. If it says curl isn't there, run this first: sudo apt install curl` }),
+    el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn ghost", text: "Done", on: { click: () => d.close() } }), el("button", { type: "button", class: "btn pri", autofocus: true, text: "Copy command", on: { click: copy } })));
+  showGen();
+}
 // The link opens a page with one button and three steps. Whoever has it can set up one PC, once.
 function sendLink(name, url) {
   const d = $("gen"), copy = async () => { try { await navigator.clipboard.writeText(url); notify("Link copied"); } catch { notify("Couldn't copy. Select the link instead.", { level: "warn" }); } };
@@ -1282,6 +1302,7 @@ function ago(ms) {
   return Math.floor(h / 24) + "d ago";
 }
 const lately = (ms) => ms < 60000 ? "just now" : ago(ms);
+const isLinux = (h) => (h?.info ?? h)?.os === "linux";
 const hostAge = (h) => typeof h.age === "number" ? h.age : h.last_seen ? Date.now() - h.last_seen : null;
 const offlineReason = (name) => `${name} is offline (asleep or turned off). It shows up as online a few seconds after the PC wakes up.`;
 async function loadHosts() {
@@ -1347,6 +1368,7 @@ function hostSub(h) {
   const i = h.info || {};
   if (!h.online) { const a = hostAge(h); return "Asleep or turned off" + (a != null ? ", last seen " + ago(a) : ""); }
   const n = Array.isArray(i.monitors) ? i.monitors.length : +i.monitors || 1;
+  if (isLinux(h)) return [String(i.distro || "Linux").replace(/ LTS$/, ""), n > 1 && `${n} displays`, i.version && "v" + i.version].filter(Boolean).join(" · ");
   const who = /Winlogon/.test(i.input || "") ? (i.user ? i.user + ", locked" : "At the sign-in screen") : i.user ? i.user + " signed in" : "Nobody signed in";
   return [who, n > 1 && `${n} displays`, i.version && "v" + i.version].filter(Boolean).join(" · ");
 }
@@ -1365,10 +1387,10 @@ function hostNotes(h) {
   if (i.cap === "failed") note("Screen capture isn't working: " + (i.capErr || "no details") + ". Run the screen test under Manage.");
   else if (/black/.test(i.capHow || "")) note("The screen looks black: " + i.capHow);
   if (i.updateBlocked?.v) note(`Version ${i.updateBlocked.v} doesn't run on this PC: ${i.updateBlocked.why}. It stays on ${i.version} and tries again later.`, "", whyBtn(h));
-  else if (i.rolledBack && heldBack(i)) note(`Version ${undone(i.rolledBack).v} didn't start on this PC, so it went back to ${i.version} by itself.`, "", whyBtn(h));
+  else if (i.rolledBack && heldBack(i)) note(`Version ${undone(i.rolledBack).v} didn't start on this PC, so it went back to ${i.version} by itself.`, "", isLinux(h) ? null : whyBtn(h));
   const full = t.diskTotalGB && t.diskFreeGB / t.diskTotalGB < .1;
-  const ps = (Array.isArray(i.problems) ? i.problems : []).filter((p) => p && typeof p.t === "string" && !(full && p.k === "disk-C"));
-  if (full) note(`Drive C: is almost full, ${t.diskFreeGB} GB left.`, "", ps.length || !canCheck(h) ? null : seeBtn(h));
+  const ps = (Array.isArray(i.problems) ? i.problems : []).filter((p) => p && typeof p.t === "string" && !(full && (p.k === "disk-C" || p.k === "disk-/")));
+  if (full) note(`${isLinux(h) ? "The disk" : "Drive C:"} is almost full, ${t.diskFreeGB} GB left.`, "", ps.length || !canCheck(h) ? null : seeBtn(h));
   if (ps.length) note(ps[0].t + (ps.length > 1 ? `, and ${ps.length - 1} more thing${ps.length > 2 ? "s" : ""} to look at` : ""), ps[0].s === "bad" ? "bad" : "", seeBtn(h));
   return out;
 }
@@ -1781,6 +1803,12 @@ const MANAGE_ACTS = [
   { grp: "neiner//remote", cmd: "check-update", label: "Check for update", ic: "download" },
   { grp: "neiner//remote", cmd: "restart-agent", label: "Restart the app", ic: "refresh" },
 ];
+// What is called or asked differently on a Linux machine.
+const LINUX_ACTS = {
+  "Run PowerShell…": { label: "Run a command…", ask: { title: "Run a command as root", label: "Command", placeholder: "df -h", multi: true } },
+  "Restart PC": { label: "Restart it", confirm: "Restart this machine now?" },
+  "Pop-up message…": { label: "Message…", ask: { title: "Message to whoever is signed in there", label: "Message", placeholder: "Restarting in a minute", max: 1000 } },
+};
 const CMD_NAMES = { end: "End program", fix: "Fix", helpicon: "Help icon", kill: "End a process", processes: "Top processes", stats: "Fresh stats" };
 const FIXES = { cleanup: "Free up space", wuscan: "Get updates", avupdate: "Update it", avon: "Turn it on", avscan: "Scan now", firewall: "Turn it on", spooler: "Clear and restart…", clock: "Set the clock", reboot: "Restart PC" };
 let manageTimer = 0, manageSeq = 0;
@@ -1965,12 +1993,12 @@ async function endProgram(h, x, name, btn) {
 // ---- actions and their results
 function actionsTab(h, pane) {
   const d = $("mgDlg"), out = el("div", { class: "mglog" }), res = el("section", { hidden: true }, el("h3", { class: "mgh", text: "Latest results" }), out), check = canCheck(h);
-  const acts = !h.online ? [] : MANAGE_ACTS.filter((a) => !(check && a.old) && !(a.from && (!h.info?.version || verLt(h.info.version, a.from))));
+  const lin = isLinux(h), acts = !h.online ? [] : MANAGE_ACTS.map((a) => lin ? { ...a, ...LINUX_ACTS[a.label] } : a).filter((a) => !(check && a.old) && !(a.from && (!h.info?.version || verLt(h.info.version, a.from))));
   const grps = [...new Set([...acts.map((a) => a.grp), "neiner//remote"])].map((g) => el("section", { class: "mgrp" }, el("h3", { text: g }), el("div", { class: "mgacts" },
     ...acts.filter((a) => a.grp === g).map((a) => el("button", { type: "button", class: "btn" + (a.danger ? " danger" : ""), on: { click: () => a.cmd === "term" ? (d.close(), Term.want = true, startSession(h)) : runManage(h, a, out) } }, icon(a.ic), el("span", { text: a.label }))),
     ...(g !== "neiner//remote" ? [] : [el("button", { type: "button", class: "btn", on: { click: () => { d.close(); renameHost(h); } } }, icon("pen"), el("span", { text: "Rename…" })),
       el("button", { type: "button", class: "btn danger", on: { click: () => removeHost(h, d) } }, icon("trash"), el("span", { text: "Remove…" }))])),
-    g === "neiner//remote" && check ? helpIconRow(h) : null));
+    g === "neiner//remote" && check && !lin ? helpIconRow(h) : null));
   if (!check && h.online) grps.unshift(el("p", { class: "hint gap", text: "The checkup and the program list show up here once this PC has updated itself to version 0.4.0." }));
   const slog = el("div"), box = el("details", { class: "mgrp", on: { toggle: () => { if (box.open) showLog(slog, h.id); } } }, el("summary", { text: "Session log" }), slog);
   pane.append(res, ...grps, box);
@@ -1999,7 +2027,7 @@ async function runManage(h, a, out) {
 }
 async function loadManageResults(h, out) {
   let r; try { r = await api("/api/hosts/cmds", { id: h.id }); } catch (e) { if (e.code !== "auth" && !out.children.length) { out.append(el("div", { class: "sub", text: e.message })); out.parentElement.hidden = false; } return true; }
-  const label = (c) => c.cmd === "run" && /^<#why#>/.test(c.arg || "") ? "Why it didn't update" : (MANAGE_ACTS.find((a) => a.cmd === c.cmd && (a.arg == null || a.arg === c.arg))?.label || CMD_NAMES[c.cmd] || c.cmd).replace("…", "");
+  const label = (c) => c.cmd === "run" && /^<#why#>/.test(c.arg || "") ? "Why it didn't update" : (((l) => isLinux(h) && LINUX_ACTS[l]?.label || l)(MANAGE_ACTS.find((a) => a.cmd === c.cmd && (a.arg == null || a.arg === c.arg))?.label) || CMD_NAMES[c.cmd] || c.cmd).replace("…", "");
   const when = (t) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
   const state = { queued: "waiting for the PC…", sent: "running…", done: "", failed: "failed", expired: "the PC didn't pick it up", lost: "no answer from the PC" };
   const cmds = r.cmds || [], newest = cmds[0]?.id;
@@ -2431,6 +2459,7 @@ function teardown(bye) {
 }
 // The session with this PC is over for good, unlike a reconnect: nothing of it may turn up at the next one.
 function leaveHost() {
+  S.noScreen = false; session.classList.remove("linux");
   Term.end();
   delete LOGS.agent; delete LOGS.service; $("logOut").textContent = ""; $("logOut").hidden = true; document.querySelector('[data-act="savelog"]')?.setAttribute("aria-disabled", "true");
   $("clipIn").value = "";
@@ -2737,6 +2766,9 @@ function onInfo(m) {
   const prevViewers = S.info ? S.viewers : null;
   if (!Array.isArray(m.monitors)) m.monitors = []; m.monitors = m.monitors.filter((x) => x && x.w > 0 && x.h > 0);
   S.info = m; S.viewers = m.viewers || 0;
+  const lin = isLinux(m); session.classList.toggle("linux", lin);
+  for (const b of $$('[data-act="win"] .lbl')) b.textContent = lin ? "Super key" : "Windows key";
+  if (lin && m.noScreen && !S.noScreen) { S.noScreen = true; if (!Term.want && !Term.shown()) { notify(`${S.host.name} has no screen, so here is its terminal.`, { ms: 5000 }); Term.want = true; } } // a server in a rack
   // WebCodecs: the encoded resolution changed (monitor switch or Max-resolution
   // change), so rebuild the decoder to reconfigure for the new size on the next keyframe.
   if (S.vstream && WC.dec && (m.outw !== WC.resW || m.outh !== WC.resH)) wcResetDecoder();
@@ -2932,7 +2964,8 @@ function pushClip(t) {
 // Until the text is on their clipboard, so that V pastes this and not what was there before. Older versions don't say.
 function clipThere(t) {
   if (!S.info?.version || verLt(S.info.version, "0.4.4")) return sleep(60 + Math.min(t.length / 1000, 400));
-  return new Promise((ok, no) => { S.clipSaid = (done) => { S.clipSaid = null; if (done) ok(); else { S.hostClip = ""; notify("Their PC wouldn't take the text. Press Ctrl+V again.", { level: "warn", ms: 5000 }); no(new Error("not taken")); } }; const mine = S.clipSaid; setTimeout(() => { if (S.clipSaid === mine) mine(false); }, 4000); });
+  return new Promise((ok, no) => { S.clipSaid = (done) => { S.clipSaid = null; if (done) ok(); else if (isLinux(S.info) && active() && t.length <= 5000) { S.hostClip = ""; releaseSent(); sendText(t.replace(/\r\n/g, "\n")); no(new Error("typed")); }
+    else { S.hostClip = ""; notify("Their PC wouldn't take the text. Press Ctrl+V again.", { level: "warn", ms: 5000 }); no(new Error("not taken")); } }; const mine = S.clipSaid; setTimeout(() => { if (S.clipSaid === mine) mine(false); }, 4000); });
 }
 const clipPaused = () => { if (!S.info?.secure) return false; notify("Clipboard is paused while a secure screen is showing.", { level: "warn" }); return true; };
 const LEFT = "That was for the PC you were on before, so nothing was sent.";
@@ -3770,9 +3803,10 @@ for (const ev of ["pointerup", "pointercancel"]) bartab.addEventListener(ev, () 
 bartab.addEventListener("click", (e) => { if (TabX.moved && e.detail > 0) { TabX.moved = false; return; } barShow(); });
 
 // ================================================================ actions + hotkeys
+const notLinux = (what) => { if (!isLinux(S.info)) return false; notify(`${what} doesn't work with Linux machines yet.`, { level: "warn" }); return true; };
 const ACT = {
   disconnect: () => disconnect(),
-  cad: () => { ctl({ cmd: "cad" }); notify("Sent Ctrl+Alt+Del"); },
+  cad: () => { if (isLinux(S.info)) { for (const k of [29, 56, 0xE053]) sendKey(k, true); for (const k of [0xE053, 56, 29]) sendKey(k, false); } else ctl({ cmd: "cad" }); notify("Sent Ctrl+Alt+Del"); },
   win: () => tapKey(SC_WIN),
   start: () => { tapKey(SC_WIN); closeBar(); },
   kbd: () => toggleKbd(),
@@ -3788,13 +3822,13 @@ const ACT = {
   lock: () => arm("lock", `${VERB} again to lock`, () => { ctl({ cmd: "lock" }); notify(`Locking ${S.host.name}`); }),
   keyframe: () => { ctl({ cmd: "keyframe" }); notify("Asked for a fresh picture"); },
   shot: () => screenshot(),
-  draw: () => startDraw(),
-  ocr: () => startRead(),
+  draw: () => { if (!notLinux("Drawing on the screen")) startDraw(); },
+  ocr: () => { if (!notLinux("Copying text off the screen")) startRead(); },
   term: () => Term.toggle(),
   saveclip: () => { const t = S.theirs; if (t?.t === "clippic") Paste.pic(t).then((b) => saveBlob(b, `Picture from ${S.host.name}.png`), (e) => notify(e.message, { level: "warn" })); },
   rec: () => toggleRec(),
   help: () => openHelp(),
-  block: () => toggleBlock(),
+  block: () => { if (!notLinux("Blocking the mouse and keyboard")) toggleBlock(); },
   copyclip: () => copyTheirClip(),
   sendtext: () => sendTypedClip(),
   getlog: () => pullLogs(),
@@ -4140,7 +4174,7 @@ const Term = {
     if (m.id) {
       if (this.id === m.id) this.x.reset(); // everything it printed lately follows
       this.id = m.id;
-      const who = S.info?.user || "them", names = { admin: `${who} (admin)`, user: who, system: "SYSTEM" };
+      const who = S.info?.user || "them", names = isLinux(S.info) ? { admin: "root", user: who } : { admin: `${who} (admin)`, user: who, system: "SYSTEM" };
       $("termAs").replaceChildren(...(Array.isArray(m.can) ? m.can : []).filter((k) => names[k]).map((k) => el("option", { value: k, text: names[k] }))); $("termAs").value = this.now = m.as;
     } else if (m.err && Array.isArray(m.can)) { // nobody is signed in: only Windows itself is there to run it, and that is asked for, not assumed
       this.ended(`${m.err}.`); this.now = ""; $("termAs").replaceChildren(el("option", { value: "", text: "Nobody" }), ...m.can.map((k) => el("option", { value: k, text: "SYSTEM" }))); $("termAs").value = "";

@@ -1,22 +1,58 @@
 name: linux
+
+# The Linux app on real Ubuntu machines: setup, text console, sign-in screen, desktop, updates.
 on:
   push:
     branches: ['test/**']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  probe:
-    if: contains(github.event.head_commit.message, '[lprobe]')
+  build:
+    if: "!contains(github.event.head_commit.message, '[quick]')"
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24', cache-dependency-path: linux/go.sum }
+      - run: command -v nasm || { sudo apt-get update -q && sudo apt-get install -yq nasm; }
+      - run: cd linux && test -z "$(gofmt -l .)" && bash build.sh "$PWD/../neiner-remote" && go vet -tags netgo,osusergo .
+      - run: cmp linux/rate.go agent/rate.go && cmp linux/routes.go agent/routes.go
+      - uses: actions/upload-artifact@v4
+        with: { name: linux-app, path: neiner-remote }
+  machine:
+    needs: build
     strategy:
       fail-fast: false
       matrix: { os: [ubuntu-24.04, ubuntu-22.04] }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
-      - run: |
-          set +e
-          uname -a; systemd-detect-virt; ls -l /dev/dri /dev/fb* /dev/uinput; lsmod | grep -iE 'drm|vkms|uinput|fb'
-          sudo modprobe uinput; ls -l /dev/uinput
-          sudo modprobe hyperv_drm; sudo modprobe vkms || { sudo apt-get update -q; sudo apt-get install -yq linux-modules-extra-$(uname -r) | tail -2; sudo modprobe vkms; sudo modprobe hyperv_drm; }
-          ls -l /dev/dri /dev/fb*; for c in /sys/class/drm/card*; do echo $c $(cat $c/status 2>/dev/null) $(readlink -f $c/device/driver); done
-          cat /sys/class/graphics/fb*/name; sudo dmesg | grep -iE 'drm|fb0|hyperv_fb|vkms' | tail -20
-          cat /sys/class/tty/tty0/active; loginctl
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/download-artifact@v4
+        with: { name: linux-app, path: app }
+      - name: Get ready
+        run: |
+          chmod +x app/neiner-remote; pip install -q playwright pillow --break-system-packages || pip install -q playwright pillow; python3 -m playwright install --with-deps chromium | tail -1
+          cd tests/web && npm ci --silent && cd ../..
+          (cd tests/web && REL_EXE=$PWD/../../app/neiner-remote nohup node srv.mjs >/tmp/srv.log 2>&1 &)
+          sudo useradd -m -s /bin/bash tester
+          for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:8790/ && break; sleep .5; done
+      - name: Terminal and files
+        run: cp app/neiner-remote /tmp/neiner-remote; sudo --preserve-env=PATH,HOME env NR_BIN=/tmp/neiner-remote $(command -v python3) -u tests/linux/console.py
+        env: { PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/ms-playwright }
+      - name: Desktop
+        run: |
+          sudo systemctl mask gdm3 gdm display-manager 2>/dev/null || true
+          (sudo apt-get update -q; sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends gdm3 gnome-shell ubuntu-session gnome-session gnome-terminal yaru-theme-gtk yaru-theme-icon adwaita-icon-theme-full fonts-ubuntu xwayland python3-gi gir1.2-gtk-3.0 dbus-user-session gsettings-ubuntu-schemas) > /tmp/apt.log 2>&1 || tail -5 /tmp/apt.log
+          sudo systemctl unmask gdm3 gdm display-manager
+          PW=Tr0ub4dor-3; echo "runner:$PW" | sudo chpasswd; sudo systemctl start getty@tty1; sudo chvt 1; sleep 2
+          export PW DESKTOP=1 SHOTS=$PWD/shots; python3 -u tests/linux/desktop.py
+      - if: always()
+        run: sudo neiner-remote log 2>/dev/null | tail -60; sudo cat /var/lib/neiner-remote/agent.log 2>/dev/null | tail -5; tail -5 /tmp/srv.log; sudo journalctl -b --no-pager | grep -iE "gnome-shell|gdm|mutter" | tail -25
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "shots-${{ matrix.os }}", path: shots, if-no-files-found: ignore }
