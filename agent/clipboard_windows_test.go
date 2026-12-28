@@ -36,6 +36,8 @@ func pshell(t *testing.T, script string) string {
 // offered is what is on the clipboard right now.
 func offered() string {
 	var l []string
+	runtime.LockOSThread() // whoever opens the clipboard has to be the one who closes it
+	defer runtime.UnlockOSThread()
 	if !openClip(0) {
 		return "can't open"
 	}
@@ -55,7 +57,10 @@ func TestRealClipboard(t *testing.T) {
 		t.Skip("REAL_WINDOWS isn't set")
 	}
 	got := make(chan string, 20)
-	cb := NewClipboard(func() bool { return true }, func() bool { return true },
+	var on atomic.Bool
+	on.Store(true)
+	defer func() { on.Store(false); time.Sleep(time.Second) }() // Windows can't take two that look at once in one program
+	cb := NewClipboard(on.Load, func() bool { return true },
 		func(s string, _ bool) { got <- "text " + s },
 		func(b []byte, w, h int, _ bool) { got <- fmt.Sprintf("picture %dx%d", w, h) },
 		func(l []string, _ bool) { got <- "files " + strings.Join(l, "|") })
@@ -173,6 +178,7 @@ func TestRealClipboardOldAndTwice(t *testing.T) {
 	pic := forms + `$i=New-Object Drawing.Bitmap 40,30; [Windows.Forms.Clipboard]::SetImage($i); Start-Sleep -Milliseconds 700; [Windows.Forms.Clipboard]::SetImage($i)`
 	got := make(chan string, 20)
 	var on atomic.Bool
+	defer on.Store(false)
 	NewClipboard(on.Load, func() bool { return true },
 		func(s string, old bool) { got <- fmt.Sprint(s, " ", old) },
 		func(_ []byte, w, h int, old bool) { got <- fmt.Sprint(w, "x", h, " ", old) },
