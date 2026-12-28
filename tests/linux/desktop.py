@@ -67,12 +67,14 @@ with sync_playwright() as p:
     g.evaluate("()=>{Prefs.set('clipAuto',true)}"); r=g.evaluate("(async()=>{const t='echo pasted > /tmp/paste_ok\\n';pushClip(t);try{await clipThere(t);return 'clip'}catch(e){return e.message}})()"); print('paste went by',r)
     if r=='clip': g.keyboard.press('Control+Shift+KeyV')
     ok('   pasting',wait(lambda:os.path.exists('/tmp/paste_ok'),10))
+    big='x=7 Yes; '*90; g.evaluate("t=>clipThere(t).catch(()=>0)&&pushClip(t)","cat > /tmp/big_ok <<'E'\n"+(big+'\n')*3+"E\n")
+    ok('   a long paste, whole',wait(lambda:os.path.exists('/tmp/big_ok') and open('/tmp/big_ok').read()==(big+'\n')*3,45),os.path.exists('/tmp/big_ok') and len(open('/tmp/big_ok').read())); g.wait_for_timeout(1000)
     b4=snap('b4'); g.mouse.move(640,500); g.mouse.wheel(0,-600); g.wait_for_timeout(1200); s=snap('wheel'); ok('   the wheel scrolls',differ(b4,s)>.01,differ(b4,s))
     # the mouse: a page that writes down where it was clicked
     open('/tmp/click.py','w').write('''import gi;gi.require_version("Gtk","3.0")
 from gi.repository import Gtk
 w=Gtk.Window();w.fullscreen();e=Gtk.EventBox();w.add(e);f=open("/tmp/clicks","w")
-def on(_,v): f.write("%d %d %d\\\\n"%(v.x_root,v.y_root,v.button));f.flush()
+def on(_,v): f.write("%d %d %d\\n"%(v.x_root,v.y_root,v.button));f.flush()
 def sz(_,a): open("/tmp/winsize","w").write("%d %d"%(a.width,a.height))
 e.connect("button-press-event",on);w.connect("size-allocate",sz);w.show_all();Gtk.main()
 '''); typ('python3 /tmp/click.py\n'); wait(lambda:os.path.exists('/tmp/winsize'),20); g.wait_for_timeout(4000); W,Hh=map(int,open('/tmp/winsize').read().split()); print('window',W,Hh,g.evaluate("[S.info.w,S.info.h]"))

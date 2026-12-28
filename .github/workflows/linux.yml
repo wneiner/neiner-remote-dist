@@ -10,7 +10,7 @@ permissions:
 jobs:
   build:
     if: "!contains(github.event.head_commit.message, '[quick]')"
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest # the same as the release
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -18,9 +18,31 @@ jobs:
         with: { go-version: '1.24', cache-dependency-path: linux/go.sum }
       - run: command -v nasm || { sudo apt-get update -q && sudo apt-get install -yq nasm; }
       - run: cd linux && test -z "$(gofmt -l .)" && bash build.sh "$PWD/../neiner-remote" && go vet -tags netgo,osusergo .
+      - run: bash tests/linux/versions.sh versions && rm versions/key
       - run: cmp linux/rate.go agent/rate.go && cmp linux/routes.go agent/routes.go
       - uses: actions/upload-artifact@v4
         with: { name: linux-app, path: neiner-remote }
+      - uses: actions/upload-artifact@v4
+        with: { name: linux-versions, path: versions }
+  update:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-24.04, ubuntu-22.04] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/download-artifact@v4
+        with: { name: linux-versions, path: versions }
+      - run: |
+          pip install -q playwright pillow --break-system-packages || pip install -q playwright pillow; python3 -m playwright install --with-deps chromium | tail -1
+          (cd tests/web; npm install --no-audit --no-fund --silent); export V=$PWD/versions REL=/tmp/rel; mkdir -p $REL
+          (cd tests/web && REL_DIR=$REL nohup node srv.mjs >/tmp/srv.log 2>&1 &)
+          for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:8790/ && break; sleep .5; done
+          python3 -u tests/linux/update.py
   machine:
     needs: build
     strategy:

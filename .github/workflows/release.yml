@@ -100,18 +100,28 @@ jobs:
             CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
             go build -trimpath -ldflags '-s -w -extldflags "-static"' -o ../neiner-remote.exe .
 
-      - name: Sign the update manifest
+      - name: Build the Linux app
+        if: steps.gate.outputs.build == 'yes'
+        run: |
+          grep -q 'version *= "${{ steps.ver.outputs.version }}"' linux/main.go || { echo "linux/main.go has another version than agent/main.go"; exit 1; }
+          command -v nasm || { sudo apt-get -o DPkg::Lock::Timeout=60 update -q && sudo apt-get -o DPkg::Lock::Timeout=60 install -yq nasm; }
+          bash linux/build.sh "$PWD/neiner-remote-linux-amd64"
+          test "$(./neiner-remote-linux-amd64 trial)" = "runs ${{ steps.ver.outputs.version }}"
+
+      - name: Sign the update manifests
         if: steps.gate.outputs.build == 'yes'
         working-directory: tools/sign
         env:
           UPDATE_PRIVKEY: ${{ secrets.UPDATE_PRIVKEY }}
-        run: go run . ../../neiner-remote.exe "${{ steps.ver.outputs.version }}" > ../../manifest.json
+        run: |
+          go run . ../../neiner-remote.exe "${{ steps.ver.outputs.version }}" > ../../manifest.json
+          go run . ../../neiner-remote-linux-amd64 "linux/${{ steps.ver.outputs.version }}" > ../../manifest-linux.json
 
       - name: Publish release
         if: steps.gate.outputs.build == 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v${{ steps.ver.outputs.version }}" neiner-remote.exe manifest.json \
+          gh release create "v${{ steps.ver.outputs.version }}" neiner-remote.exe manifest.json neiner-remote-linux-amd64 manifest-linux.json \
             --repo "$GITHUB_REPOSITORY" --title "v${{ steps.ver.outputs.version }}" \
             --notes "Automated build of neiner//remote agent v${{ steps.ver.outputs.version }}."

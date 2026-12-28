@@ -206,8 +206,8 @@ var usKeys = func() map[rune][2]int {
 func (in *Injector) text(s string) {
 	tap := func(c int) { native.Key(c, true); native.Key(c, false) }
 	for i, r := range []rune(s) {
-		if i%20 == 19 {
-			time.Sleep(8 * time.Millisecond) // the kernel keeps only so many at a time
+		if i > 0 { // the kernel keeps 64 events for the desktop, about 12 characters. What comes on top while it is busy would be lost
+			time.Sleep(6 * time.Millisecond)
 		}
 		if k, ok := usKeys[r]; ok {
 			if k[1] == 1 {
@@ -216,6 +216,9 @@ func (in *Injector) text(s string) {
 			tap(k[0])
 			if k[1] == 1 {
 				native.Key(42, false)
+			}
+			if r == '\n' { // a new line starts something
+				time.Sleep(25 * time.Millisecond)
 			}
 			continue
 		}

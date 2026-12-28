@@ -74,6 +74,7 @@ func runAgent() {
 			os.Exit(0)
 		})
 	}
+	go watchUpdate(cfg)
 	go updateManager(cfg, st, shutdown)
 	go keepHistory()
 	go watchHealth(cfg)

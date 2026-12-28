@@ -281,4 +281,32 @@ func updateManager(cfg *Config, st *Streamer, restart func(string)) {
 	}
 }
 
+var settleTime = 5 * time.Minute
+
+// watchUpdate gives up on a new version that runs but never gets through to the server, although the server is there.
+// The guard then puts the one before it back.
+func watchUpdate(cfg *Config) {
+	if !updatePending() {
+		return
+	}
+	time.Sleep(settleTime)
+	for there := 0; updatePending(); time.Sleep(settleTime / 5) {
+		resp, err := (&http.Client{Timeout: 15 * time.Second}).Get(cfg.Server + "/app.webmanifest")
+		if err != nil {
+			there = 0 // no network: not this version's fault
+			continue
+		}
+		resp.Body.Close()
+		if resp.StatusCode >= 500 {
+			there = 0
+			continue
+		}
+		if there++; there >= 3 {
+			log.Printf("update: %s can't get through to the server, going back to the version before", version)
+			os.WriteFile(filepath.Join(dataDir, "nr-update-tries"), []byte("9"), 0o600)
+			os.Exit(1)
+		}
+	}
+}
+
 func termsOpen() bool { termsMu.Lock(); defer termsMu.Unlock(); return len(terms) > 0 }
