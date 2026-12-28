@@ -26,7 +26,9 @@ with sync_playwright() as p:
     print(sh('sudo neiner-remote screentest').stdout)
     n=[0]
     def snap(name):
-        n[0]+=1; b=g.evaluate("(()=>{const m=MEDIA;const c=document.createElement('canvas');c.width=mediaW()||8;c.height=mediaH()||8;c.getContext('2d').drawImage(m,0,0);return c.toDataURL('image/png')})()"); import base64; b=base64.b64decode(b.split(',')[1]); open(f'{SH}/{os.uname().release.split("-")[0]}_{n[0]:02d}_{name}.png','wb').write(b); return Image.open(io.BytesIO(b)).convert('RGB')
+        n[0]+=1; b=g.evaluate("(()=>{const m=MEDIA;const c=document.createElement('canvas');c.width=mediaW()||8;c.height=mediaH()||8;c.getContext('2d').drawImage(m,0,0);return c.toDataURL('image/png')})()"); import base64; b=base64.b64decode(b.split(',')[1]); open(f'{SH}/{os.uname().release.split("-")[0]}_{n[0]:02d}_{name}.png','wb').write(b); im=Image.open(io.BytesIO(b)).convert('RGB')
+        if name!='x' and name!='b4': q=im.copy(); q.thumbnail((900,900)); o=io.BytesIO(); q.save(o,'JPEG',quality=45); print(f'SHOT {n[0]:02d}_{name} '+base64.b64encode(o.getvalue()).decode()) # pictures from the log, for whoever can't get at the artifacts
+        return im
     def differ(a,b): 
         if a.size!=b.size: return 1
         a=a.resize((160,100)).tobytes(); b=b.resize((160,100)).tobytes(); return sum(abs(x-y)>24 for x,y in zip(a,b))/len(a)

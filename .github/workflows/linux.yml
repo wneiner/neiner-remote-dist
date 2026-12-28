@@ -42,7 +42,7 @@ jobs:
           sudo useradd -m -s /bin/bash tester
           for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:8790/ && break; sleep .5; done
       - name: Terminal and files
-        run: cp app/neiner-remote /tmp/neiner-remote; sudo --preserve-env=PATH,HOME env NR_BIN=/tmp/neiner-remote $(command -v python3) -u tests/linux/console.py
+        run: cp app/neiner-remote /tmp/neiner-remote; sudo --preserve-env=PATH,PLAYWRIGHT_BROWSERS_PATH env HOME=/root PYTHONPATH=$(python3 -m site --user-site) NR_BIN=/tmp/neiner-remote $(command -v python3) -u tests/linux/console.py
         env: { PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/ms-playwright }
       - name: Desktop
         run: |

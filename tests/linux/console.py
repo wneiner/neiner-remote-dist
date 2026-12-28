@@ -35,7 +35,7 @@ with sync_playwright() as p:
     g.evaluate(f"manageHost({H},'actions')"); g.wait_for_timeout(600); t=g.inner_text('#mgPane'); ok('actions speak of Linux','Run a command…' in t and 'PowerShell' not in t and 'icon on their desktop' not in t,t); g.screenshot(path='/tmp/shots/l_act.png'); g.evaluate("$('mgDlg').close()")
     # a session: no screen here, so its terminal opens by itself
     noscreen=not os.path.exists('/dev/dri'); g.evaluate(f"startSession({H})"); ok('connects',until(g,"S.connected",30),g.evaluate("[S.connected,document.querySelector('#overlay')?.innerText]"))
-    if not noscreen: g.evaluate("Term.open()")
+    if not noscreen: until(g,"S.info"); g.evaluate("closeAllDialogs(),Term.open()")
     TXT="(()=>{const b=Term.x?.buffer.active;if(!b)return'';let t='';for(let i=0;i<b.length;i++)t+=b.getLine(i).translateToString(true)+'\\n';return t})()"
     ok('   the terminal is there',until(g,"Term.shown()&&Term.id",20)); until(g,TXT+".trim().length>0",10)
     g.click('#termBox'); g.keyboard.type('echo "x$((40+2)) $(id -un) $TERM"\n'); ok('   and works, as root',until(g,TXT+".includes('x42 root xterm-256color')",10),g.evaluate(TXT)[-400:]); ok('   it offers root and the user',g.evaluate("[...$('termAs').options].map(o=>o.text).join()")=='root,'+USER,g.evaluate("[...$('termAs').options].map(o=>o.text)")); g.screenshot(path='/tmp/shots/l_term.png')
