@@ -1117,7 +1117,7 @@ async function api(path, body, signal) {
   signal?.addEventListener("abort", stop); if (signal?.aborted) stop();
   try {
     r = await fetch(path, {
-      method: body === undefined ? "GET" : "POST", signal: ac.signal,
+      method: body === undefined ? "GET" : "POST", signal: ac.signal, keepalive: !!body?.seen, // "I have read this" still counts when the page is closed right after
       headers: { authorization: "Bearer " + token, "content-type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
