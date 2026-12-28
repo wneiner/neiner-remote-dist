@@ -19,6 +19,22 @@ with sync_playwright() as p:
         t('touchStart',(n[0]+10,n[1]+50)); t('touchEnd'); g.wait_for_timeout(400); m=box('#bar'); ok('   a tap opens the controls beside it, all on the screen',g.evaluate("S.barOpen") and m[0]>=0 and m[0]<20 and m[1]>=0 and m[3]<=H,m); snap('bar')
         g.evaluate("Panels.open('tools')"); g.wait_for_timeout(300); q=box('#p-tools'); ok('   panels open next to them',q[0]>=m[2] and q[2]<=W and q[3]<=H,(m,q)); snap('panel'); g.evaluate("closeBar()")
         g.evaluate("Prefs.set('tabSide','right')"); g.wait_for_timeout(300); n=box('#edge'); t('touchStart',(n[0]+20,n[1]+50)); t('touchMove',(n[0]-2,n[1]+50)); t('touchMove',(n[0]-20,n[1]+50)); t('touchEnd'); g.wait_for_timeout(350); ok('   pulled out it opens too',g.evaluate("S.barOpen"))
+        g.evaluate("closeBar()"); g.wait_for_timeout(250)
+        # their taskbar
+        AT="(()=>{const{cr}=layout();return{py:(cr.y+remotePos.y*cr.h)*zoom.s+zoom.y,px:(cr.x+remotePos.x*cr.w)*zoom.s+zoom.x,foot:(cr.y+cr.h)*zoom.s+zoom.y,H:innerHeight,W:innerWidth,s:zoom.s}})()"
+        for z in (1,2.2):
+            g.evaluate("z=>{setRemote([32000,32000]);zoom.s=z;zoom.x=zoom.y=0;followCursor()}",z)
+            for k in range(14 if H>500 else 10): t('touchStart',(W/2,H*.3)); [t('touchMove',(W/2,H*.3+j*20)) for j in range(1,6)]; t('touchEnd')
+            r=g.evaluate(AT); ok(f'   at {z}x the pointer gets to the taskbar, well above the foot of the phone',g.evaluate("remotePos.y")>.999 and r['py']<=r['H']-min(76,H*.22)+1 and r['foot']<=r['H']-60,r)
+            z==1 and snap('taskbar')
+            if z==1: # what is really on the glass, not what was reckoned
+                import io; from PIL import Image
+                im=Image.open(io.BytesIO(g.screenshot())).convert('RGB'); k=im.width/W; cy=[im.getpixel((int(W*.5*k),min(im.height-1,int(q*k)))) for q in range(H)]; low=max([q for q in range(H) if sum(cy[q])>60] or [0]); ok('   and that is where it is drawn',abs(low-r['foot'])<=3,(low,r))
+        g.evaluate("()=>{setRemote([65535,100]);followCursor()}"); r=g.evaluate(AT); ok('   and the close button in the top right corner is in sight',r['px']<=W-30 and r['py']>=30,r); g.evaluate("()=>{setRemote([32000,32000]);resetZoom();Prefs.set('touch','direct')}"); r=g.evaluate(AT); ok('   with direct tap it stays off the last strip of the screen',r['foot']<=H-28+.5,r)
+        g.evaluate("y=>{const{cr}=layout();window.TB=[cr.x+cr.w*.1,cr.y+cr.h-10];rx.keys.length=0}",0); q=g.evaluate("TB"); t('touchStart',q); t('touchEnd'); g.wait_for_timeout(80); ok('   and a tap on it lands there',any(m[0]==3 and m[2]==1 and (m[6]+m[7]*256)/65535>.94 for m in g.evaluate("rx.keys"))); g.evaluate("Prefs.set('touch','trackpad')")
+        g.evaluate("()=>{rx.keys.length=0;openBar()}"); g.wait_for_timeout(350); g.tap('#bar [data-act=start]'); g.wait_for_timeout(100); ok('   Start: the Windows key, and the controls are gone',g.evaluate("rx.keys.filter(m=>m[0]===5).length===2&&!S.barOpen")); g.evaluate("openBar()"); g.wait_for_timeout(350); b=box('#bar'); ok('   all controls still fit',b[1]>=0 and b[3]<=H,b)
+        # the browser's own bar over the foot of the page
+        g.evaluate("()=>{window.h0=layout().cr.y+layout().cr.h;const v=visualViewport,p=innerHeight;Object.defineProperty(v,'height',{get:()=>p-56,configurable:true});updateKbOffset()}"); r=g.evaluate(AT); ok('   a browser bar at the foot doesn\'t cover the picture',r['foot']<=H-56,r); g.evaluate("()=>{delete visualViewport.height;updateKbOffset()}")
         # the keyboard comes over the picture
         g.evaluate("setRemote([32000,61000])"); K=int(H*.42) if H>500 else 190
         g.tap('#bar [data-act=kbd]'); g.wait_for_timeout(100); ok('   Keyboard: one tap, and the controls get out of the way',g.evaluate("S.kbOpen&&!S.barOpen"))
@@ -34,7 +50,7 @@ with sync_playwright() as p:
             g.evaluate("resetKbd()"); [g.keyboard.press('Backspace') for _ in range(30)]; g.wait_for_timeout(100); r=keys(); ok('   thirty times Backspace in an empty field are thirty',r.count([1,14])==30,len(r))
             g.evaluate("()=>{resetKbd();kbd.value='';kbd.dispatchEvent(new InputEvent('input',{inputType:'deleteWordBackward'}))}"); g.wait_for_timeout(80); r=keys(); ok('   the phone deleting everything at once takes a few letters, not all',1<=r.count([1,14])<=6,len(r))
             g.tap('#xkeys [data-fn]'); g.wait_for_timeout(80); snap('fn'); g.tap('#fkeys [data-sc="63"]'); g.wait_for_timeout(80); r=keys(); ok('   F5',r==[[1,63],[0,63]],r)
-        g.evaluate("kbTo(0)"); g.wait_for_timeout(500); ok('   the phone\'s Back key puts everything away, and the picture goes back',g.evaluate("!S.kbOpen&&$('xkeys').hidden&&zoom.s===1&&zoom.y===0"),g.evaluate("[S.kbOpen,zoom]")); snap('closed')
+        g.evaluate("kbTo(0)"); g.wait_for_timeout(500); ok('   the phone\'s Back key puts everything away, and the picture goes back',g.evaluate("!S.kbOpen&&$('xkeys').hidden&&zoom.s===1"),g.evaluate("[S.kbOpen,zoom]")); snap('closed')
         g.evaluate("toggleKbd()"); g.wait_for_timeout(80); ok('   and the next tap brings it straight back',g.evaluate("S.kbOpen")); g.evaluate("kbd.blur()"); g.evaluate("kbTo(0)"); g.wait_for_timeout(100)
         if name=='phone':
             wh=lambda:g.evaluate("()=>{const n=rx.keys.filter(m=>m[0]===4).length+rx.input.filter(m=>m[0]===4).length;return n}")

@@ -7,7 +7,7 @@ with sync_playwright() as p:
         g=page(p,W,H,BROWSER!='firefox',init=INIT); login(g); ok(f'{W}x{H}: a session',session(g,'{"video":true}')); g.evaluate("()=>{closeAllDialogs();closeBar()}"); until(g,"mediaW()>0"); g.wait_for_timeout(300); ok('   taken for a phone',g.evaluate("touchOnly"))
         PIC="(()=>{const{cr}=layout();return{w:cr.w*zoom.s,py:(cr.y+remotePos.y*cr.h)*zoom.s+zoom.y,top:cr.y*zoom.s+zoom.y,keys:$('xkeys').hidden?innerHeight:$('xkeys').getBoundingClientRect().top,edge:edge.getBoundingClientRect().bottom,s:zoom.s,h:cr.h*zoom.s}})()"
         for y in (62000,2000):
-            g.evaluate("y=>setRemote([32000,y])",y); a=g.evaluate(PIC); g.evaluate("toggleKbd()"); g.wait_for_timeout(80); g.set_viewport_size({'width':W,'height':H-K}); g.wait_for_timeout(500); b=g.evaluate(PIC)
+            g.evaluate("y=>{setRemote([32000,y]);applyZoom()}",y); a=g.evaluate(PIC); g.evaluate("toggleKbd()"); g.wait_for_timeout(80); g.set_viewport_size({'width':W,'height':H-K}); g.wait_for_timeout(500); b=g.evaluate(PIC)
             ok('   the picture never gets smaller',b['w']>=a['w']-1,(a,b)); ok('   and the pointer stays in sight above the keys',0<=b['py']<=b['keys'],b); ok('   the tab too',b['edge']<=b['keys']+1,b); ok('   the keys sit at the bottom',abs(g.evaluate("$('xkeys').getBoundingClientRect().bottom-innerHeight"))<2)
             n=g.evaluate("(()=>{const{cr}=layout();return toNorm(innerWidth/2,(cr.y+remotePos.y*cr.h)*zoom.s+zoom.y)[1]})()"); ok('   what is touched is what is meant',abs(n-y)<400,(n,y))
             if y==2000: g.evaluate("kbd.blur()"); g.wait_for_timeout(60); c=g.evaluate(PIC); ok('   closing it doesn\'t shrink the picture on the way',c['w']>=a['w']-1,(a,c))

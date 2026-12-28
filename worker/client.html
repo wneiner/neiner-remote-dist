@@ -283,6 +283,9 @@ dl.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .touch #bar .btn.ibtn,.touch #bar .btn.ibtn:has(.blbl){flex:none;flex-direction:column;gap:4px;width:52px;min-width:52px;min-height:50px;padding:0}
 .touch #bar .btn .blbl,.touch #bar .btn .blbl:not(.tiny){display:block;margin:0;font-size:10px;line-height:1;font-weight:500;letter-spacing:.01em}
 @media (max-height:420px){.touch #bar .btn.ibtn,.touch #bar .btn.ibtn:has(.blbl){min-height:44px;gap:2px}.touch #bar{gap:0}}
+html:not(.touch) .fingers,.touch #bar [data-act="pin"]{display:none}
+/* what floats at the foot stays clear of their taskbar */
+.touch #session:not(.kb-open) :is(.stack.bot,#xfer){bottom:calc(72px + var(--sab) + var(--kb))}
 .touch .panel{top:calc(var(--s2) + var(--sat));right:calc(var(--s2) + 60px + 6px + var(--sar));width:min(400px,calc(100% - 82px - var(--sal) - var(--sar)));max-height:calc(100% - var(--kb) - var(--s4) - var(--sat) - var(--sab))}
 .touch .tabl .panel{right:auto;left:calc(var(--s2) + 60px + 6px + var(--sal))}
 .touch #session .stack.top{top:calc(var(--sat) + var(--s3))}
@@ -361,9 +364,9 @@ button.pill{min-height:var(--ctl);color:var(--text)}
 
 /* The tab at the edge of a touch screen: a slim handle like the phone's own edge panel has, with room around it for a thumb. */
 #edge{position:absolute;left:0;top:0;z-index:var(--z-bar);width:32px;height:100px;padding:0;border:0;background:none;touch-action:none;transition:transform var(--t-med) var(--ease),opacity var(--t-med)}
-#edge::before{content:"";position:absolute;right:3px;top:12px;bottom:12px;width:6px;border-radius:3px;background:rgba(206,228,219,.72);box-shadow:0 0 0 1px rgba(0,0,0,.28),0 1px 5px rgba(0,0,0,.35);transition:width var(--t-fast),background-color var(--t-fast)}
+#edge::before{content:"";position:absolute;right:3px;top:12px;bottom:12px;width:6px;border-radius:3px;background:rgba(206,228,219,.72);box-shadow:0 0 0 1px rgba(0,0,0,.28),0 1px 5px rgba(0,0,0,.35);opacity:.6;transition:width var(--t-fast),background-color var(--t-fast)}
 .tabl #edge::before{right:auto;left:3px}
-#edge.held{transition:none}#edge:active::before,#edge.held::before{width:9px;background:var(--acc)}
+#edge.held{transition:none}#edge:active::before,#edge.held::before{width:9px;opacity:1;background:var(--acc)}
 #edge[hidden]{display:none}
 #session.ov #edge,#session.ov #bar{display:none}
 #bartab{position:absolute;left:var(--tx,50%);top:0;touch-action:none;z-index:var(--z-bar);transform:translateX(-50%);display:none;align-items:center;justify-content:center;width:52px;height:22px;padding:0;padding-top:max(0px,var(--sat));color:var(--text);background:var(--glass);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid var(--line);border-top:0;border-radius:0 0 var(--r2) var(--r2);box-shadow:var(--shadow)}
@@ -588,6 +591,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   <div id="bar" class="ui" role="toolbar" aria-label="Session controls">
     <button class="btn ibtn danger" type="button" data-act="disconnect" aria-label="Leave this PC" data-tip="Leave this PC"><svg class="icon"><use href="#i-power"/></svg><span class="blbl tiny" aria-hidden="true">Leave</span></button>
     <span class="sep" aria-hidden="true"></span>
+    <button class="btn ibtn fingers" type="button" data-act="start" aria-label="Start menu" data-tip="Open Start on their PC"><svg class="icon"><use href="#i-windows"/></svg><span class="blbl" aria-hidden="true">Start</span></button>
     <button class="btn ibtn" type="button" data-act="kbd" data-tip-fn="kbd" data-keepkb aria-label="Keyboard" aria-pressed="false"><svg class="icon"><use href="#i-keyboard"/></svg><span class="blbl">Keyboard</span></button>
     <button class="btn ibtn" type="button" data-act="tools" aria-label="Tools" aria-expanded="false" aria-controls="p-tools" data-tip="Windows key, Ctrl+Alt+Del, lock, games"><svg class="icon"><use href="#i-tools"/></svg><span class="blbl">Tools</span></button>
     <button class="btn ibtn" type="button" data-act="share" aria-label="Share" aria-expanded="false" aria-controls="p-share" data-tip="Clipboard, files, chat"><svg class="icon"><use href="#i-chat"/></svg><span class="blbl">Share</span></button>
@@ -773,7 +777,7 @@ const surfOn = (ev, fn, opts) => { video.addEventListener(ev, fn, opts); vcanvas
 function setSurface(useCanvas) {
   MEDIA = useCanvas ? vcanvas : video;
   video.hidden = useCanvas; vcanvas.hidden = !useCanvas;
-  invalidate(); placeRemoteCursor();
+  invalidate(); applyZoom(); placeRemoteCursor();
 }
 
 // ================================================================ DOM helpers
@@ -908,7 +912,7 @@ const EFFECTS = {
   decoder: () => { S.forceTrack = false; if (S.connected) notify("Decoder change applies the next time you connect.", { ms: 4000 }); },
   fit: () => applyFit(),
   crisp: () => { sharpClear(); ctl({ cmd: "sharp", on: !!Prefs.get("crisp") }); },
-  touch: () => placeRemoteCursor(), tabSide: () => placeEdge(),
+  touch: () => { invalidate(); applyZoom(); placeRemoteCursor(); }, tabSide: () => placeEdge(),
 };
 // The one place maxw/maxh are derived: a box with the selected monitor's aspect.
 function streamSettings() {
@@ -2170,7 +2174,8 @@ async function showLog(box, host) {
 const S = {
   host: null, gen: 0, pc: null, sid: null, ctl: null, inp: null, keys: null, file: null, ms: null, pollAbort: null,
   info: null, hstats: null, connected: false, retries: 0, sent: null, awaitEcho: 0, switching: false, viewers: 0,
-  game: false, kbOpen: false, barOpen: false, pinned: Store.get("pinned", false), blocked: false, hostClip: "", clipParts: "", theirs: null, sentSig: "", hereSig: "", clipNoticed: false, clipWriteNoticed: false,
+  game: false, kbOpen: false, barOpen: false, pinned: !touchOnly && Store.get("pinned", false), // on a phone it would only be in the way
+  blocked: false, hostClip: "", clipParts: "", theirs: null, sentSig: "", hereSig: "", clipNoticed: false, clipWriteNoticed: false,
   tick: 0, tickAt: 0, statsLast: null, stats: {}, ctlRtt: null, pongAt: 0, discT: 0, connT: 0, tuckT: 0, hintT: 0,
   eatUntilUp: false, btnDown: new Set(), wheel: { x: 0, y: 0 }, rel: { x: 0, y: 0 },
   shape: null, cursorScale: 0, sizedShape: null, lastLocalMove: 0, lastPadMove: 0, lastSent: null,
@@ -2587,7 +2592,7 @@ function wcDraw() {
     if (w && h && (vcanvas.width !== w || vcanvas.height !== h)) { vcanvas.width = w; vcanvas.height = h; WC.sized = true; }
     WC.ctx.drawImage(frame, 0, 0, vcanvas.width, vcanvas.height);
     WC.stat.painted++; WC.decodedAny = true; WC.bad = 0; // only what reached the screen counts
-    if (WC.sized) { WC.sized = false; invalidate(); placeRemoteCursor(); }
+    if (WC.sized) { WC.sized = false; invalidate(); applyZoom(); placeRemoteCursor(); }
   } catch { if (WC.decodedAny && ++WC.bad === 90) setTimeout(() => wcFail("the picture can't be drawn")); } finally { try { frame.close(); } catch { /* already closed */ } }
 }
 function wcDropPending() { // release any un-painted frame on reset/teardown
@@ -2668,7 +2673,7 @@ function wcOnChunk(buf) {
   while (WC.pend.size > 256) WC.pend.delete(WC.pend.keys().next().value); // hard cap against bursts
 }
 
-function applyFit() { video.style.objectFit = Prefs.get("fit"); $("sharp").style.objectFit = vcanvas.style.objectFit = Prefs.get("fit"); invalidate(); placeRemoteCursor(); }
+function applyFit() { if (!touchOnly) video.style.objectFit = $("sharp").style.objectFit = vcanvas.style.objectFit = Prefs.get("fit"); invalidate(); applyZoom(); placeRemoteCursor(); }
 
 // ================================================================ channels
 const ctl = (o) => { if (S.ctl?.readyState === "open") S.ctl.send(JSON.stringify(o)); };
@@ -3037,12 +3042,21 @@ function layout() {
   const W = stage.clientWidth || innerWidth, H = stage.clientHeight || innerHeight;
   const vw = mediaW() || W, vh = mediaH() || H, fit = Prefs.get("fit");
   let cr;
-  if (fit === "fill") cr = { x: 0, y: 0, w: W, h: H };
-  else if (fit === "none") cr = { x: (W - vw) / 2, y: (H - vh) / 2, w: vw, h: vh };
-  else { const s = Math.min(W / vw, H / vh); cr = { x: (W - vw * s) / 2, y: (H - vh * s) / 2, w: vw * s, h: vh * s }; }
-  L.W = W; L.H = H; L.cr = cr; L.dirty = false;
+  // On a phone the last strip of the screen belongs to the phone (its swipe for Home, its own taskbar, the browser's bar):
+  // their taskbar sits just above it.
+  const room = touchOnly ? footRoom() : 0, top = touchOnly ? edgeBounds().t - 8 : 0, Hr = H - room - top;
+  if (fit === "fill") cr = { x: 0, y: top, w: W, h: Hr };
+  else if (fit === "none") cr = { x: (W - vw) / 2, y: vh <= Hr ? clamp((H - vh) / 2, top, H - room - vh) : (H - vh) / 2, w: vw, h: vh };
+  else { const s = Math.min(W / vw, Hr / vh), h = vh * s; cr = { x: (W - vw * s) / 2, y: clamp((H - h) / 2, top, Math.max(top, H - room - h)), w: vw * s, h }; }
+  L.W = W; L.H = H; L.top = top; L.room = room; L.cr = cr; L.dirty = false;
+  if (touchOnly) for (const e of [video, vcanvas, $("sharp")]) { // drawn exactly where it is reckoned to be
+    const y = e.style; y.inset = "auto"; y.left = cr.x + "px"; y.top = cr.y + "px"; y.width = cr.w + "px"; y.height = cr.h + "px"; y.objectFit = "fill";
+  }
   return L;
 }
+// Something small that covers the foot of the page is the browser's own bar; something big is the keyboard, which is dealt with below.
+const barOver = () => !S.kbOpen && Kb.h < 120 && (window.visualViewport?.scale || 1) < 1.01 ? Kb.h : 0;
+const footRoom = () => Math.max(edgeBounds().b - 8, Prefs.get("touch") === "direct" ? 28 : 14) + barOver();
 function toNorm(cx, cy) {
   const { cr } = layout(), x = (cx - zoom.x) / zoom.s, y = (cy - zoom.y) / zoom.s;
   return [clamp(Math.round((x - cr.x) / cr.w * 65535), 0, 65535), clamp(Math.round((y - cr.y) / cr.h * 65535), 0, 65535)];
@@ -3052,7 +3066,15 @@ const seenH = () => S.kbOpen ? Math.min(layout().H, innerHeight) - Kb.h - $("xke
 function applyZoom() {
   const { W, cr } = layout(), H = seenH(), s = zoom.s, w = cr.w * s, h = cr.h * s;
   zoom.x = w <= W + .5 ? (W - w) / 2 - cr.x * s : clamp(zoom.x, W - (cr.x + cr.w) * s, -cr.x * s);
-  zoom.y = h <= H + .5 ? (H - h) / 2 - cr.y * s : clamp(zoom.y, H - (cr.y + cr.h) * s, -cr.y * s);
+  const lo = L.top, hi = S.kbOpen ? H : H - L.room;
+  zoom.y = h <= hi - lo + .5 ? clamp((H - h) / 2, lo, Math.max(lo, hi - h)) - cr.y * s : clamp(zoom.y, hi - (cr.y + cr.h) * s, lo - cr.y * s);
+  // The pointer never sits at the very edge of a phone, under a thumb or half out of sight: near an edge of their screen
+  // the picture gives way instead, so the taskbar comes up to where it can be seen and hit.
+  if (touchOnly && remotePos.known && padMode()) {
+    const px = (cr.x + remotePos.x * cr.w) * s + zoom.x, py = (cr.y + remotePos.y * cr.h) * s + zoom.y, mx = Math.min(36, W * .1), mb = Math.min(76, H * .22), mt = Math.min(44, H * .15);
+    if (px < mx) zoom.x += Math.min(mx, mx - px); else if (px > W - mx) zoom.x -= Math.min(mx, px - (W - mx));
+    if (py > H - mb) zoom.y -= Math.min(mb, py - (H - mb)); else if (py < mt) zoom.y += Math.min(mt, mt - py);
+  }
   if (Math.abs(zoom.x) < .01) zoom.x = 0; if (Math.abs(zoom.y) < .01) zoom.y = 0;
   stage.style.transform = s === 1 && !zoom.x && !zoom.y ? "" : `translate(${zoom.x}px,${zoom.y}px) scale(${s})`;
 }
@@ -3067,7 +3089,7 @@ function followCursor() {
 }
 let glideT = 0;
 function glide(on = true) { clearTimeout(glideT); stage.style.transition = on ? "transform .22s cubic-bezier(.2,.8,.2,1)" : ""; if (on) glideT = setTimeout(() => { stage.style.transition = ""; }, 260); }
-video.addEventListener("resize", () => { invalidate(); placeRemoteCursor(); });
+video.addEventListener("resize", () => { invalidate(); applyZoom(); placeRemoteCursor(); });
 
 // ================================================================ input encoding
 // pack(op, fmt, ...values): B = u8, H = u16, h = i16 (little endian)
@@ -3368,7 +3390,7 @@ function keepSeen() {
 function updateKbOffset() {
   const vv = window.visualViewport, over = VK?.overlaysContent ? VK.boundingRect.height : 0;
   const h = Math.max(0, Math.round(Math.max(over, vv ? innerHeight - vv.height - vv.offsetTop : 0)));
-  if (h !== Kb.h) { Kb.h = h; session.style.setProperty("--kb", h + "px"); }
+  if (h !== Kb.h) { Kb.h = h; session.style.setProperty("--kb", h + "px"); if (inSession && !S.kbOpen) { invalidate(); applyZoom(); placeRemoteCursor(); } }
   if (!S.kbOpen) { if (Kb.held && (innerHeight >= Kb.full - 1 || innerWidth !== Kb.fullW)) freeStage(); return; }
   if (innerWidth !== Kb.fullW) { Object.assign(Kb, { full: innerHeight, fullW: innerWidth, seen: false }); stage.style.height = ""; invalidate(); } // the phone was turned or unfolded
   const tall = h + Math.max(0, Kb.full - innerHeight), was = Kb.seen;
@@ -3752,6 +3774,7 @@ const ACT = {
   disconnect: () => disconnect(),
   cad: () => { ctl({ cmd: "cad" }); notify("Sent Ctrl+Alt+Del"); },
   win: () => tapKey(SC_WIN),
+  start: () => { tapKey(SC_WIN); closeBar(); },
   kbd: () => toggleKbd(),
   game: () => { if (S.game) exitGame(); else enterGame(); },
   audio: () => Prefs.set("audio", !Prefs.get("audio")),
@@ -4555,7 +4578,7 @@ function enterSessionUI() {
   else { S.barOpen = true; bar.classList.remove("closed"); session.classList.remove("bar-closed"); if (!S.pinned) scheduleTuck(); }
   invalidate(); syncEdge(); applyAudio(); applyFit();
 }
-addEventListener("resize", () => { invalidate(); applyZoom(); placeRemoteCursor(); Edge.b = null; updateKbOffset(); placeEdge(); if (touchOnly && S.barOpen) placeBar(); Tip.hide(); });
+addEventListener("resize", () => { Edge.b = null; invalidate(); applyZoom(); placeRemoteCursor(); updateKbOffset(); placeEdge(); if (touchOnly && S.barOpen) placeBar(); Tip.hide(); });
 
 // ================================================================ boot
 function init() {
