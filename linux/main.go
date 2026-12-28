@@ -336,6 +336,9 @@ func main() {
 			os.Stdout.Write(b)
 		}
 	case "screentest":
+		if c, err := loadConfig(); err == nil {
+			setupUser = c.User
+		}
 		fmt.Println(screenTest(30))
 	case "trial": // started by the version before this one, to see whether this one runs here
 		fmt.Println("runs " + version)

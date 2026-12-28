@@ -39,24 +39,30 @@ with sync_playwright() as p:
             if differ(a,b)<.002: return b
             a=b
         return a
+    US=dict(zip('~!@#$%^&*()_+{}|:"<>?',"`1234567890-=[]\\;',./")) # like a person: Playwright sends capitals without their Shift
+    def typ(t):
+        for ch in t:
+            if ch=='\n': g.keyboard.press('Enter')
+            elif ch.isupper() or ch in US: g.keyboard.press('Shift+'+(('Key'+ch) if ch.isupper() else {'`':'Backquote','-':'Minus','=':'Equal','[':'BracketLeft',']':'BracketRight','\\':'Backslash',';':'Semicolon',"'":'Quote',',':'Comma','.':'Period','/':'Slash'}.get(US[ch],'Digit'+US[ch])))
+            else: g.keyboard.press(ch if ch!=' ' else 'Space')
     # text console
     g.evaluate("closeAllDialogs()"); g.evaluate(f"startSession({H})"); ok('connects',until(g,"S.connected",40),sh('sudo neiner-remote log').stdout[-2500:]); ok('   a picture',until(g,"mediaW()>300",20),g.evaluate("[S.info,WC.dec]")); g.evaluate("closeAllDialogs()"); g.wait_for_timeout(2500)
     a=snap('console'); ok('   of the text console',g.evaluate("S.info.text")==True and sum(max(q)>90 for q in a.getdata())>200,g.evaluate("S.info"))
-    g.mouse.click(640,450); g.keyboard.type(ME+'\n'); g.wait_for_timeout(2500); g.keyboard.type(PW+'\n'); g.wait_for_timeout(5000); g.keyboard.type('clear; echo "Typed: $((6*7)) ~/[x]" > /tmp/tty_ok; ls -la /etc | head -30\n'); ok('   signed in there and typed a command',wait(lambda:os.path.exists('/tmp/tty_ok') and 'Typed: 42 ~/[x]' in open('/tmp/tty_ok').read(),15)); g.wait_for_timeout(1500); b=snap('console_in'); ok('   and it shows',differ(a,b)>.01,differ(a,b))
+    g.mouse.click(640,450); typ(ME+'\n'); g.wait_for_timeout(2500); typ(PW+'\n'); g.wait_for_timeout(5000); typ('clear; echo "Typed: $((6*7)) ~/[x]" > /tmp/tty_ok; ls -la /etc | head -30\n'); ok('   signed in there and typed a command',wait(lambda:os.path.exists('/tmp/tty_ok') and 'Typed: 42 ~/[x]' in open('/tmp/tty_ok').read(),15)); g.wait_for_timeout(1500); b=snap('console_in'); ok('   and it shows',differ(a,b)>.01,differ(a,b))
     print('stats',g.evaluate("S.hstats")); g.evaluate("disconnect()"); 
     if os.environ.get('DESKTOP')!='1': done()
     # the sign-in screen
     print('starting the desktop'); sh('sudo systemctl start gdm3 || sudo systemctl start gdm',90); g.wait_for_timeout(25000); print(sh('loginctl; sudo neiner-remote screentest').stdout)
     g.evaluate("loadHosts()"); g.wait_for_timeout(1500); g.evaluate(f"startSession({H})"); ok('the sign-in screen: connects',until(g,"S.connected&&mediaW()>300",40),sh('sudo neiner-remote log').stdout[-2500:]); g.evaluate("closeAllDialogs()"); a=quiet(); snap('greeter'); ok('   it is a desktop now, not text',g.evaluate("S.info.text")==False,g.evaluate("S.info"))
     g.mouse.move(640,450); g.mouse.move(600,430); g.wait_for_timeout(500)
-    g.keyboard.press('Enter'); g.wait_for_timeout(3500); snap('greeter_user'); g.keyboard.type(PW); g.wait_for_timeout(800); snap('greeter_pw'); g.keyboard.press('Enter')
+    g.keyboard.press('Enter'); g.wait_for_timeout(3500); snap('greeter_user'); typ(PW); g.wait_for_timeout(800); snap('greeter_pw'); g.keyboard.press('Enter')
     on=lambda:any(f'Type={t}' in sh(f"for s in $(loginctl list-sessions --no-legend|awk '{{print $1}}'); do loginctl show-session $s -p Type -p Name; done").stdout and ME for t in ('wayland','x11')) and sh(f"pgrep -u {ME} gnome-shell").stdout.strip()!=''
     ok('   signed in by typing the password',wait(on,60),sh('loginctl list-sessions').stdout); g.wait_for_timeout(20000); g.evaluate("S.connected")
     until(g,"S.connected&&mediaW()>300",40); b=quiet(); snap('desktop'); ok('   the desktop shows',differ(a,b)>.05,differ(a,b)); print(sh(f'pgrep -u {ME} -a gnome-shell; sudo neiner-remote screentest').stdout)
     g.keyboard.press('Escape'); g.wait_for_timeout(1500)
     # a terminal by keyboard, a command in it, a window by mouse
     g.keyboard.press('Control+Alt+KeyT'); ok('   Ctrl+Alt+T opens a terminal',wait(lambda:sh(f'pgrep -u {ME} -f "gnome-terminal|ptyxis"').stdout.strip()!='',25)); g.wait_for_timeout(5000); snap('terminal')
-    g.keyboard.type('echo "Shift & symbols: {ok} \\"q\\" $((3*9))" > /tmp/gui_ok; ls -la /usr/bin | head -200\n',delay=15); ok('   typed into it',wait(lambda:os.path.exists('/tmp/gui_ok') and open('/tmp/gui_ok').read()=='Shift & symbols: {ok} "q" 27\n',20),os.path.exists('/tmp/gui_ok') and open('/tmp/gui_ok').read()); g.wait_for_timeout(1500); c=snap('typed')
+    typ('echo "Shift & symbols: {ok} \\"q\\" $((3*9))" > /tmp/gui_ok; ls -la /usr/bin | head -200\n'); ok('   typed into it',wait(lambda:os.path.exists('/tmp/gui_ok') and open('/tmp/gui_ok').read()=='Shift & symbols: {ok} "q" 27\n',20),os.path.exists('/tmp/gui_ok') and open('/tmp/gui_ok').read()); g.wait_for_timeout(1500); c=snap('typed')
     g.evaluate("sendText('echo typed-é-ü > /tmp/uni_ok\\n')"); ok('   text from a phone, with accents',wait(lambda:os.path.exists('/tmp/uni_ok') and open('/tmp/uni_ok').read()=='typed-é-ü\n',10),os.path.exists('/tmp/uni_ok') and open('/tmp/uni_ok').read())
     g.evaluate("()=>{Prefs.set('clipAuto',true)}"); r=g.evaluate("(async()=>{const t='echo pasted > /tmp/paste_ok\\n';pushClip(t);try{await clipThere(t);return 'clip'}catch(e){return e.message}})()"); print('paste went by',r)
     if r=='clip': g.keyboard.press('Control+Shift+KeyV')
@@ -69,7 +75,7 @@ w=Gtk.Window();w.fullscreen();e=Gtk.EventBox();w.add(e);f=open("/tmp/clicks","w"
 def on(_,v): f.write("%d %d %d\\\\n"%(v.x_root,v.y_root,v.button));f.flush()
 def sz(_,a): open("/tmp/winsize","w").write("%d %d"%(a.width,a.height))
 e.connect("button-press-event",on);w.connect("size-allocate",sz);w.show_all();Gtk.main()
-'''); g.keyboard.type('python3 /tmp/click.py\n',delay=10); wait(lambda:os.path.exists('/tmp/winsize'),20); g.wait_for_timeout(4000); W,Hh=map(int,open('/tmp/winsize').read().split()); print('window',W,Hh,g.evaluate("[S.info.w,S.info.h]"))
+'''); typ('python3 /tmp/click.py\n'); wait(lambda:os.path.exists('/tmp/winsize'),20); g.wait_for_timeout(4000); W,Hh=map(int,open('/tmp/winsize').read().split()); print('window',W,Hh,g.evaluate("[S.info.w,S.info.h]"))
     want=[]
     for x,y,btn in ((.1,.1,'left'),(.5,.5,'right'),(.93,.9,'left'),(.02,.97,'middle')):
         q=g.evaluate("([x,y])=>{const{cr}=layout();return[(cr.x+x*cr.w),(cr.y+y*cr.h)]}",[x,y]); g.mouse.move(*q); g.wait_for_timeout(120); g.mouse.click(*q,button=btn); g.wait_for_timeout(400); want.append((x*W,y*Hh,{'left':1,'middle':2,'right':3}[btn]))
@@ -78,7 +84,7 @@ e.connect("button-press-event",on);w.connect("size-allocate",sz);w.show_all();Gt
     g.evaluate("disconnect()"); g.wait_for_timeout(2500)
     def cmdrun(c,arg=None,secs=60): return g.evaluate("([n,c,a,s])=>{const h=allHosts.find(h=>h.name===n);return runAndWait(h.id,c,{arg:a,secs:s}).then(r=>r,e=>'ERR '+e.message)}",['ubuntu vm',c,arg,secs])
     c=cmdrun('checkup',None,180); print(c); ok('checkup',c[:1]=='{'); r=cmdrun('peek'); ok('a look from the dashboard',r.startswith('data:image/jpeg'),r[:200]); r=cmdrun('message','Hello from the test'); ok('a message shows up',r=='shown',r); r=cmdrun('lock'); ok('lock',r=='locked',r); g.wait_for_timeout(4000)
-    g.evaluate(f"startSession({H})"); until(g,"S.connected&&mediaW()>300",40); quiet(); snap('locked'); g.keyboard.press('Enter'); g.wait_for_timeout(2500); g.keyboard.type(PW+'\n'); g.wait_for_timeout(5000); ok('   and unlocked through the lock screen',sh(f"for s in $(loginctl list-sessions --no-legend|awk '{{print $1}}'); do loginctl show-session $s -p LockedHint -p Type; done").stdout.count('LockedHint=yes')==0); snap('unlocked'); g.evaluate("disconnect()"); g.wait_for_timeout(1000)
+    g.evaluate(f"startSession({H})"); until(g,"S.connected&&mediaW()>300",40); quiet(); snap('locked'); g.keyboard.press('Enter'); g.wait_for_timeout(2500); typ(PW+'\n'); g.wait_for_timeout(5000); ok('   and unlocked through the lock screen',sh(f"for s in $(loginctl list-sessions --no-legend|awk '{{print $1}}'); do loginctl show-session $s -p LockedHint -p Type; done").stdout.count('LockedHint=yes')==0); snap('unlocked'); g.evaluate("disconnect()"); g.wait_for_timeout(1000)
     ok('no script errors',not errs(g),errs(g)); L=sh('sudo neiner-remote log; sudo journalctl -u neiner-remote --no-pager | tail -40').stdout; ok('no crash','panic' not in L and 'fatal error' not in L and 'SIG' not in L,L[-2500:])
     r=sh('sudo neiner-remote uninstall; ls /opt /var/lib | grep neiner; systemctl status neiner-remote 2>&1 | head -2'); ok('taken off without a trace','removed' in r.stdout and 'neiner-remote\n' not in r.stdout and 'could not be found' in r.stdout,r.stdout+r.stderr)
 done()
