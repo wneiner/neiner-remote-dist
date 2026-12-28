@@ -745,7 +745,7 @@ async function route(req, env, ctx) {
           let text = JSON.stringify(keep);
           while (text.length > 20000 && keep.ev.length) { keep.ev = keep.ev.slice(0, Math.floor(keep.ev.length / 2)); text = JSON.stringify(keep); }
           if (text.length > 20000) return json({ error: "bad log" }, 400);
-          await db.prepare("INSERT INTO sess (id, host, start, last, body) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET last = ?4, body = ?5 WHERE ?4 >= last").bind(r.id, String(r.host || "").slice(0, 80), start, last, text).run();
+          await db.prepare("INSERT INTO sess (id, host, start, last, body) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET last = ?4, body = ?5 WHERE ?6 >= COALESCE(json_extract(body, '$.seq'), 0)").bind(r.id, String(r.host || "").slice(0, 80), start, last, text, n(r.seq)).run(); // two can overtake each other on the way
           return json({ ok: true });
         }
         const q = body.host ? db.prepare("SELECT id, host, start, last, body FROM sess WHERE host = ?1 ORDER BY start DESC LIMIT 60").bind(String(body.host)) : db.prepare("SELECT id, host, start, last, body FROM sess ORDER BY start DESC LIMIT 60");

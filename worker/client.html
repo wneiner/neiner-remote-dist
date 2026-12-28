@@ -350,7 +350,7 @@ button.pill{min-height:var(--ctl);color:var(--text)}
 #termBox{flex:1;min-height:0;padding:0 0 var(--s1) var(--s3);padding-left:max(var(--s3),var(--sal))}
 #termKeys{flex:none;display:flex;gap:var(--s1);padding:var(--s1) var(--s2) max(var(--s1),var(--sab));overflow-x:auto;scrollbar-width:none;border-top:1px solid var(--line)}
 #termKeys .btn{flex:1 0 auto;min-width:var(--tap);padding:0 var(--s2);font:600 var(--fs-13) var(--mono)}
-html:not(.touch) #termKeys{display:none}
+@media (hover:hover){html:not(.touch) #termKeys{display:none}}
 @media (max-width:599px){#termHead h2{display:none}#termHead select{padding:0 26px 0 var(--s2);background-position:right 6px center;text-overflow:ellipsis}#termAs{flex:0 0 auto;max-width:42vw}#termShell{flex:1 1 0}}
 #session.termed .stack.bot>:not(#recPill),#session.termed #edge,#session.termed #xkeys{display:none!important}
 #theirRich{display:grid;gap:var(--s2)}#theirRich img{max-width:100%;max-height:180px;object-fit:contain;justify-self:start;border:1px solid var(--line);border-radius:var(--r2);background:var(--panel2)}
@@ -2120,7 +2120,7 @@ const Log = {
   },
   end(why) { const c = this.cur; if (!c) return; c.why = c.why || why; c.last = Date.now(); this.cur = null; this.keep(c); this.send(c); },
   send(c, quick) {
-    if (!token) return; this.sentAt = Date.now();
+    if (!token) return; this.sentAt = Date.now(); c.seq = (c.seq || 0) + 1;
     const id = c.id, at = c.last, body = { act: "put", rec: { ...c, now: Date.now() } }, over = () => { if (this.cur?.id !== id && c.last === at) this.forget(id); };
     if (quick) { fetch("/api/log", { method: "POST", keepalive: true, headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {}); return; }
     api("/api/log", body).then(over).catch(() => { /* stays on this device and goes along next time */ });
@@ -3377,7 +3377,11 @@ window.visualViewport?.addEventListener("resize", updateKbOffset);
 window.visualViewport?.addEventListener("scroll", updateKbOffset);
 VK?.addEventListener?.("geometrychange", updateKbOffset);
 // Other fields in the session (a chat, a question) have to stay in view themselves.
-if (VK && touchOnly) addEventListener("focusin", (e) => { if (inSession && e.target.matches?.("input,textarea")) VK.overlaysContent = e.target === kbd || !!e.target.closest("#term"); }, true);
+if (VK && touchOnly) {
+  const over = (e) => inSession && (e === kbd || !!e?.closest?.("#term"));
+  addEventListener("focusin", (e) => { if (e.target.matches?.("input,textarea")) VK.overlaysContent = over(e.target); }, true);
+  addEventListener("focusout", () => setTimeout(() => { if (!over(document.activeElement)) VK.overlaysContent = false; }, 400), true);
+}
 
 // ================================================================ mouse
 const BTN_MASK = [1, 4, 2, 8, 16];
