@@ -37,7 +37,7 @@ jobs:
       - name: Get ready
         run: |
           chmod +x app/neiner-remote; pip install -q playwright pillow --break-system-packages || pip install -q playwright pillow; python3 -m playwright install --with-deps chromium | tail -1
-          cd tests/web && npm ci --silent && cd ../..
+          (cd tests/web; npm install --no-audit --no-fund --silent)
           (cd tests/web && REL_EXE=$PWD/../../app/neiner-remote nohup node srv.mjs >/tmp/srv.log 2>&1 &)
           sudo useradd -m -s /bin/bash tester
           for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:8790/ && break; sleep .5; done
