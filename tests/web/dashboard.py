@@ -7,7 +7,7 @@ with sync_playwright() as p:
     x=page(p,url=U+'#host=%E0%A4%A'); x.wait_for_timeout(300); ok('C7 broken #host link still opens the page',x.is_visible('#login'),x.errs)
     # C18 corrupted storage
     for v in ['null','5','"x"','[1]','{"fps":"abc","res":null,"kbps":{}}','{bad']:
-        x=page(p,init="try{localStorage.setItem('nr.v1.prefs',%s);localStorage.setItem('nr.v1.split','\"zz\"');localStorage.setItem('nr.v1.fab','null');localStorage.setItem('nr.v1.last','7')}catch{}"%json.dumps(v)); x.wait_for_timeout(200); o=x.is_visible('#login')
+        x=page(p,init="try{localStorage.setItem('nr.v1.prefs',%s);localStorage.setItem('nr.v1.split','\"zz\"');localStorage.setItem('nr.v1.edge','null');localStorage.setItem('nr.v1.last','7')}catch{}"%json.dumps(v)); x.wait_for_timeout(200); o=x.is_visible('#login')
         if o: login(x); x.wait_for_timeout(200)
         ok('C18 starts with damaged saved settings '+v[:18],o and not errs(x) and x.evaluate("[...document.querySelectorAll('#defaultsBody select')].every(s=>s.selectedIndex>=0)"),(o,errs(x),x.evaluate("[...document.querySelectorAll('#defaultsBody select')].map(s=>s.selectedIndex)"))); x.context.close()
     # storage blocked / full

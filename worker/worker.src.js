@@ -71,7 +71,7 @@ async function ensureSchema(db) {
   // Fresh isolate: one cheap probe of the newest columns instead of re-running all
   // the DDL, which alone could blow the free plan's 10 ms CPU limit.
   try {
-    await db.prepare("SELECT (SELECT ip FROM hosts LIMIT 1), (SELECT alias FROM hosts LIMIT 1), (SELECT manifest_url FROM release LIMIT 1), (SELECT id FROM cmds LIMIT 1), (SELECT id FROM chat LIMIT 1), (SELECT id FROM msgs LIMIT 1), (SELECT n FROM authfail LIMIT 1), (SELECT v FROM settings LIMIT 1), (SELECT gen FROM pckeys LIMIT 1), (SELECT code FROM enroll LIMIT 1), (SELECT endpoint FROM subs LIMIT 1), (SELECT host FROM watch LIMIT 1), (SELECT gap_n FROM hosts LIMIT 1)").first();
+    await db.prepare("SELECT (SELECT ip FROM hosts LIMIT 1), (SELECT alias FROM hosts LIMIT 1), (SELECT manifest_url FROM release LIMIT 1), (SELECT id FROM cmds LIMIT 1), (SELECT id FROM chat LIMIT 1), (SELECT id FROM msgs LIMIT 1), (SELECT n FROM authfail LIMIT 1), (SELECT v FROM settings LIMIT 1), (SELECT gen FROM pckeys LIMIT 1), (SELECT code FROM enroll LIMIT 1), (SELECT endpoint FROM subs LIMIT 1), (SELECT host FROM watch LIMIT 1), (SELECT gap_n FROM hosts LIMIT 1), (SELECT id FROM sess LIMIT 1)").first();
     schemaReady = true;
     return;
   } catch { /* missing table or column: build it below */ }
@@ -95,6 +95,9 @@ async function ensureSchema(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT NOT NULL)"),
     // Devices that want alerts, and PCs someone wants to hear about as soon as they're back on.
     db.prepare("CREATE TABLE IF NOT EXISTS subs (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL)"),
+    // One row per session from the page: when, how the line was, and what went wrong.
+    db.prepare("CREATE TABLE IF NOT EXISTS sess (id TEXT PRIMARY KEY, host TEXT NOT NULL, start INTEGER NOT NULL, last INTEGER NOT NULL, body TEXT NOT NULL)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS sess_start ON sess (start)"),
     db.prepare("CREATE TABLE IF NOT EXISTS watch (host TEXT PRIMARY KEY, created INTEGER NOT NULL)"),
   ]);
   // manifest_url: when set, the signed manifest is fetched from there (e.g. a
@@ -456,6 +459,7 @@ const housekeeping = (db, now = Date.now()) => db.batch([
   db.prepare("DELETE FROM cmds WHERE created < ?1 OR (cmd IN ('peek', 'programs', 'history') AND created < ?2)").bind(now - 7 * 86400000, now - 300000),
   db.prepare("DELETE FROM chat WHERE created < ?").bind(now - 90 * 86400000),
   db.prepare("DELETE FROM watch WHERE created < ?").bind(now - 7 * 86400000),
+  db.prepare("DELETE FROM sess WHERE start < ?").bind(now - 90 * 86400000),
 ]);
 
 // A call for help is over once somebody connects, writes back or waves it off, on any device.
@@ -731,6 +735,22 @@ async function route(req, env, ctx) {
         }
         return json({ key: (await getVapid(db)).pub, on: !!(e && (await db.prepare("SELECT 1 FROM subs WHERE endpoint = ?").bind(e).first())) });
       }
+      if (p === "/api/log") {
+        if (body.act === "put") {
+          const r = body.rec, now = Date.now(), n = (v) => Number.isFinite(v) ? v : 0;
+          if (!r || typeof r !== "object" || !/^[0-9a-f]{18}$/.test(r.id) || !Array.isArray(r.ev)) return json({ error: "bad log" }, 400);
+          // By this clock, not the device's, which may be wrong.
+          const last = Math.min(now, now - Math.max(0, n(r.now) - n(r.last))), start = Math.max(last - 7 * 86400000, last - Math.max(0, n(r.last) - n(r.start)));
+          const keep = { ...r, start: undefined, last: undefined, now: undefined };
+          let text = JSON.stringify(keep);
+          while (text.length > 20000 && keep.ev.length) { keep.ev = keep.ev.slice(0, Math.floor(keep.ev.length / 2)); text = JSON.stringify(keep); }
+          if (text.length > 20000) return json({ error: "bad log" }, 400);
+          await db.prepare("INSERT INTO sess (id, host, start, last, body) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(id) DO UPDATE SET last = ?4, body = ?5 WHERE ?4 >= last").bind(r.id, String(r.host || "").slice(0, 80), start, last, text).run();
+          return json({ ok: true });
+        }
+        const q = body.host ? db.prepare("SELECT id, host, start, last, body FROM sess WHERE host = ?1 ORDER BY start DESC LIMIT 60").bind(String(body.host)) : db.prepare("SELECT id, host, start, last, body FROM sess ORDER BY start DESC LIMIT 60");
+        return json({ log: (await q.all()).results.map((x) => ({ ...parseInfo(x.body), id: x.id, host: x.host, start: x.start, last: x.last })) });
+      }
       if (p === "/api/hosts/watch") {
         const id = String(body.id || "");
         if (body.on) await db.prepare("INSERT INTO watch (host, created) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM hosts WHERE id = ?1) ON CONFLICT(host) DO UPDATE SET created = ?2").bind(id, Date.now()).run();
@@ -853,7 +873,7 @@ async function route(req, env, ctx) {
       }
       if (p === "/api/hosts/forget") {
         const id = String(body.id || "");
-        await db.batch([db.prepare("DELETE FROM hosts WHERE id = ?").bind(id), db.prepare("DELETE FROM pckeys WHERE id = ?").bind(id), db.prepare("DELETE FROM chat WHERE host = ?").bind(id), db.prepare("DELETE FROM cmds WHERE host = ?").bind(id), db.prepare("DELETE FROM watch WHERE host = ?").bind(id)]);
+        await db.batch([db.prepare("DELETE FROM hosts WHERE id = ?").bind(id), db.prepare("DELETE FROM pckeys WHERE id = ?").bind(id), db.prepare("DELETE FROM chat WHERE host = ?").bind(id), db.prepare("DELETE FROM cmds WHERE host = ?").bind(id), db.prepare("DELETE FROM sess WHERE host = ?").bind(id), db.prepare("DELETE FROM watch WHERE host = ?").bind(id)]);
         genCache.delete(id);
         if (env.HUB) try { await hubCall(env, "/drop?id=" + encodeURIComponent(id)); } catch { /* its key is gone either way */ }
         return json({ ok: true });

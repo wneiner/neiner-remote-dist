@@ -27,7 +27,7 @@
   --mono:ui-monospace,"SF Mono","Cascadia Code",Consolas,monospace;
   --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --ease:cubic-bezier(.2,.8,.2,1);--t-fast:.15s;--t-med:.22s;
-  --bar-h:48px;--kb:0px;
+  --bar-h:48px;--kb:0px;--xk:97px;
 }
 @media (pointer:coarse){:root{--ctl:var(--tap)}}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){:root{--glass:rgba(20,23,28,.98);--glass-hi:rgba(20,23,28,.99)}}
@@ -222,7 +222,7 @@ body.in-session{overflow:hidden;overscroll-behavior:none}
   border:1px solid var(--line);border-top:0;border-radius:0 0 var(--r3) var(--r3);box-shadow:var(--shadow);transform:translate(-50%,0);
   transition:transform var(--t-med) var(--ease),visibility 0s;overflow-x:auto;scrollbar-width:none}
 #bar::-webkit-scrollbar{display:none}
-#bar.tuck{transform:translate(-50%,calc(-100% + 6px))}
+#bar.tuck{transform:translate(-50%,-100%);box-shadow:none}
 #bar.closed{transform:translate(-50%,-110%);visibility:hidden;transition:transform var(--t-med) var(--ease),visibility 0s linear var(--t-med)}
 #bar .btn{background:transparent;border-color:transparent}
 #bar .btn[aria-pressed="true"],#bar .btn[aria-expanded="true"],#bar .btn.on{border-color:var(--acc);color:var(--acc);background:var(--acc-soft)}
@@ -274,8 +274,20 @@ dl.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .chatin:focus{outline:none;border-color:var(--acc)}
 #bar .btn .blbl{display:none;font-size:var(--fs-13);margin:0 2px 0 4px}
 @media (min-width:660px) and (hover:hover){#bar .btn.ibtn:has(.blbl){width:auto;padding:0 var(--s3)}#bar .btn .blbl:not(.tiny){display:inline}}
-@media (hover:none){#bar .btn.ibtn{flex-direction:column;gap:3px;width:auto;min-width:44px;padding:0 3px}#bar .btn .blbl{display:block;margin:0;font-size:10px;line-height:1;font-weight:500;letter-spacing:.01em}}
-@media (hover:none) and (max-width:359px){#bar{gap:0;padding-inline:4px}#bar .sep{display:none}#bar .btn.ibtn{flex:none;min-width:42px;padding:0 1px}}
+/* On a touch screen the controls slide out next to the tab, where the thumb already is. */
+.touch #bar{top:var(--by,var(--s2));left:auto;right:calc(var(--s2) + var(--sar));flex-direction:column;align-items:stretch;gap:2px;max-width:none;max-height:calc(100% - var(--sat) - var(--sab) - var(--s4));padding:3px;border:1px solid var(--line);border-radius:var(--r3);transform:none;overflow:hidden auto;overscroll-behavior:contain;touch-action:pan-y}
+.touch #bar.closed{transform:translateX(calc(100% + var(--s6) + var(--sar)))}
+.touch .tabl #bar{right:auto;left:calc(var(--s2) + var(--sal))}
+.touch .tabl #bar.closed{transform:translateX(calc(-100% - var(--s6) - var(--sal)))}
+.touch #bar .sep{width:auto;height:1px;margin:2px var(--s2);display:block!important}
+.touch #bar .btn.ibtn,.touch #bar .btn.ibtn:has(.blbl){flex:none;flex-direction:column;gap:4px;width:52px;min-width:52px;min-height:50px;padding:0}
+.touch #bar .btn .blbl,.touch #bar .btn .blbl:not(.tiny){display:block;margin:0;font-size:10px;line-height:1;font-weight:500;letter-spacing:.01em}
+@media (max-height:420px){.touch #bar .btn.ibtn,.touch #bar .btn.ibtn:has(.blbl){min-height:44px;gap:2px}.touch #bar{gap:0}}
+.touch .panel{top:calc(var(--s2) + var(--sat));right:calc(var(--s2) + 60px + 6px + var(--sar));width:min(400px,calc(100% - 82px - var(--sal) - var(--sar)));max-height:calc(100% - var(--kb) - var(--s4) - var(--sat) - var(--sab))}
+.touch .tabl .panel{right:auto;left:calc(var(--s2) + 60px + 6px + var(--sal))}
+.touch #session .stack.top{top:calc(var(--sat) + var(--s3))}
+/* blurring what lies behind costs a phone a full redraw for every video frame */
+.touch #session :is(#bar,.panel,.pill,.banner,.hud-hint,#xfer,#overlay){-webkit-backdrop-filter:none;backdrop-filter:none}
 
 .crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px;margin:var(--s1) 0 var(--s2);font:var(--fs-12) var(--mono)}
 .crumbs button,.crumbs span{min-height:28px;padding:var(--s1) 6px;background:none;border:0;border-radius:var(--r1);color:var(--dim)}
@@ -306,7 +318,7 @@ dl.kv dd{margin:0;text-align:right;overflow-wrap:anywhere}
 .stack.top{top:calc(var(--bar-h) + var(--s2))}
 #session.bar-closed .stack.top{top:calc(var(--sat) + var(--s3))}
 .stack.bot{bottom:calc(var(--s4) + var(--sab))}
-#session.kb-open .stack.bot,#session.kb-open #xfer{bottom:calc(var(--kb) + var(--tap) + var(--s4))}
+#session.kb-open .stack.bot,#session.kb-open #xfer{bottom:calc(var(--kb) + var(--xk) + var(--s2))}
 .banner,.pill,.hud-hint{display:flex;align-items:center;gap:var(--s2);max-width:100%;padding:var(--s2) var(--s3);background:var(--glass);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:var(--r2);font-size:var(--fs-13);box-shadow:var(--shadow)}
 .banner{border-color:var(--warn);color:var(--warn);background:linear-gradient(var(--warn-soft),var(--warn-soft)),var(--glass)}
 .pill{border-radius:var(--r-pill);pointer-events:auto}
@@ -328,7 +340,7 @@ button.pill{min-height:var(--ctl);color:var(--text)}
 #upd li{display:flex;align-items:center;gap:var(--s2)}#upd li::before{content:"";flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--line-strong)}
 #upd li.now{color:var(--text);font-weight:600}#upd li.now::before{border-color:var(--acc);border-right-color:transparent;animation:spin 1s linear infinite}
 #upd li.done{color:var(--text)}#upd li.done::before{background:var(--acc);border-color:var(--acc)}#upd.bad li.now::before{border-color:var(--bad);animation:none}
-#session:has(#upd:not([hidden])) :is(#xfer,#fab){visibility:hidden}
+#session:has(#upd:not([hidden])) :is(#xfer,#edge){visibility:hidden}
 #term{position:absolute;left:0;right:0;bottom:var(--kb);height:clamp(140px,var(--th,46%),calc(100% - var(--kb) - 58px));z-index:11;display:flex;flex-direction:column;background:var(--bg);border-top:1px solid var(--line-strong);box-shadow:0 -12px 40px rgba(0,0,0,.45);touch-action:auto}
 #term[hidden]{display:none}
 #termGrip{flex:none;height:10px;margin-top:-5px;cursor:ns-resize;touch-action:none}
@@ -338,36 +350,43 @@ button.pill{min-height:var(--ctl);color:var(--text)}
 #termBox{flex:1;min-height:0;padding:0 0 var(--s1) var(--s3);padding-left:max(var(--s3),var(--sal))}
 #termKeys{flex:none;display:flex;gap:var(--s1);padding:var(--s1) var(--s2) max(var(--s1),var(--sab));overflow-x:auto;scrollbar-width:none;border-top:1px solid var(--line)}
 #termKeys .btn{flex:1 0 auto;min-width:var(--tap);padding:0 var(--s2);font:600 var(--fs-13) var(--mono)}
-@media (hover:hover){#termKeys{display:none}}
+html:not(.touch) #termKeys{display:none}
 @media (max-width:599px){#termHead h2{display:none}#termHead select{padding:0 26px 0 var(--s2);background-position:right 6px center;text-overflow:ellipsis}#termAs{flex:0 0 auto;max-width:42vw}#termShell{flex:1 1 0}}
-#session.termed .stack.bot>:not(#recPill),#session.termed #fab,#session.termed #xkeys{display:none!important}
+#session.termed .stack.bot>:not(#recPill),#session.termed #edge,#session.termed #xkeys{display:none!important}
 #theirRich{display:grid;gap:var(--s2)}#theirRich img{max-width:100%;max-height:180px;object-fit:contain;justify-self:start;border:1px solid var(--line);border-radius:var(--r2);background:var(--panel2)}
 #theirRich .frow{width:100%}
 #updMsg{margin:var(--s3) 0 0;font-size:var(--fs-13)}#updMsg:empty{display:none}#upd .dbtns{margin-top:var(--s3)}#upd .dbtns:not(:has(button:not([hidden]))){display:none}
 .dotsep{color:var(--dim)}
 .xbar{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--acc);transition:width .25s linear}
 
-#fab{position:absolute;left:0;top:0;z-index:var(--z-bar);display:grid;place-items:center;width:var(--tap);height:var(--tap);padding:0;color:var(--text);
-  background:var(--glass);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid var(--line-strong);border-radius:50%;box-shadow:var(--shadow);touch-action:none}
-#session.ov #fab,#session.ov #bar{display:none}
-#bartab{position:absolute;left:50%;top:0;z-index:var(--z-bar);transform:translateX(-50%);display:none;align-items:center;justify-content:center;width:52px;height:22px;padding:0;padding-top:max(0px,var(--sat));color:var(--text);background:var(--glass);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid var(--line);border-top:0;border-radius:0 0 var(--r2) var(--r2);box-shadow:var(--shadow)}
+/* The tab at the edge of a touch screen: a slim handle like the phone's own edge panel has, with room around it for a thumb. */
+#edge{position:absolute;left:0;top:0;z-index:var(--z-bar);width:32px;height:100px;padding:0;border:0;background:none;touch-action:none;transition:transform var(--t-med) var(--ease),opacity var(--t-med)}
+#edge::before{content:"";position:absolute;right:3px;top:12px;bottom:12px;width:6px;border-radius:3px;background:rgba(206,228,219,.72);box-shadow:0 0 0 1px rgba(0,0,0,.28),0 1px 5px rgba(0,0,0,.35);transition:width var(--t-fast),background-color var(--t-fast)}
+.tabl #edge::before{right:auto;left:3px}
+#edge.held{transition:none}#edge:active::before,#edge.held::before{width:9px;background:var(--acc)}
+#edge[hidden]{display:none}
+#session.ov #edge,#session.ov #bar{display:none}
+#bartab{position:absolute;left:var(--tx,50%);top:0;touch-action:none;z-index:var(--z-bar);transform:translateX(-50%);display:none;align-items:center;justify-content:center;width:52px;height:22px;padding:0;padding-top:max(0px,var(--sat));color:var(--text);background:var(--glass);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border:1px solid var(--line);border-top:0;border-radius:0 0 var(--r2) var(--r2);box-shadow:var(--shadow)}
 #bartab .icon{transform:rotate(90deg)}
-@media (pointer:coarse){#bartab{height:28px}}
 #bar.tuck ~ #bartab,#bar.closed ~ #bartab{display:flex}
-#session.ov #bartab,#session.mode #bartab,#session.mode #fab{display:none}
+#session.ov #bartab,#session.mode #bartab,#session.mode #edge,.touch #session #bartab{display:none}
 @media (hover:hover){#bartab:hover{border-color:var(--line-strong);color:var(--acc)}}
 
-#xkeys{position:absolute;left:0;right:0;bottom:var(--kb);z-index:var(--z-bar);display:flex;align-items:center;gap:var(--s1);overflow-x:auto;scrollbar-width:none;touch-action:pan-x;
-  padding:var(--s1) calc(var(--s2) + var(--sar)) var(--s1) calc(var(--s2) + var(--sal));background:var(--glass-hi);border-top:1px solid var(--line)}
-#xkeys::-webkit-scrollbar{display:none}
-#xkeys .btn,#fkeys .btn{flex:none;min-width:var(--tap);padding:0 var(--s2);font:600 var(--fs-13) var(--mono)}
-#fkeys{position:absolute;right:calc(var(--s2) + var(--sar));bottom:calc(var(--kb) + var(--tap) + var(--s3));z-index:var(--z-panel);display:grid;grid-template-columns:repeat(4,auto);gap:var(--s1);
+#xkeys{position:absolute;left:0;right:0;bottom:var(--kb);z-index:var(--z-bar);height:var(--xk);display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:var(--s1);touch-action:none;
+  padding:var(--s1) calc(var(--s1) + var(--sar)) var(--s1) calc(var(--s1) + var(--sal));background:var(--glass-hi);border-top:1px solid var(--line)}
+#xkeys[hidden]{display:none}
+#xkeys .btn{min-width:0;min-height:0;height:100%;padding:0;font:600 var(--fs-12) var(--sans);touch-action:none;transition:none}
+#fkeys .btn{flex:none;min-width:var(--tap);padding:0 var(--s2);font:600 var(--fs-13) var(--mono);touch-action:none}
+#xkeys .btn.down,#fkeys .btn.down{background:var(--line-strong)}
+#xkeys .btn.lock{background:var(--acc);color:var(--on-acc)}
+@media (min-width:600px){:root{--xk:52px}#xkeys{grid-template-columns:repeat(16,minmax(0,1fr))}#xkeys .btn{order:var(--o)}}
+#fkeys{position:absolute;right:calc(var(--s2) + var(--sar));bottom:calc(var(--kb) + var(--xk) + var(--s2));z-index:var(--z-panel);display:grid;grid-template-columns:repeat(4,auto);gap:var(--s1);
   padding:var(--s2);background:var(--glass-hi);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--shadow)}
 
 #drop{position:absolute;inset:var(--s3);z-index:var(--z-panel);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--s3);
   border:2px dashed var(--acc);border-radius:var(--r3);background:var(--drop);font:600 var(--fs-18) var(--mono);color:var(--acc);pointer-events:none;text-align:center;padding:var(--s6)}
 #drop .icon{width:40px;height:40px}
-#kbd{position:fixed;left:0;bottom:0;width:1px;height:1px;padding:0;border:0;opacity:0;resize:none;font-size:16px;pointer-events:none}
+#kbd{position:fixed;left:0;top:0;width:1px;height:1px;padding:0;border:0;opacity:0;resize:none;font-size:16px;pointer-events:none}
 
 /* ---------- tooltip + dialogs */
 #tip{position:fixed;inset:auto;left:0;top:0;margin:0;z-index:var(--z-tip);max-width:min(300px,calc(100vw - var(--s4)));padding:var(--s2) var(--s3);overflow:visible;
@@ -394,6 +413,12 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 .keys dd{margin:0;color:var(--dim)}
 .dsec{margin-top:var(--s5)}
 .dsec h3{margin-bottom:var(--s3);font-size:var(--fs-11);font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.08em}
+.slog{display:grid;gap:var(--s2);margin:var(--s2) 0 var(--s3)}
+.logrow{border:1px solid var(--line);border-radius:var(--r2);padding:0 var(--s3)}
+.logrow summary{display:flex;align-items:center;gap:var(--s2);min-height:var(--tap);cursor:pointer;list-style:none}.logrow summary::-webkit-details-marker{display:none}
+.logrow summary .grow{flex:1;min-width:0;display:grid;gap:1px;padding:var(--s1) 0}.logrow summary b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.logrow ol{margin:0 0 var(--s3);padding:0;list-style:none;display:grid;gap:var(--s1);font-size:var(--fs-12);color:var(--dim);user-select:text;-webkit-user-select:text}
+.logrow li{display:flex;gap:var(--s2)}.logrow li.is{color:var(--text)}.logrow li b{color:var(--warn)}.logrow time{flex:none;width:78px;font-variant-numeric:tabular-nums}.logrow li span{min-width:0;overflow-wrap:anywhere}
 #probe{position:fixed;visibility:hidden;pointer-events:none;padding:var(--sat) var(--sar) var(--sab) var(--sal)}
 
 @media (prefers-reduced-motion:reduce){
@@ -505,6 +530,10 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
       <div class="row"><button class="btn" id="tfaBtn" type="button" hidden></button><button class="btn" id="skBtn" type="button" hidden></button><button class="btn ghost" id="logout" type="button">Sign out</button></div>
     </div>
   </details>
+  <details class="prefs" id="slog">
+    <summary>Session log</summary>
+    <div class="prefbody"><p class="hint">Every session of the last 90 days, how the connection was and what went wrong. Nothing that was typed, copied or shown is in it.</p><div id="slogBody"></div></div>
+  </details>
   <footer class="foot" id="foot"></footer>
 </section>
 
@@ -567,7 +596,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     <button class="btn ibtn wide" type="button" data-act="full" data-tip-fn="full" aria-label="Fullscreen" aria-pressed="false"><svg class="icon"><use href="#i-fullscreen"/></svg><span class="blbl tiny" aria-hidden="true">Full</span></button>
     <button class="btn ibtn" type="button" data-act="pin" aria-label="Pin the toolbar open" aria-pressed="false" data-tip="Keep the toolbar open"><svg class="icon"><use href="#i-pin"/></svg><span class="blbl tiny" aria-hidden="true">Pin</span></button>
   </div>
-  <button id="bartab" class="ui" type="button" aria-label="Show controls" data-tip="Show the controls"><svg class="icon sm"><use href="#i-chev"/></svg></button>
+  <button id="bartab" class="ui" type="button" aria-label="Show controls" data-tip="Show the controls. Drag to move this tab"><svg class="icon sm"><use href="#i-chev"/></svg></button>
 
   <div class="panel ui" id="p-tools" role="region" aria-label="Tools" tabindex="-1" hidden>
     <h2 class="ptitle">Tools</h2>
@@ -639,7 +668,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
     <span class="xbar" id="xferBar" aria-hidden="true"></span>
   </div>
 
-  <button id="fab" class="ui" type="button" aria-label="Show toolbar" data-tip="Show the toolbar. Drag to move this button" hidden><svg class="icon"><use href="#i-menu"/></svg></button>
+  <button id="edge" class="ui" type="button" aria-label="Show the controls" hidden></button>
   <div id="xkeys" class="ui" role="toolbar" aria-label="Extra keys" hidden></div>
   <div id="fkeys" class="ui" role="group" aria-label="Function keys" hidden></div>
   <div id="drop" hidden><svg class="icon"><use href="#i-upload"/></svg><span id="dropText"></span></div>
@@ -711,7 +740,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 
 <script>
 "use strict";
-const VERSION = "0.4.4", NONCE = document.currentScript.nonce;
+const VERSION = "0.4.5", NONCE = document.currentScript.nonce;
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -722,7 +751,9 @@ const UA = navigator.userAgent;
 const isMac = /Mac|iPhone|iPad|iPod/.test(navigator.platform || UA);
 const isFirefox = /Firefox\//.test(UA);
 const hasTouch = navigator.maxTouchPoints > 0;
-const touchOnly = hasTouch && !matchMedia("(any-pointer:fine)").matches;
+// A phone with a pen (or one that says it has a mouse, as many Samsungs do) is still used with a finger: what counts is the main pointer.
+const touchOnly = hasTouch && (matchMedia("(pointer:coarse)").matches || !matchMedia("(any-pointer:fine)").matches);
+document.documentElement.classList.toggle("touch", touchOnly);
 const isPhone = touchOnly && Math.min(screen.width, screen.height) < 700;
 const PREFIX = isMac ? "⌃⌥⇧" : "Ctrl+Alt+Shift+";
 const PREFIX_NAME = isMac ? "⌃⌥⇧ (Control+Option+Shift)" : "Ctrl+Alt+Shift";
@@ -829,6 +860,10 @@ const SETTINGS = {
   audio: { label: "Sound from their PC", def: true, tip: "Play their PC's sound on this device" },
   touch: { label: "Touch mode", def: "trackpad", opts: [["trackpad", "Trackpad"], ["direct", "Direct tap"]], when: () => hasTouch,
     tip: "Trackpad: drag to move the pointer, tap to click. Direct tap: tap exactly where you want to click" },
+  tabSide: { label: "Tab on the", def: "right", opts: [["right", "Right"], ["left", "Left"]], when: () => touchOnly,
+    tip: "Which side of the screen the tab sits on. You can also hold it and drag it across" },
+  typeZoom: { label: "Zoom in to type", def: true, when: () => touchOnly,
+    tip: "Opening the keyboard moves in on the pointer when their screen is small on yours, and back out when you close it" },
   clipAuto: { label: "Auto-sync clipboard", def: true,
     tip: "Copy and paste text, pictures and files between this device and their PC" },
 };
@@ -873,7 +908,7 @@ const EFFECTS = {
   decoder: () => { S.forceTrack = false; if (S.connected) notify("Decoder change applies the next time you connect.", { ms: 4000 }); },
   fit: () => applyFit(),
   crisp: () => { sharpClear(); ctl({ cmd: "sharp", on: !!Prefs.get("crisp") }); },
-  touch: () => placeRemoteCursor(),
+  touch: () => placeRemoteCursor(), tabSide: () => placeEdge(),
 };
 // The one place maxw/maxh are derived: a box with the selected monitor's aspect.
 function streamSettings() {
@@ -894,6 +929,7 @@ function notify(msg, { level = "info", ms = 3200, act = null } = {}) {
   const inS = !session.hidden, t = inS ? $("stoast") : $("toast");
   (inS ? $("toast") : $("stoast")).hidden = true;
   t.textContent = msg; t.dataset.level = level; t.hidden = false;
+  if (inS && level !== "info") Log.ev("warn", msg);
   if (act) t.append(el("button", { type: "button", class: "linkbtn", text: act.text, on: { click: () => { notifyClear(); act.fn(); } } }));
   if (!inS && t.showPopover) try { if (t.matches(":popover-open")) t.hidePopover(); t.showPopover(); } catch { /* shows below an open dialog then */ } // showing it again puts it on top
   clearTimeout(notify.t); notify.cur = msg;
@@ -1095,8 +1131,8 @@ function sessionExpired() {
 }
 // Leaves nothing behind: no list, no pictures of screens, no open session.
 function signOut(msg) {
-  iceGot = null;
-  token = ""; Store.del("auth");
+  iceGot = null; Log.end("Signed out");
+  token = ""; Store.del("auth"); Store.del("slog");
   if (S.host) { leaveHost(); teardown(true); S.host = null; }
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); // or the sign-in screen stays behind a black one
   closeAllDialogs(); closeChat(); $("split").replaceChildren();
@@ -1932,7 +1968,8 @@ function actionsTab(h, pane) {
       el("button", { type: "button", class: "btn danger", on: { click: () => removeHost(h, d) } }, icon("trash"), el("span", { text: "Remove…" }))])),
     g === "neiner//remote" && check ? helpIconRow(h) : null));
   if (!check && h.online) grps.unshift(el("p", { class: "hint gap", text: "The checkup and the program list show up here once this PC has updated itself to version 0.4.0." }));
-  pane.append(res, ...grps);
+  const slog = el("div"), box = el("details", { class: "mgrp", on: { toggle: () => { if (box.open) showLog(slog, h.id); } } }, el("summary", { text: "Session log" }), slog);
+  pane.append(res, ...grps, box);
   watchResults(h, out);
 }
 function helpIconRow(h) {
@@ -2041,6 +2078,94 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && inSession) onReturnToSession();
 });
 
+// ================================================================ session log
+// What happened in every session, so a problem can be looked up afterwards: when, on which device, how good the line was,
+// and each drop, failure and error. Never what was typed, copied, sent or shown.
+const Log = {
+  cur: null, sentAt: 0, bad: 0, badAt: -1e9, t0: 0,
+  all() { const a = Store.get("slog", {}); return a && typeof a === "object" && !Array.isArray(a) ? a : {}; },
+  keep(rec) { const a = this.all(); a[rec.id] = rec; for (const k of Object.keys(a).sort((x, y) => a[x].start - a[y].start).slice(0, -10)) delete a[k]; Store.set("slog", a); },
+  forget(id) { const a = this.all(); delete a[id]; Store.set("slog", a); },
+  begin(h) {
+    this.end("Left");
+    this.cur = { id: uid(), host: h.id, name: h.name || h.id, start: Date.now(), last: Date.now(), dev: DEVICE(), v: VERSION, ev: [], issues: 0, drops: 0 };
+    this.t0 = now(); this.bad = 0; this.sentAt = 0; this.sum = [0, 0];
+  },
+  // k: up, info, drop, fail, warn, slow, bug. All but the first two count as an issue.
+  ev(k, m) {
+    const c = this.cur; if (!c) { if (k === "bug") this.lone(m); return; }
+    m = this.tidy(m); const l = c.ev[c.ev.length - 1], issue = k !== "up" && k !== "info";
+    c.last = Date.now(); if (issue) c.issues++; if (k === "drop") c.drops++;
+    if (l && l.k === k && l.m === m) { l.n = (l.n || 1) + 1; l.to = c.last - c.start; }
+    else { c.ev.push({ t: c.last - c.start, k, m }); if (c.ev.length > 120) c.ev.splice(40, 1); }
+    this.keep(c);
+    if (issue && Date.now() - this.sentAt > 60000) this.send(c); // not at every hiccup: the rest goes along at the end
+  },
+  tidy: (m) => String(m ?? "").replace(/[\u0000-\u001f]+/g, " ").replace(/["“][^"”]*["”]/g, "“…”").replace(/[^\s\\/:]+\.[A-Za-z][A-Za-z0-9]{1,4}(?=[\s.,:;)]|$)/g, "[file]").slice(0, 240),
+  lone(m) { const t = Date.now(); if (t - (this.loneAt || 0) < 60000) return; this.loneAt = t; const c = { id: uid(), host: "", name: "The dashboard", start: t, last: t, dev: DEVICE(), v: VERSION, ev: [{ t: 0, k: "bug", m: this.tidy(m) }], issues: 1, drops: 0, why: "" }; this.keep(c); this.send(c); },
+  up() {
+    const c = this.cur; if (!c) return;
+    if (!c.ttc) c.ttc = Math.round(now() - this.t0);
+    this.ev("up", c.ups ? "Connected again" : `Connected after ${(c.ttc / 1000).toFixed(1)} s`); c.ups = (c.ups || 0) + 1;
+    if (c.ups === 1) this.send(c);
+  },
+  sample(st) {
+    const c = this.cur; if (!c || st.fps == null) return;
+    if (st.route && st.route !== c.route) { if (c.route) this.ev("info", `Route changed from ${ROUTE_NAME[c.route]} to ${ROUTE_NAME[st.route]}`); c.route = st.route; }
+    if (st.w) c.pic = `${st.w}×${st.h}`; c.dec = st.wc ? "fast" : "video player"; c.agent = S.info?.version || c.agent;
+    c.fps = Math.max(c.fps || 0, Math.round(st.fps));
+    if (st.rtt != null) { this.sum[0] += st.rtt; this.sum[1]++; c.rtt = Math.round(this.sum[0] / this.sum[1]); c.rttMax = Math.max(c.rttMax || 0, st.rtt); }
+    this.bad = st.rtt > 300 || st.loss > 20 ? this.bad + 1 : 0;
+    if (this.bad >= 4 && now() - this.badAt > 120000) { this.badAt = now(); this.ev("slow", st.rtt > 300 ? `The line was slow: ${st.rtt} ms each way and back` : `The line was losing data: ${Math.round(st.loss)} packets a second`); }
+  },
+  end(why) { const c = this.cur; if (!c) return; c.why = c.why || why; c.last = Date.now(); this.cur = null; this.keep(c); this.send(c); },
+  send(c, quick) {
+    if (!token) return; this.sentAt = Date.now();
+    const id = c.id, at = c.last, body = { act: "put", rec: { ...c, now: Date.now() } }, over = () => { if (this.cur?.id !== id && c.last === at) this.forget(id); };
+    if (quick) { fetch("/api/log", { method: "POST", keepalive: true, headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {}); return; }
+    api("/api/log", body).then(over).catch(() => { /* stays on this device and goes along next time */ });
+  },
+  away() { const c = this.cur; if (!c) return; c.last = Date.now(); this.keep(c); if (Date.now() - this.sentAt > 30000) this.send(c, true); },
+  // What a closed or crashed tab couldn't send any more.
+  left() { for (const c of Object.values(this.all())) if (c && c.id !== this.cur?.id && Date.now() - c.last > 120000 && Array.isArray(c.ev)) { c.why ||= "The page was closed"; this.send(c); } },
+};
+const uid = () => Array.from(crypto.getRandomValues(new Uint8Array(9)), (b) => b.toString(16).padStart(2, "0")).join("");
+const DEVICE = () => {
+  const u = navigator.userAgent, os = navigator.userAgentData?.platform || (/iPhone|iPad/.exec(u) || /Android|Windows|Mac|Linux/.exec(u) || ["Unknown"])[0];
+  const b = /(SamsungBrowser|Edg|OPR|Firefox|FxiOS|CriOS|Chrome|Version)\/(\d+)/.exec(u.replace(/Chrome\/(\d+)(?=.*(SamsungBrowser|Edg|OPR)\/)/, "")) || ["", "Browser", ""];
+  return `${os}, ${{ Edg: "Edge", OPR: "Opera", SamsungBrowser: "Samsung Internet", Version: "Safari", CriOS: "Chrome", FxiOS: "Firefox" }[b[1]] || b[1]} ${b[2]}, ${touchOnly ? "touch" : "mouse"}, ${innerWidth}×${innerHeight}`;
+};
+addEventListener("error", (e) => { if (e.message && !/ResizeObserver/.test(e.message)) Log.ev("bug", `${e.message} (line ${e.lineno})`); });
+addEventListener("unhandledrejection", (e) => { const r = e.reason; if (r?.name !== "AbortError" && r?.code !== "auth" && r?.code !== "net") Log.ev("bug", r?.message || r); });
+addEventListener("pagehide", () => { const c = Log.cur; if (!c) return; c.last = Date.now(); c.why = "The page was closed"; Log.keep(c); Log.send(c, true); });
+addEventListener("pageshow", (e) => { if (e.persisted && Log.cur) Log.cur.why = ""; });
+document.addEventListener("visibilitychange", () => { if (document.hidden) Log.away(); });
+const LOG_WORD = { up: "", info: "", drop: "Drop", fail: "Failed", warn: "Notice", slow: "Slow", bug: "Error" };
+const span = (ms) => { const m = Math.round(ms / 60000); return ms < 60000 ? Math.max(1, Math.round(ms / 1000)) + " s" : m < 60 ? m + " min" : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const logTime = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const logFacts = (c) => [c.dev, c.route && ROUTE_NAME[c.route], c.rtt != null && `${c.rtt} ms on average, ${c.rttMax} at worst`, c.fps != null && `up to ${c.fps} fps`, c.pic, c.dec && c.dec + " decoder", c.agent && `PC app ${c.agent}`, c.v && `page ${c.v}`].filter(Boolean).join(" · ");
+const logLines = (c) => [...(Array.isArray(c.ev) ? c.ev : []).map((e) => ({ at: c.start + (+e.t || 0), k: String(e.k), m: String(e.m) + (e.n > 1 ? ` (${e.n} times)` : "") })), ...(c.why ? [{ at: c.last, k: "info", m: "Ended: " + c.why }] : [])];
+const logText = (list) => list.map((c) => `${new Date(c.start).toLocaleString()}  ${c.name}  ${span(c.last - c.start)}  ${c.issues || 0} issues\n  ${logFacts(c)}\n` + logLines(c).map((e) => `  ${new Date(e.at).toLocaleTimeString()}  ${LOG_WORD[e.k] ? LOG_WORD[e.k] + ": " : ""}${e.m}`).join("\n")).join("\n\n");
+async function showLog(box, host) {
+  box.replaceChildren(el("div", { class: "busyline" }, el("div", { class: "spin", "aria-hidden": "true" }), "Getting the log…"));
+  let all;
+  try { all = (await api("/api/log", { act: "list", host: host || undefined })).log; } catch (e) { if (box.isConnected && e.code !== "auth") box.replaceChildren(errLine("Couldn't get the log: " + e.message)); return; }
+  let only = false;
+  const list = el("div", { class: "slog" }), draw = () => {
+    const show = all.filter((c) => !only || c.issues);
+    list.replaceChildren(...show.map((c) => el("details", { class: "logrow" },
+      el("summary", {}, el("span", { class: "grow" }, el("b", { text: host ? logTime(c.start) : c.name }), el("span", { class: "sub", text: `${host ? "" : logTime(c.start) + " · "}${c.ttc ? span(c.last - c.start) : c.host ? "Didn't connect" : "Page"}` })), el("span", { class: "chip " + (c.issues ? "fair" : "good"), text: c.issues ? `${c.issues} issue${c.issues > 1 ? "s" : ""}` : "Fine" })),
+      el("p", { class: "hint", text: logFacts(c) }),
+      el("ol", {}, ...logLines(c).map((e) => el("li", { class: LOG_WORD[e.k] ? "is" : null }, el("time", { text: new Date(e.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }) }), el("span", {}, LOG_WORD[e.k] ? el("b", { text: LOG_WORD[e.k] + ". " }) : null, e.m)))))));
+    if (!show.length) list.replaceChildren(el("p", { class: "hint", text: only ? "No issues in the log." : "Nothing yet. Every session from now on shows up here." }));
+  };
+  const sw = el("input", { type: "checkbox", class: "switch", role: "switch", on: { change: () => { only = sw.checked; draw(); } } });
+  box.replaceChildren(el("label", { class: "set" }, el("span", { class: "lbl", text: "Only sessions with issues" }), sw), list,
+    el("div", { class: "row" }, el("button", { type: "button", class: "btn", text: "Copy all", on: { click: () => navigator.clipboard.writeText(logText(all.filter((c) => !only || c.issues))).then(() => notify("Copied the log."), () => notify("This browser doesn't allow copying here.", { level: "warn" })) } }),
+      el("button", { type: "button", class: "btn ghost", text: "Refresh", on: { click: () => showLog(box, host) } })));
+  draw();
+}
+
 // ================================================================ session state
 const S = {
   host: null, gen: 0, pc: null, sid: null, ctl: null, inp: null, keys: null, file: null, ms: null, pollAbort: null,
@@ -2057,7 +2182,7 @@ const zoom = { s: 1, x: 0, y: 0 };
 
 function startSession(h) {
   S.host = { id: h.id, name: h.name || h.id };
-  resumeId = null; closeAllDialogs(); S.answered = ""; S.retries = 0; S.wasUp = false; S.upAt = S.clipFrom = 0; S.forceTrack = false; // a fresh session may try the fast decoder again
+  Log.begin(S.host); resumeId = null; closeAllDialogs(); S.answered = ""; S.retries = 0; S.wasUp = false; S.upAt = S.clipFrom = 0; S.forceTrack = false; // a fresh session may try the fast decoder again
   if (!PANE) pushEntry({ nr: 1 }, "#host=" + encodeURIComponent(h.id));
   $("fTitle").textContent = `Files on ${S.host.name}`;
   show("session");
@@ -2076,7 +2201,7 @@ function overlay(text, { spin = true, soft = false } = {}) {
   barShow();
 }
 function hideOverlay() { $("overlay").hidden = true; session.classList.remove("ov"); }
-function overlayFail(msg) { teardown(true); overlay(msg, { spin: false }); }
+function overlayFail(msg) { Log.ev("fail", msg); teardown(true); overlay(msg, { spin: false }); }
 $("ovRetry").addEventListener("click", () => { S.retries = 0; S.upAt = 0; S.wasUp = false; connect(); });
 $("ovBack").addEventListener("click", () => disconnect());
 
@@ -2194,13 +2319,14 @@ function lateCands(pc) { for (const c of pc.nrLate?.splice(0) || []) pc.addIceCa
 function onPcState(st) {
   if (st === "connected") {
     clearTimeout(S.discT); clearTimeout(S.connT); S.pollAbort?.abort(); stopReofferListen();
-    S.connected = true; S.wasUp = true; S.upAt ||= now(); hideOverlay(); refocus(); startTick(); scheduleTuck(); acquireWake();
+    S.connected = true; S.wasUp = true; S.upAt ||= now(); Log.up(); hideOverlay(); refocus(); startTick(); scheduleTuck(); acquireWake();
     if (S.host.id !== S.answered) { S.answered = S.host.id; api("/api/hosts/chat", { id: S.host.id, seen: true, after: 1e15 }).catch(() => {}); } // now somebody is there: a call for help is over
     if (touchOnly && !Store.get("coach", false) && $("upd").hidden) openCoach();
   } else if (st === "disconnected") {
     if (!S.connected) return;
     // The host is the offerer, so a browser-side restartIce() does nothing. The
     // host drives an ICE restart and re-offers; we just resume listening for it.
+    Log.ev("drop", "The connection was lost for a moment");
     overlay("Connection lost. Reconnecting…", { soft: true });
     startReofferListen();
   } else if (st === "failed" || st === "closed") { stopReofferListen(); autoRetry("The connection dropped."); }
@@ -2247,7 +2373,7 @@ function stopReofferListen() { S.reofferAbort?.abort(); S.reofferAbort = null; }
 const RETRY_MAX = 24;
 function autoRetry(msg) {
   if (S.upAt && now() - S.upAt > 10000) S.retries = 0; // it held for a while, so this is a new problem. If not, keep slowing down.
-  S.upAt = 0;
+  S.upAt = 0; if (S.retries < RETRY_MAX && (S.wasUp || S.retries < 2)) Log.ev("drop", msg);
   if (S.retries >= RETRY_MAX || (!S.wasUp && S.retries >= 2)) return overlayFail(`${msg} Tap Retry to try again.`);
   const n = ++S.retries, wait = n === 1 ? 0 : Math.min(1000 * 2 ** (n - 2), 15000);
   if (!wait) { connect(); return; }
@@ -2291,7 +2417,7 @@ function teardown(bye) {
   S.wheel.x = S.wheel.y = S.rel.x = S.rel.y = 0;
   resetTouch(); resetZoom();
   exitGame(); setBlocked(false);
-  Kb.mods.clear(); renderMods();
+  Kb.mods.clear(); Kb.lock.clear(); renderMods();
   for (const n of [...Armed.keys()]) disarm(n);
   S.hostClip = S.clipParts = ""; Paste.reset(); renderTheirClip();
   Files.reset();
@@ -2305,7 +2431,7 @@ function leaveHost() {
   $("clipIn").value = "";
 }
 function disconnect() {
-  leaveHost(); teardown(true); closeChat(); Upd.hide();
+  Log.end("Disconnected"); leaveHost(); teardown(true); closeChat(); Upd.hide();
   if (PANE) { parent.postMessage("nr-pane-close", location.origin); return; }
   Panels.closeAll(); closeAllDialogs();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -2327,6 +2453,8 @@ addEventListener("popstate", async () => {
   }
   if (!inSession || !S.host) return;
   history.pushState({ nr: 1 }, "", "#host=" + encodeURIComponent(S.host.id));
+  if (now() - Edge.t < 900) { openBar(); return; } // the tab was pulled, and the phone took that for its Back swipe
+  if (touchOnly && (S.kbOpen || S.barOpen)) { if (S.kbOpen) kbd.blur(); else closeChrome(); return; } // Back closes what is open first
   if (await ask({ msg: `Disconnect from ${S.host.name}?`, yes: "Disconnect", no: "Stay", danger: true })) disconnect();
 });
 addEventListener("beforeunload", (e) => { if (S.pc) { e.preventDefault(); e.returnValue = ""; } });
@@ -2919,20 +3047,26 @@ function toNorm(cx, cy) {
   const { cr } = layout(), x = (cx - zoom.x) / zoom.s, y = (cy - zoom.y) / zoom.s;
   return [clamp(Math.round((x - cr.x) / cr.w * 65535), 0, 65535), clamp(Math.round((y - cr.y) / cr.h * 65535), 0, 65535)];
 }
+// Their picture stays within the part of this screen that isn't covered by the keyboard, centered where it is smaller than that.
+const seenH = () => layout().H - (S.kbOpen ? Kb.h + $("xkeys").offsetHeight : 0);
 function applyZoom() {
-  const { W, H } = layout();
-  zoom.x = clamp(zoom.x, W - W * zoom.s, 0); zoom.y = clamp(zoom.y, H - H * zoom.s, 0);
-  stage.style.transform = zoom.s === 1 ? "" : `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.s})`;
+  const { W, cr } = layout(), H = seenH(), s = zoom.s, w = cr.w * s, h = cr.h * s;
+  zoom.x = w <= W + .5 ? (W - w) / 2 - cr.x * s : clamp(zoom.x, W - (cr.x + cr.w) * s, -cr.x * s);
+  zoom.y = h <= H + .5 ? (H - h) / 2 - cr.y * s : clamp(zoom.y, H - (cr.y + cr.h) * s, -cr.y * s);
+  if (Math.abs(zoom.x) < .01) zoom.x = 0; if (Math.abs(zoom.y) < .01) zoom.y = 0;
+  stage.style.transform = s === 1 && !zoom.x && !zoom.y ? "" : `translate(${zoom.x}px,${zoom.y}px) scale(${s})`;
 }
 function resetZoom() { zoom.s = 1; zoom.x = zoom.y = 0; applyZoom(); placeRemoteCursor(); }
 function followCursor() {
-  if (zoom.s === 1) return;
-  const { cr, W, H } = layout(), m = 60;
+  if (!remotePos.known) { applyZoom(); return; }
+  const { cr, W } = layout(), H = seenH(), mx = Math.min(72, W * .2), my = Math.min(72, H * .2);
   const px = (cr.x + remotePos.x * cr.w) * zoom.s + zoom.x, py = (cr.y + remotePos.y * cr.h) * zoom.s + zoom.y;
-  if (px < m) zoom.x += m - px; else if (px > W - m) zoom.x -= px - (W - m);
-  if (py < m) zoom.y += m - py; else if (py > H - m) zoom.y -= py - (H - m);
+  if (px < mx) zoom.x += mx - px; else if (px > W - mx) zoom.x -= px - (W - mx);
+  if (py < my) zoom.y += my - py; else if (py > H - my) zoom.y -= py - (H - my);
   applyZoom();
 }
+let glideT = 0;
+function glide(on = true) { clearTimeout(glideT); stage.style.transition = on ? "transform .22s cubic-bezier(.2,.8,.2,1)" : ""; if (on) glideT = setTimeout(() => { stage.style.transition = ""; }, 260); }
 video.addEventListener("resize", () => { invalidate(); placeRemoteCursor(); });
 
 // ================================================================ input encoding
@@ -3016,13 +3150,14 @@ function releaseInputs() {
   for (const b of S.btnDown) sendButton(b, false); S.btnDown.clear();
   if (S.keys?.readyState === "open") sendKeys(pack(7, ""));
 }
-function tapKey(sc) {
-  const mods = [...Kb.mods].map((m) => MODSC[m]);
+function pressWith(mods, sc) {
   for (const m of mods) sendKey(m, true);
   sendKey(sc, true); sendKey(sc, false);
-  for (const m of mods.reverse()) sendKey(m, false);
-  if (mods.length) { Kb.mods.clear(); renderMods(); }
+  for (const m of [...mods].reverse()) sendKey(m, false);
 }
+function tapKey(sc) { pressWith([...Kb.mods].map((m) => MODSC[m]), sc); usedMods(); }
+// Ctrl and the like count for one key, unless they were tapped twice: then they stay until the next tap.
+function usedMods() { if (Kb.mods.size > Kb.lock.size) { Kb.mods = new Set(Kb.lock); renderMods(); } }
 const LOCAL_SEL = "#bar,.panel,dialog,#xkeys,#fkeys,#overlay,input,textarea,select,button";
 const active = () => inSession && S.connected;
 addEventListener("keydown", (e) => {
@@ -3085,99 +3220,164 @@ addEventListener("blur", () => { if (inSession) { releaseInputs(); clearTimeout(
 
 // ---------------------------------------------------------------- on-screen keyboard (phones)
 const MODSC = { ctrl: 29, alt: 56, win: SC_WIN, shift: 42 };
-const Kb = { mods: new Set(), prev: "", composing: false };
-const SENTINEL = "​";
+const Kb = { mods: new Set(), lock: new Set(), prev: "", caret: 0, composing: false, h: 0, full: 0, fullW: 0, seen: false, hideT: 0, zs: 0 };
+const VK = navigator.virtualKeyboard;
+// The hidden field starts with a run of zero-width spaces, so holding the phone's Backspace has something to eat.
+const FILL = 64, SENTINEL = "\u200b".repeat(FILL);
+// Two rows on a phone, with the arrows as on a real keyboard; one row in the order of "o" where there is room.
 const XKEYS = [
-  { mod: "ctrl", label: "Ctrl", tip: "Hold Ctrl for the next key" },
-  { mod: "alt", label: "Alt", tip: "Hold Alt for the next key" },
-  { mod: "win", icon: "windows", aria: "Windows", tip: "Hold the Windows key for the next key. The toolbar's Windows button presses it alone" },
-  { mod: "shift", label: "Shift", tip: "Hold Shift for the next key" },
-  { sep: true },
-  { sc: 1, label: "Esc", tip: "Escape" },
-  { sc: 15, label: "Tab", tip: "Tab" },
-  { sc: 0xE04B, icon: "arrow", rot: "r270", aria: "Left", tip: "Left arrow" },
-  { sc: 0xE048, icon: "arrow", aria: "Up", tip: "Up arrow" },
-  { sc: 0xE050, icon: "arrow", rot: "r180", aria: "Down", tip: "Down arrow" },
-  { sc: 0xE04D, icon: "arrow", rot: "r90", aria: "Right", tip: "Right arrow" },
-  { sc: 0xE053, label: "Del", tip: "Delete" },
-  { fn: true, label: "Fn", tip: "Function keys F1 to F12" },
+  { sc: 1, label: "Esc", aria: "Escape", o: 1 }, { mod: "ctrl", label: "Ctrl", o: 3 }, { mod: "alt", label: "Alt", o: 4 }, { mod: "win", icon: "windows", aria: "Windows key", o: 6 },
+  { fn: true, label: "Fn", aria: "Function keys F1 to F12", o: 7 }, { sc: 0xE053, label: "Del", aria: "Delete", rep: true, o: 11 }, { sc: 0xE048, icon: "arrow", aria: "Up", rep: true, o: 13 },
+  { hide: true, icon: "chev", rot: "r90", aria: "Hide the keyboard", o: 16 },
+  { sc: 15, label: "Tab", rep: true, o: 2 }, { mod: "shift", label: "Shift", o: 5 }, { sc: 0xE047, label: "Home", o: 8 }, { sc: 0xE04F, label: "End", o: 9 },
+  { sc: 44, withCtrl: true, label: "Undo", aria: "Undo, Ctrl+Z", o: 10 },
+  { sc: 0xE04B, icon: "arrow", rot: "r270", aria: "Left", rep: true, o: 12 }, { sc: 0xE050, icon: "arrow", rot: "r180", aria: "Down", rep: true, o: 14 }, { sc: 0xE04D, icon: "arrow", rot: "r90", aria: "Right", rep: true, o: 15 },
 ];
 function buildXkeys() {
-  const x = $("xkeys");
-  for (const k of XKEYS) {
-    if (k.sep) { x.append(el("span", { class: "sep", "aria-hidden": "true" })); continue; }
-    const b = el("button", { type: "button", class: "btn", "data-keepkb": true, "data-tip": k.tip, "aria-label": k.aria || null,
-      "data-mod": k.mod || null, "data-sc": k.sc ?? null, "data-fn": k.fn ? "1" : null, "aria-pressed": k.mod || k.fn ? "false" : null },
+  const x = $("xkeys"), f = $("fkeys"), defs = new Map();
+  const add = (box, k) => {
+    const b = el("button", { type: "button", class: "btn", "data-keepkb": true, "aria-label": k.aria || null, "data-mod": k.mod || null, "data-sc": k.sc ?? null, "data-fn": k.fn ? "1" : null, "aria-pressed": k.mod || k.fn ? "false" : null },
       k.icon ? icon(k.icon, k.rot) : k.label);
-    x.append(b);
-  }
-  const f = $("fkeys");
-  for (let i = 1; i <= 12; i++) f.append(el("button", { type: "button", class: "btn", "data-keepkb": true, "data-sc": String(i <= 10 ? 58 + i : 76 + i), text: "F" + i }));
-  const onKey = (e) => {
-    const b = e.target.closest("button"); if (!b) return;
-    if (b.dataset.mod) { const m = b.dataset.mod; Kb.mods.has(m) ? Kb.mods.delete(m) : Kb.mods.add(m); renderMods(); }
-    else if (b.dataset.fn) { $("fkeys").hidden = !$("fkeys").hidden; b.setAttribute("aria-pressed", String(!$("fkeys").hidden)); }
-    else if (b.dataset.sc) { tapKey(+b.dataset.sc); if (b.closest("#fkeys")) { $("fkeys").hidden = true; setFnPressed(false); } }
+    b.style.setProperty("--o", k.o || 0); defs.set(b, k); box.append(b);
   };
-  x.addEventListener("click", onKey); f.addEventListener("click", onKey);
+  for (const k of XKEYS) add(x, k);
+  for (let i = 1; i <= 12; i++) add(f, { sc: i <= 10 ? 58 + i : 76 + i, label: "F" + i, f: true });
+  let rep = 0, byHand = null;
+  const stop = () => { clearTimeout(rep); rep = 0; for (const b of $$("#xkeys .down,#fkeys .down")) b.classList.remove("down"); };
+  const press = (b, k) => {
+    if (k.mod) {
+      if (Kb.lock.has(k.mod)) { Kb.lock.delete(k.mod); Kb.mods.delete(k.mod); }
+      else if (Kb.mods.has(k.mod)) { if (now() - Kb.modT < 450) Kb.lock.add(k.mod); else Kb.mods.delete(k.mod); }
+      else { Kb.mods.add(k.mod); Kb.modT = now(); }
+      return renderMods();
+    }
+    if (k.fn) { f.hidden = !f.hidden; return setFnPressed(!f.hidden); }
+    if (k.hide) return kbd.blur();
+    const mods = [...Kb.mods].map((m) => MODSC[m]); if (k.withCtrl && !mods.includes(29)) mods.unshift(29);
+    pressWith(mods, k.sc); usedMods(); newPlace();
+    if (k.f) { f.hidden = true; setFnPressed(false); }
+    if (k.rep && byHand) { const go = () => { if (!active() || !S.kbOpen) return stop(); pressWith(mods, k.sc); rep = setTimeout(go, 45); }; rep = setTimeout(go, 400); }
+  };
+  for (const box of [x, f]) {
+    // A key acts the moment it is touched, like on the keyboard below it.
+    box.addEventListener("pointerdown", (e) => {
+      const b = e.target.closest("button"), k = defs.get(b); if (!k || e.button > 0) return;
+      stop(); byHand = b; if (k.hide) return; // that one waits for the finger to lift, or the tap would land on what is behind it
+      b.classList.add("down"); if (e.pointerType === "touch") navigator.vibrate?.(8);
+      press(b, k);
+    });
+    for (const ev of ["pointerup", "pointercancel", "pointerleave", "lostpointercapture"]) box.addEventListener(ev, stop);
+    box.addEventListener("click", (e) => { const b = e.target.closest("button"), k = defs.get(b); if (!k) return; const did = byHand === b && e.detail > 0; byHand = null; if (!did || k.hide) press(b, k); });
+  }
 }
 const setFnPressed = (on) => $("xkeys").querySelector("[data-fn]")?.setAttribute("aria-pressed", String(on));
-function renderMods() { for (const b of $$("#xkeys [data-mod]")) b.setAttribute("aria-pressed", String(Kb.mods.has(b.dataset.mod))); }
-function resetKbd() { kbd.value = SENTINEL; Kb.prev = SENTINEL; try { kbd.setSelectionRange(1, 1); } catch { /* not focused */ } }
-function toggleKbd() { if (document.activeElement === kbd) kbd.blur(); else { resetKbd(); kbd.focus({ preventScroll: true }); } }
+function renderMods() { for (const b of $$("#xkeys [data-mod]")) { const m = b.dataset.mod; b.setAttribute("aria-pressed", String(Kb.mods.has(m))); b.classList.toggle("lock", Kb.lock.has(m)); } }
+function resetKbd() { kbd.value = SENTINEL; Kb.prev = SENTINEL; Kb.caret = FILL; Kb.composing = false; try { kbd.setSelectionRange(FILL, FILL); } catch { /* not focused */ } }
+// Their cursor is somewhere else now: what was typed before must no longer be corrected.
+function newPlace() { if (S.kbOpen && Kb.prev !== SENTINEL) resetKbd(); }
+function toggleKbd() {
+  if (document.activeElement === kbd) { kbd.blur(); return; }
+  if (VK && touchOnly) VK.overlaysContent = true; // the keyboard slides over the picture; the picture moves, it doesn't shrink
+  resetKbd(); kbd.focus({ preventScroll: true });
+  if (touchOnly && S.barOpen && !S.pinned) closeBar();
+}
 const CHAR_SC = (ch) => {
   const c = ch.toUpperCase();
   if (c >= "A" && c <= "Z" && c.length === 1) return SC["Key" + c];
   if (ch >= "0" && ch <= "9") return SC["Digit" + ch];
   if (ch === " ") return 57;
-  return 0;
+  return { "-": 12, "=": 13, "+": 13, "[": 26, "]": 27, ";": 39, "'": 40, "`": 41, "\\": 43, ",": 51, ".": 52, "/": 53 }[ch] || 0;
 };
 function typeText(str) {
   let plain = "";
   const flush = () => { if (plain) { sendText(plain); plain = ""; } };
   for (const ch of str) {
     if (ch === "\n") { flush(); tapKey(28); }
-    else if (Kb.mods.size) { flush(); const sc = CHAR_SC(ch); if (sc) tapKey(sc); else { sendText(ch); Kb.mods.clear(); renderMods(); } }
+    else if (Kb.mods.size) { flush(); const sc = CHAR_SC(ch); if (sc) tapKey(sc); else { sendText(ch); usedMods(); } }
     else plain += ch;
   }
   flush();
 }
-// diff-based: Gboard/IME rewrite the field while composing; we send only what changed (backspaces + new text)
+// The phone's keyboard rewrites its field while it composes, corrects and moves its cursor. Only the difference goes out:
+// arrows to where it changed, Backspace for what went, then the new text.
+function moveCaret(to) { for (let d = to - Kb.caret; d; d -= Math.sign(d)) sendKey2(d > 0 ? 0xE04D : 0xE04B); Kb.caret = to; }
+const sendKey2 = (sc) => { sendKey(sc, true); sendKey(sc, false); };
 function kbdDiff() {
   const now = kbd.value, a = [...Kb.prev], b = [...now]; // whole characters: an emoji is two halves in a string
+  const at = [...now.slice(0, kbd.selectionEnd ?? now.length)].length;
+  let j = b.length - at; // what stands behind the cursor is as it was, if it matches
+  if (j > a.length || a.slice(a.length - j).join("") !== b.slice(at).join("")) j = 0;
+  if (now === Kb.prev) return;
   let i = 0;
-  while (i < a.length && i < b.length && a[i] === b[i]) i++;
-  for (let k = 0; k < a.length - i; k++) tapKey(14);
-  if (b.length > i) typeText(b.slice(i).join(""));
-  Kb.prev = now;
-  if (!Kb.composing && (now.length > 40 || !now.startsWith(SENTINEL))) resetKbd();
+  while (i < a.length - j && i < b.length - j && a[i] === b[i]) i++;
+  const gone = a.length - j - i, eaten = i < FILL ? Math.min(FILL, a.length - j) - i : 0; // characters of the filler
+  moveCaret(a.length - j);
+  // Holding Backspace makes the phone take whole words. Nobody knows how long theirs is, so a few letters at a time.
+  for (let k = 0, n = gone - (eaten > 1 ? eaten - Math.min(eaten, 6) : 0); k < n; k++) tapKey(14);
+  if (b.length - j > i) typeText(b.slice(i, b.length - j).join(""));
+  Kb.prev = now; Kb.caret = b.length - j;
+  if (!Kb.composing && (b.length > 600 || !now.startsWith(SENTINEL.slice(0, 12)))) resetKbd();
 }
+// Sliding along the phone's space bar moves its cursor, and with it theirs.
+document.addEventListener("selectionchange", () => {
+  if (document.activeElement !== kbd || Kb.composing || !active() || kbd.value !== Kb.prev || kbd.selectionStart !== kbd.selectionEnd) return;
+  const at = [...kbd.value.slice(0, kbd.selectionEnd)].length, d = Math.abs(at - Kb.caret);
+  if (!d) return;
+  if (d > 15) { resetKbd(); return; } // a jump, not a slide
+  moveCaret(at); if (at < 12) resetKbd();
+});
 kbd.addEventListener("compositionstart", () => { Kb.composing = true; });
 kbd.addEventListener("compositionend", () => { Kb.composing = false; kbdDiff(); });
 kbd.addEventListener("input", (e) => {
   if (!active()) { resetKbd(); return; }
-  if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph") { tapKey(28); resetKbd(); return; }
+  if (e.inputType === "insertLineBreak" || e.inputType === "insertParagraph") { if (kbd.value === Kb.prev) tapKey(28); else kbdDiff(); resetKbd(); return; }
   kbdDiff();
 });
 kbd.addEventListener("keydown", (e) => {
   if (e.isComposing || e.keyCode === 229 || !active()) return;
   const sc = KEY_SC[e.key];
-  if (sc && sc !== 14 && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) { e.preventDefault(); tapKey(sc); }
+  if (sc && sc !== 14 && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) { e.preventDefault(); tapKey(sc); newPlace(); }
 });
 kbd.addEventListener("focus", () => {
-  S.kbOpen = true; setToggle("kbd", true); $("xkeys").hidden = false; session.classList.add("kb-open"); $("fab").hidden = true; updateKbOffset();
+  Object.assign(Kb, { full: innerHeight, fullW: innerWidth, seen: false, zs: 0 });
+  S.kbOpen = true; setToggle("kbd", true); $("xkeys").hidden = false; session.classList.add("kb-open"); updateKbOffset(); keepSeen(); syncEdge();
 });
 kbd.addEventListener("blur", () => {
-  S.kbOpen = false; setToggle("kbd", false); $("xkeys").hidden = true; $("fkeys").hidden = true; setFnPressed(false);
-  session.classList.remove("kb-open"); syncFab();
-  Kb.mods.clear(); Kb.composing = false; renderMods(); // a Ctrl from before must not turn the next letter into a command
+  S.kbOpen = false; setToggle("kbd", false); $("xkeys").hidden = true; $("fkeys").hidden = true; setFnPressed(false); clearTimeout(Kb.hideT);
+  session.classList.remove("kb-open");
+  Kb.mods.clear(); Kb.lock.clear(); Kb.composing = false; renderMods(); // a Ctrl from before must not turn the next letter into a command
+  glide(); if (Kb.zs && Math.abs(zoom.s - Kb.zs) < .01) resetZoom(); else applyZoom();
+  Kb.zs = 0; syncEdge();
 });
+// Keeps the pointer, and so the place being typed at, above the keyboard.
+function keepSeen() {
+  if (!S.kbOpen || !touchOnly) return;
+  glide();
+  const { cr, W } = layout(), H = seenH();
+  if (Kb.seen && !Kb.zs && zoom.s === 1 && Prefs.get("typeZoom") && remotePos.known && cr.h < H * .75) {
+    const ns = Math.min(2.5, H / cr.h);
+    zoom.s = Kb.zs = ns; zoom.x = W / 2 - (cr.x + remotePos.x * cr.w) * ns; zoom.y = 0;
+  }
+  applyZoom(); followCursor(); placeRemoteCursor();
+}
 function updateKbOffset() {
-  const vv = window.visualViewport; if (!vv) return;
-  session.style.setProperty("--kb", Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) + "px");
+  const vv = window.visualViewport, over = VK?.overlaysContent ? VK.boundingRect.height : 0;
+  const h = Math.max(0, Math.round(Math.max(over, vv ? innerHeight - vv.height - vv.offsetTop : 0)));
+  if (h !== Kb.h) { Kb.h = h; session.style.setProperty("--kb", h + "px"); }
+  if (!S.kbOpen) return;
+  if (innerWidth !== Kb.fullW) Object.assign(Kb, { full: innerHeight, fullW: innerWidth, seen: false }); // the phone was turned or unfolded
+  const tall = h + Math.max(0, Kb.full - innerHeight), was = Kb.seen;
+  clearTimeout(Kb.hideT);
+  if (tall > 120) Kb.seen = true;
+  // Back or the arrow under the keyboard puts it away but leaves the field in use: then the keys go too, and the next tap brings both back.
+  else if (was && tall < 60) Kb.hideT = setTimeout(() => { if (S.kbOpen) kbd.blur(); }, 180);
+  keepSeen(); if (S.barOpen) placeBar(); placeEdge();
 }
 window.visualViewport?.addEventListener("resize", updateKbOffset);
 window.visualViewport?.addEventListener("scroll", updateKbOffset);
+VK?.addEventListener?.("geometrychange", updateKbOffset);
+// Other fields in the session (a chat, a question) have to stay in view themselves.
+if (VK && touchOnly) addEventListener("focusin", (e) => { if (inSession && e.target.matches?.("input,textarea")) VK.overlaysContent = e.target === kbd || !!e.target.closest("#term"); }, true);
 
 // ================================================================ mouse
 const BTN_MASK = [1, 4, 2, 8, 16];
@@ -3267,7 +3467,7 @@ async function toggleFull() {
   try { await session.requestFullscreen({ navigationUI: "hide" }); }
   catch { notify("Fullscreen isn't available in this browser.", { level: "warn" }); return; }
   try { await navigator.keyboard?.lock?.(); } catch { /* Chromium only */ }
-  if (touchOnly) screen.orientation?.lock?.("landscape").catch(() => {});
+  if (touchOnly && Math.min(screen.width, screen.height) / Math.max(screen.width, screen.height) < .65) screen.orientation?.lock?.("landscape").catch(() => {});
 }
 document.addEventListener("fullscreenchange", () => {
   const fs = !!document.fullscreenElement;
@@ -3278,10 +3478,24 @@ document.addEventListener("fullscreenchange", () => {
 
 // ================================================================ touch gestures
 const T = { pts: new Map(), mode: null, start: 0, start2: 0, start3: 0, moved: false, dragging: false, holdT: 0, rcT: 0,
-  pinch0: 1, s0: 1, mid0: null, lastMid: null, pinching: false, scrolling: false, lastTwoTap: 0, ignore: false, tapPos: null };
+  pinch0: 1, s0: 1, mid0: null, lastMid: null, pinching: false, scrolling: false, lastTwoTap: 0, ignore: false, noTap: false, shut: false, tapPos: null, v: 0, sx: 0, sy: 0, scrollT: 0, fling: 0 };
 function resetTouch() {
   clearTimeout(T.holdT); clearTimeout(T.rcT);
-  T.pts.clear(); T.mode = null; T.moved = T.dragging = T.pinching = T.scrolling = T.ignore = false; T.tapPos = null;
+  T.pts.clear(); T.mode = null; T.moved = T.dragging = T.pinching = T.scrolling = T.ignore = T.noTap = false; T.tapPos = null; stopFling();
+}
+// Content goes along with the fingers, whatever size their screen has on this one.
+const wheelGain = () => { const { cr } = layout(), src = S.info?.w || mediaW() || cr.w; return clamp(src / (cr.w * zoom.s) * 1.2, 1.5, 6); };
+function stopFling() { cancelAnimationFrame(T.fling); T.fling = 0; }
+function fling(vx, vy) {
+  const k = wheelGain(); let last = now();
+  const step = () => {
+    const t = now(), dt = Math.min(50, t - last); last = t;
+    if (!active() || Math.hypot(vx, vy) < .03) { T.fling = 0; return; }
+    S.wheel.y += vy * dt * k; S.wheel.x -= vx * dt * k; flushWheel();
+    const f = Math.exp(-dt / 320); vx *= f; vy *= f;
+    T.fling = requestAnimationFrame(step);
+  };
+  T.fling = requestAnimationFrame(step);
 }
 const midOf = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 function setRemote(n) { remotePos.x = n[0] / 65535; remotePos.y = n[1] / 65535; remotePos.known = true; S.lastPadMove = now(); }
@@ -3291,26 +3505,28 @@ function rightClick() { const p = padPos(); sendButton(2, true, p); sendButton(2
 session.addEventListener("touchstart", (e) => {
   if (e.target.closest(".ui,dialog")) return;
   if (e.cancelable) e.preventDefault();
-  if (closeChrome()) S.eatUntilUp = true;
-  for (const t of e.changedTouches) T.pts.set(t.identifier, { x: t.clientX, y: t.clientY, x0: t.clientX, y0: t.clientY, px: t.clientX, py: t.clientY });
+  const moving = !!T.fling; stopFling(); glide(false);
+  if (T.pts.size === 0) { T.shut = closeChrome(); T.noTap = T.shut || moving; } // the touch that closes something or stops the scrolling still moves the pointer, but doesn't click
+  for (const t of e.changedTouches) T.pts.set(t.identifier, { t: e.timeStamp, x: t.clientX, y: t.clientY, x0: t.clientX, y0: t.clientY, px: t.clientX, py: t.clientY });
   if (S.eatUntilUp) T.ignore = true;
   if (T.ignore || !active()) return;
   S.lastPointer = "touch";
   const n = T.pts.size, direct = Prefs.get("touch") === "direct";
   if (n === 1) {
-    T.mode = "one"; T.start = now(); T.moved = false;
+    T.mode = "one"; T.start = now(); T.moved = false; T.v = 0;
     const t = e.changedTouches[0];
-    if (direct) { T.tapPos = toNorm(t.clientX, t.clientY); sendAbs(...T.tapPos); setRemote(T.tapPos); }
+    if (direct && !T.noTap) { T.tapPos = toNorm(t.clientX, t.clientY); sendAbs(...T.tapPos); setRemote(T.tapPos); }
     clearTimeout(T.holdT);
     T.holdT = setTimeout(() => {
-      if (T.moved || T.pts.size !== 1 || T.mode !== "one") return;
+      if (T.moved || T.pts.size !== 1 || T.mode !== "one" || T.shut) return;
+      newPlace();
       T.dragging = true; sendButton(0, true, direct ? T.tapPos : padPos()); navigator.vibrate?.(15);
-    }, 450);
+    }, 400);
   } else if (n === 2) {
     clearTimeout(T.holdT);
     if (T.dragging) { sendButton(0, false); T.dragging = false; }
     const [a, b] = T.pts.values();
-    T.mode = "two"; T.moved = T.pinching = T.scrolling = false; T.start2 = now();
+    T.mode = "two"; T.moved = T.pinching = T.scrolling = false; T.start2 = now(); T.sx = T.sy = 0;
     T.pinch0 = Math.hypot(a.x - b.x, a.y - b.y) || 1; T.s0 = zoom.s; T.mid0 = T.lastMid = midOf(a, b);
   } else if (n === 3) { clearTimeout(T.holdT); T.mode = "three"; T.start3 = now(); T.moved = false; }
 }, { passive: false });
@@ -3318,7 +3534,7 @@ session.addEventListener("touchmove", (e) => {
   let mine = false;
   for (const t of e.changedTouches) {
     const p = T.pts.get(t.identifier); if (!p) continue;
-    mine = true; p.px = p.x; p.py = p.y; p.x = t.clientX; p.y = t.clientY;
+    mine = true; p.px = p.x; p.py = p.y; p.x = t.clientX; p.y = t.clientY; p.dt = clamp(e.timeStamp - p.t, 4, 60); p.t = e.timeStamp;
   }
   if (!mine) return;
   if (e.cancelable) e.preventDefault();
@@ -3327,8 +3543,11 @@ session.addEventListener("touchmove", (e) => {
     const [p] = T.pts.values();
     if (!T.moved && Math.hypot(p.x - p.x0, p.y - p.y0) > 8) { T.moved = true; clearTimeout(T.holdT); }
     if (!T.moved && !T.dragging) return;
-    if (Prefs.get("touch") === "direct") { const n = toNorm(p.x, p.y); sendAbs(...n); setRemote(n); return; }
-    const { cr } = layout(), dx = p.x - p.px, dy = p.y - p.py, sp = 1.6 / zoom.s, acc = 1 + Math.min(2, Math.hypot(dx, dy) / 12);
+    if (Prefs.get("touch") === "direct") { if (T.noTap) return; const n = toNorm(p.x, p.y); sendAbs(...n); setRemote(n); return; }
+    const { cr } = layout(), dx = p.x - p.px, dy = p.y - p.py, sp = 1.6 / zoom.s;
+    // By speed, not by distance: the same on a 60 and a 120 Hz screen. Slow is precise, fast crosses the screen.
+    T.v += (Math.hypot(dx, dy) / p.dt - T.v) * .4;
+    const acc = .55 + Math.min(2.45, T.v / .42);
     remotePos.x = clamp(remotePos.x + dx * sp * acc / cr.w, 0, 1);
     remotePos.y = clamp(remotePos.y + dy * sp * acc / cr.h, 0, 1);
     remotePos.known = true; S.lastPadMove = now();
@@ -3344,7 +3563,9 @@ session.addEventListener("touchmove", (e) => {
       zoom.s = ns; applyZoom(); placeRemoteCursor();
     } else {
       if (!T.scrolling && (Math.abs(m.y - T.mid0.y) > 8 || Math.abs(m.x - T.mid0.x) > 8)) T.scrolling = T.moved = true;
-      if (T.scrolling) { S.wheel.y += (m.y - T.lastMid.y) * 4; S.wheel.x += -(m.x - T.lastMid.x) * 4; flushWheel(); }
+      if (T.scrolling) { const k = wheelGain(), t = now(), dt = clamp(t - T.scrollT, 4, 60), mx = m.x - T.lastMid.x, my = m.y - T.lastMid.y; T.scrollT = t;
+        T.sx += (mx / dt - T.sx) * .3; T.sy += (my / dt - T.sy) * .3;
+        S.wheel.y += my * k; S.wheel.x -= mx * k; flushWheel(); }
     }
     T.lastMid = m;
   } else if (T.mode === "three") {
@@ -3358,9 +3579,10 @@ function touchEnd(e) {
   if (e.cancelable) e.preventDefault();
   clearTimeout(T.holdT);
   if (T.pts.size) return;
-  const t = now(), mode = T.mode, ignore = T.ignore;
-  T.mode = null; T.ignore = T.pinching = T.scrolling = false; S.eatUntilUp = false;
+  const t = now(), mode = T.mode, ignore = T.ignore || T.noTap, scrolled = T.scrolling;
+  T.mode = null; T.ignore = T.noTap = T.pinching = T.scrolling = false; S.eatUntilUp = false;
   if (T.dragging) { T.dragging = false; sendButton(0, false); return; }
+  if (scrolled && e.type !== "touchcancel" && active() && t - T.scrollT < 90 && Math.hypot(T.sx, T.sy) > .2) { fling(T.sx, T.sy); return; }
   if (ignore || e.type === "touchcancel" || !active()) return; // the system took the touch away: that was no tap
   if (mode === "three") { if (!T.moved && t - T.start3 < 400) toggleBar(); return; }
   if (mode === "two") {
@@ -3372,7 +3594,7 @@ function touchEnd(e) {
   }
   if (mode === "one" && !T.moved && t - T.start < 300) {
     const pos = Prefs.get("touch") === "direct" ? T.tapPos : padPos();
-    sendButton(0, true, pos); sendButton(0, false, pos);
+    newPlace(); sendButton(0, true, pos); sendButton(0, false, pos);
   }
 }
 session.addEventListener("touchend", touchEnd, { passive: false });
@@ -3439,51 +3661,82 @@ function togglePin() {
 }
 bar.addEventListener("focusin", barShow);
 bar.addEventListener("focusout", scheduleTuck);
-function openBar() { S.barOpen = true; bar.classList.remove("closed"); session.classList.remove("bar-closed"); syncFab(); }
+function openBar() { S.barOpen = true; bar.classList.remove("closed"); session.classList.remove("bar-closed"); if (touchOnly) placeBar(); syncEdge(); }
 function closeBar() {
   S.barOpen = false; Panels.closeAll();
-  bar.classList.add("closed"); session.classList.add("bar-closed"); syncFab();
+  bar.classList.add("closed"); session.classList.add("bar-closed"); syncEdge();
 }
 function toggleBar() {
   if (touchOnly) { if (S.barOpen) closeBar(); else openBar(); return; }
   if (bar.classList.contains("tuck")) barShow(); else { Panels.closeAll(); clearTimeout(S.tuckT); bar.classList.add("tuck"); }
 }
-new ResizeObserver(() => session.style.setProperty("--bar-h", bar.offsetHeight + "px")).observe(bar);
+new ResizeObserver(() => session.style.setProperty("--bar-h", (touchOnly ? 0 : bar.offsetHeight) + "px")).observe(bar);
 
-// floating handle (touch devices)
-const fab = $("fab");
-const Fab = { pos: ((f) => f.fx >= 0 && f.fx <= 1 && f.fy >= 0 && f.fy <= 1 ? f : { fx: 1, fy: 1 })(Store.get("fab", {})), drag: null, dragged: false, b: null };
-function syncFab() { fab.hidden = !(touchOnly && inSession && !S.barOpen && !S.kbOpen); if (!fab.hidden) { Fab.b = null; placeFab(); } }
-// safe-area insets + handle size are measured once per resize, never during a drag
-function fabBounds() {
-  if (Fab.b) return Fab.b;
-  const cs = getComputedStyle($("probe")), px = (v) => parseFloat(v) || 0, sz = fab.offsetWidth || 44, m = 12;
-  Fab.b = { x0: px(cs.paddingLeft) + m, x1: innerWidth - px(cs.paddingRight) - m - sz, y0: px(cs.paddingTop) + m, y1: innerHeight - px(cs.paddingBottom) - m - sz, sz };
-  return Fab.b;
+// ---------------------------------------------------------------- the tab on the edge (touch screens)
+// It starts on the right below the middle, clear of the phone's own edge handle in the upper part, and goes where it is dragged.
+const edge = $("edge");
+const Edge = { y: ((v) => v >= 0 && v <= 1 ? v : .66)(Store.get("edge", .66)), drag: null, dragged: false, b: null, t: 0 };
+function syncEdge() { edge.hidden = !(touchOnly && inSession && !S.barOpen); if (!edge.hidden) placeEdge(); }
+// Safe areas are measured once per resize, never during a drag.
+function edgeBounds() {
+  if (Edge.b) return Edge.b;
+  const cs = getComputedStyle($("probe")), px = (v) => parseFloat(v) || 0;
+  return Edge.b = { l: px(cs.paddingLeft), r: px(cs.paddingRight), t: px(cs.paddingTop) + 8, b: px(cs.paddingBottom) + 8 };
 }
-function placeFab() {
-  const b = fabBounds();
-  fab.style.transform = `translate(${Math.round(b.x0 + (b.x1 - b.x0) * Fab.pos.fx)}px,${Math.round(b.y0 + (b.y1 - b.y0) * Fab.pos.fy)}px)`;
+function edgeTop() {
+  const b = edgeBounds(), full = Math.max(0, innerHeight - b.t - b.b - 100);
+  return Math.max(b.t, Math.min(b.t + full * Edge.y, S.kbOpen ? seenH() - 104 : Infinity));
 }
-fab.addEventListener("pointerdown", (e) => {
-  Fab.dragged = false;
-  Fab.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moving: false };
-  try { fab.setPointerCapture(e.pointerId); } catch { /* lost pointer */ }
+function placeEdge() {
+  if (!touchOnly) return;
+  const b = edgeBounds(), left = Prefs.get("tabSide") === "left";
+  session.classList.toggle("tabl", left);
+  edge.style.transform = `translate(${left ? b.l : innerWidth - b.r - 32}px,${Math.round(edgeTop())}px)`;
+}
+function placeBar() { // beside the tab, wholly on the screen
+  const b = edgeBounds(), h = bar.offsetHeight, room = innerHeight - b.b - h;
+  session.style.setProperty("--by", Math.round(Math.max(b.t, Math.min(edgeTop() + 50 - h / 2, room))) + "px");
+}
+edge.addEventListener("pointerdown", (e) => {
+  Edge.dragged = false; Edge.t = now();
+  const d = Edge.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, off: e.clientY - edgeTop(), moving: false };
+  d.hold = setTimeout(() => { if (Edge.drag === d && !d.moving) grab(d); }, 350);
+  try { edge.setPointerCapture(e.pointerId); } catch { /* lost pointer */ }
 });
-fab.addEventListener("pointermove", (e) => {
-  const d = Fab.drag; if (!d || d.id !== e.pointerId) return;
-  if (!d.moving && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return;
-  d.moving = true;
-  const b = fabBounds(), sz = b.sz;
-  Fab.pos = { fx: clamp((e.clientX - sz / 2 - b.x0) / Math.max(1, b.x1 - b.x0), 0, 1), fy: clamp((e.clientY - sz / 2 - b.y0) / Math.max(1, b.y1 - b.y0), 0, 1) };
-  placeFab();
+function grab(d) { d.moving = true; Edge.dragged = true; edge.classList.add("held"); navigator.vibrate?.(12); }
+edge.addEventListener("pointermove", (e) => {
+  const d = Edge.drag; if (!d || d.id !== e.pointerId) return;
+  const left = Prefs.get("tabSide") === "left", dx = (e.clientX - d.x) * (left ? 1 : -1), dy = Math.abs(e.clientY - d.y);
+  if (!d.moving) {
+    if (dx > 14 && dx > dy) { clearTimeout(d.hold); Edge.drag = null; Edge.dragged = true; openBar(); return; } // pulled out, like the phone's own
+    if (dy < 8) return;
+    clearTimeout(d.hold); grab(d);
+  }
+  const b = edgeBounds(), full = Math.max(1, innerHeight - b.t - b.b - 100);
+  Edge.y = clamp((e.clientY - d.off - b.t) / full, 0, 1);
+  const side = e.clientX < innerWidth / 2 ? "left" : "right";
+  if (side !== Prefs.get("tabSide")) { Prefs.set("tabSide", side); navigator.vibrate?.(8); }
+  placeEdge();
 });
-for (const ev of ["pointerup", "pointercancel"]) fab.addEventListener(ev, () => {
-  if (Fab.drag?.moving) { Fab.dragged = true; Store.set("fab", Fab.pos); }
-  Fab.drag = null;
+for (const ev of ["pointerup", "pointercancel"]) edge.addEventListener(ev, () => {
+  const d = Edge.drag; Edge.drag = null; Edge.t = now(); if (!d) return;
+  clearTimeout(d.hold); edge.classList.remove("held");
+  if (d.moving) Store.set("edge", Edge.y);
 });
-fab.addEventListener("click", () => { if (Fab.dragged) { Fab.dragged = false; return; } openBar(); });
-bartab.addEventListener("click", () => { if (touchOnly) openBar(); else barShow(); });
+// Opens as the finger lifts and lets no click follow: that one would land on whatever button slid in under it.
+edge.addEventListener("touchend", (e) => { if (e.cancelable) e.preventDefault(); if (Edge.dragged) Edge.dragged = false; else openBar(); }, { passive: false });
+edge.addEventListener("click", (e) => { if (Edge.dragged && e.detail > 0) { Edge.dragged = false; return; } openBar(); });
+// ---------------------------------------------------------------- the tab at the top (mouse)
+const TabX = { drag: null, moved: false };
+const setTabX = (f) => session.style.setProperty("--tx", clamp(f, .03, .97) * 100 + "%");
+{ const f = Store.get("tabx", .5); if (f >= 0 && f <= 1) setTabX(f); }
+bartab.addEventListener("pointerdown", (e) => { TabX.moved = false; TabX.drag = e.clientX; try { bartab.setPointerCapture(e.pointerId); } catch { /* lost pointer */ } });
+bartab.addEventListener("pointermove", (e) => {
+  if (TabX.drag === null || (!TabX.moved && Math.abs(e.clientX - TabX.drag) < 6)) return;
+  TabX.moved = true; TabX.f = clamp(e.clientX / innerWidth, .03, .97); setTabX(TabX.f); Tip.hide();
+});
+for (const ev of ["pointerup", "pointercancel"]) bartab.addEventListener(ev, () => { TabX.drag = null; if (TabX.moved) Store.set("tabx", TabX.f); });
+bartab.addEventListener("click", (e) => { if (TabX.moved && e.detail > 0) { TabX.moved = false; return; } barShow(); });
 
 // ================================================================ actions + hotkeys
 const ACT = {
@@ -3572,6 +3825,7 @@ const HK_BY_CODE = {};
 for (const h of HK) HK_BY_CODE[h.code] = { run: h.run || (() => ACT[h.act]()) };
 for (let i = 1; i <= 9; i++) HK_BY_CODE["Digit" + i] = { run: () => selectMonitor(i - 1) };
 const GESTURES = [
+  ...(touchOnly ? [["Tab at the edge", "Tap for the controls and the keyboard. Drag it up, down or to the other side"]] : []),
   ["Drag one finger", "Move the pointer (trackpad mode)"],
   ["Tap", "Left click"],
   ["Two-finger tap", "Right click"],
@@ -3820,7 +4074,7 @@ const Term = {
       if (!this.dc && !this.over) this.link();
     } catch (e) { this.hide(); notify(e.message, { level: "error", ms: 5000 }); }
   },
-  hide() { $("term").hidden = true; session.classList.remove("termed"); setToggle("term", false); syncFab(); refocus(); },
+  hide() { $("term").hidden = true; session.classList.remove("termed"); setToggle("term", false); syncEdge(); refocus(); },
   make(XT) {
     if (!document.getElementById("xtcss")) document.head.append(el("style", { id: "xtcss", text: XT.css }));
     const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
@@ -4234,7 +4488,7 @@ async function tickWC(gen) {
 const quality = (rtt) => rtt == null ? "" : rtt < 40 ? "good" : rtt < 110 ? "fair" : "slow";
 const ROUTE_NAME = { direct: "Direct", p2p: "P2P", relay: "Relay" };
 function renderStats() {
-  const st = S.stats, has = st.fps != null;
+  const st = S.stats, has = st.fps != null; Log.sample(st);
   const text = has ? `${st.rtt ?? "-"} ms · ${Math.round(st.fps)} fps · ${(st.mbps || 0).toFixed(1)} Mbps` : "-";
   for (const c of $$(".js-stat")) { c.hidden = !has; c.textContent = text; c.className = "chip js-stat " + quality(st.rtt) + (c.closest("#bar") ? " wide" : ""); }
   for (const c of $$(".js-route")) { c.hidden = !st.route; c.textContent = ROUTE_NAME[st.route] || ""; }
@@ -4290,18 +4544,19 @@ function enterSessionUI() {
   setToggle("pin", S.pinned);
   if (touchOnly) { if (S.pinned) openBar(); else closeBar(); }
   else { S.barOpen = true; bar.classList.remove("closed"); session.classList.remove("bar-closed"); if (!S.pinned) scheduleTuck(); }
-  invalidate(); syncFab(); applyAudio(); applyFit();
+  invalidate(); syncEdge(); applyAudio(); applyFit();
 }
-addEventListener("resize", () => { invalidate(); applyZoom(); placeRemoteCursor(); Fab.b = null; if (!fab.hidden) placeFab(); updateKbOffset(); Tip.hide(); });
+addEventListener("resize", () => { invalidate(); applyZoom(); placeRemoteCursor(); Edge.b = null; updateKbOffset(); placeEdge(); if (touchOnly && S.barOpen) placeBar(); Tip.hide(); });
 
 // ================================================================ boot
 function init() {
+  $("slog").addEventListener("toggle", () => { if ($("slog").open) showLog($("slogBody")); });
   $("foot").textContent = "neiner//remote v" + VERSION;
   renderSettings($("defaultsBody"), ["fps", "res", "kbps", "perf", "decoder", "crisp", "fit", "audio", "touch", "clipAuto"]);
   $("setDisplay").append(settingRow("Monitor", `Which of their screens to show. ${PREFIX}1 to 9 also switches`, monSel));
   renderSettings($("setDisplay"), ["fps", "res", "kbps", "perf", "decoder", "crisp", "fit"]);
   renderSettings($("setSound"), ["audio"]);
-  renderSettings($("setControl"), ["touch", "clipAuto"]);
+  renderSettings($("setControl"), ["touch", "tabSide", "typeZoom", "clipAuto"]);
   for (const b of $$("[data-act]")) {
     const a = b.dataset.act;
     if (!b.dataset.tip && !b.dataset.tipFn && TIPS[a]) b.dataset.tip = TIPS[a];

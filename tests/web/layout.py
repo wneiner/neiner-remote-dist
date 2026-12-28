@@ -32,7 +32,7 @@ with sync_playwright() as p:
                 g.evaluate("closeAllDialogs()"); g.wait_for_timeout(200); chk('session')
                 for pn in ['tools','share','settings','files']: g.evaluate("n=>{openBar();Panels.open(n)}",pn); g.wait_for_timeout(250); chk(pn); r=g.evaluate("n=>{const r=$('p-'+n).getBoundingClientRect();return [r.top,r.bottom,innerHeight,r.left,r.right,innerWidth]}",pn); (r[0]<0 or r[1]>r[2]+1 or r[3]<-1 or r[4]>r[5]+1) and bad.append(f'{pn} panel off screen {r}')
                 g.evaluate("openHelp()"); g.wait_for_timeout(150); chk('help'); g.evaluate("closeAllDialogs()"); g.evaluate("openCoach()"); g.wait_for_timeout(100); chk('guide'); g.evaluate("closeAllDialogs()"); g.evaluate("Panels.closeAll()")
-                g.evaluate("startDraw()"); g.wait_for_timeout(100); chk('draw'); g.evaluate("endMode()")
+                g.evaluate("startDraw()"); g.wait_for_timeout(400); chk('draw'); g.evaluate("endMode()")
                 if t: g.evaluate("$('xkeys').hidden=false;$('fkeys').hidden=false"); chk('extra keys')
             else: bad.append('no session')
             ok(f'{n} {w}x{h}: everything fits',not bad,'\n      '.join(bad[:14])); ok(f'   no errors',not errs(g),errs(g)); g.context.close()
