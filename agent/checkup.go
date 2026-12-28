@@ -52,7 +52,8 @@ $o.disks=@($p|Where-Object{"$($_.HealthStatus)" -ne 'Healthy'}|ForEach-Object{@{
 $a=(Get-CimInstance -Namespace root/wmi BatteryStaticData|Select-Object -First 1).DesignedCapacity
 $b=(Get-CimInstance -Namespace root/wmi BatteryFullChargedCapacity|Select-Object -First 1).FullChargedCapacity
 if($a -and $b){$o.bat=100*$b/$a}
-$o.dev=@(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode<>0'|Where-Object{$_.Name -and 22,45 -notcontains $_.ConfigManagerErrorCode}|Select-Object -First 4|ForEach-Object{"$($_.Name)"})
+$vm="$((Get-CimInstance Win32_ComputerSystem).Model)" -match 'Virtual'
+$o.dev=@(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode<>0'|Where-Object{$_.Name -and 22,45 -notcontains $_.ConfigManagerErrorCode -and -not($vm -and $_.Name -match 'Hyper-V')}|Select-Object -First 4|ForEach-Object{"$($_.Name)"})
 ConvertTo-Json -InputObject $o -Compress -Depth 4`
 	// The default printer belongs to the signed-in person, not to SYSTEM, which this runs as.
 	psPrn = `$ErrorActionPreference='SilentlyContinue';$o=@{}

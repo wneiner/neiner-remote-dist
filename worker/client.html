@@ -740,7 +740,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 
 <script>
 "use strict";
-const VERSION = "0.4.5", NONCE = document.currentScript.nonce;
+const VERSION = "0.4.6", NONCE = document.currentScript.nonce;
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -3048,7 +3048,7 @@ function toNorm(cx, cy) {
   return [clamp(Math.round((x - cr.x) / cr.w * 65535), 0, 65535), clamp(Math.round((y - cr.y) / cr.h * 65535), 0, 65535)];
 }
 // Their picture stays within the part of this screen that isn't covered by the keyboard, centered where it is smaller than that.
-const seenH = () => layout().H - (S.kbOpen ? Kb.h + $("xkeys").offsetHeight : 0);
+const seenH = () => S.kbOpen ? Math.min(layout().H, innerHeight) - Kb.h - $("xkeys").offsetHeight : layout().H;
 function applyZoom() {
   const { W, cr } = layout(), H = seenH(), s = zoom.s, w = cr.w * s, h = cr.h * s;
   zoom.x = w <= W + .5 ? (W - w) / 2 - cr.x * s : clamp(zoom.x, W - (cr.x + cr.w) * s, -cr.x * s);
@@ -3220,7 +3220,7 @@ addEventListener("blur", () => { if (inSession) { releaseInputs(); clearTimeout(
 
 // ---------------------------------------------------------------- on-screen keyboard (phones)
 const MODSC = { ctrl: 29, alt: 56, win: SC_WIN, shift: 42 };
-const Kb = { mods: new Set(), lock: new Set(), prev: "", caret: 0, composing: false, h: 0, full: 0, fullW: 0, seen: false, hideT: 0, zs: 0 };
+const Kb = { mods: new Set(), lock: new Set(), prev: "", caret: 0, composing: false, h: 0, full: 0, fullW: 0, held: false, holdT: 0, seen: false, hideT: 0, zs: 0 };
 const VK = navigator.virtualKeyboard;
 // The hidden field starts with a run of zero-width spaces, so holding the phone's Backspace has something to eat.
 const FILL = 64, SENTINEL = "\u200b".repeat(FILL);
@@ -3339,7 +3339,10 @@ kbd.addEventListener("keydown", (e) => {
   if (sc && sc !== 14 && !/^(Shift|Control|Alt|Meta)$/.test(e.key)) { e.preventDefault(); tapKey(sc); newPlace(); }
 });
 kbd.addEventListener("focus", () => {
-  Object.assign(Kb, { full: innerHeight, fullW: innerWidth, seen: false, zs: 0 });
+  // Firefox makes the whole page smaller for its keyboard. The picture keeps its size and only moves.
+  if (!Kb.held) Object.assign(Kb, { full: innerHeight, fullW: innerWidth });
+  clearTimeout(Kb.holdT); Kb.seen = false; Kb.zs = 0;
+  if (touchOnly) { Kb.held = true; stage.style.height = Kb.full + "px"; invalidate(); }
   S.kbOpen = true; setToggle("kbd", true); $("xkeys").hidden = false; session.classList.add("kb-open"); updateKbOffset(); keepSeen(); syncEdge();
 });
 kbd.addEventListener("blur", () => {
@@ -3348,7 +3351,9 @@ kbd.addEventListener("blur", () => {
   Kb.mods.clear(); Kb.lock.clear(); Kb.composing = false; renderMods(); // a Ctrl from before must not turn the next letter into a command
   glide(); if (Kb.zs && Math.abs(zoom.s - Kb.zs) < .01) resetZoom(); else applyZoom();
   Kb.zs = 0; syncEdge();
+  Kb.holdT = setTimeout(freeStage, 700); if (innerHeight >= Kb.full - 1) freeStage(); // until the keyboard is really gone, or the picture would jump twice
 });
+function freeStage() { if (S.kbOpen || !Kb.held) return; clearTimeout(Kb.holdT); Kb.held = false; stage.style.height = ""; invalidate(); applyZoom(); placeRemoteCursor(); }
 // Keeps the pointer, and so the place being typed at, above the keyboard.
 function keepSeen() {
   if (!S.kbOpen || !touchOnly) return;
@@ -3364,8 +3369,8 @@ function updateKbOffset() {
   const vv = window.visualViewport, over = VK?.overlaysContent ? VK.boundingRect.height : 0;
   const h = Math.max(0, Math.round(Math.max(over, vv ? innerHeight - vv.height - vv.offsetTop : 0)));
   if (h !== Kb.h) { Kb.h = h; session.style.setProperty("--kb", h + "px"); }
-  if (!S.kbOpen) return;
-  if (innerWidth !== Kb.fullW) Object.assign(Kb, { full: innerHeight, fullW: innerWidth, seen: false }); // the phone was turned or unfolded
+  if (!S.kbOpen) { if (Kb.held && (innerHeight >= Kb.full - 1 || innerWidth !== Kb.fullW)) freeStage(); return; }
+  if (innerWidth !== Kb.fullW) { Object.assign(Kb, { full: innerHeight, fullW: innerWidth, seen: false }); stage.style.height = ""; invalidate(); } // the phone was turned or unfolded
   const tall = h + Math.max(0, Kb.full - innerHeight), was = Kb.seen;
   clearTimeout(Kb.hideT);
   if (tall > 120) Kb.seen = true;
@@ -3688,7 +3693,7 @@ function edgeBounds() {
   return Edge.b = { l: px(cs.paddingLeft), r: px(cs.paddingRight), t: px(cs.paddingTop) + 8, b: px(cs.paddingBottom) + 8 };
 }
 function edgeTop() {
-  const b = edgeBounds(), full = Math.max(0, innerHeight - b.t - b.b - 100);
+  const b = edgeBounds(), full = Math.max(0, (Kb.held ? layout().H : innerHeight) - b.t - b.b - 100);
   return Math.max(b.t, Math.min(b.t + full * Edge.y, S.kbOpen ? seenH() - 104 : Infinity));
 }
 function placeEdge() {
