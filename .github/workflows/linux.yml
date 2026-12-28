@@ -1,0 +1,22 @@
+name: linux
+on:
+  push:
+    branches: ['test/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: contains(github.event.head_commit.message, '[lprobe]')
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-24.04, ubuntu-22.04] }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: |
+          set +e
+          uname -a; systemd-detect-virt; ls -l /dev/dri /dev/fb* /dev/uinput; lsmod | grep -iE 'drm|vkms|uinput|fb'
+          sudo modprobe uinput; ls -l /dev/uinput
+          sudo modprobe hyperv_drm; sudo modprobe vkms || { sudo apt-get update -q; sudo apt-get install -yq linux-modules-extra-$(uname -r) | tail -2; sudo modprobe vkms; sudo modprobe hyperv_drm; }
+          ls -l /dev/dri /dev/fb*; for c in /sys/class/drm/card*; do echo $c $(cat $c/status 2>/dev/null) $(readlink -f $c/device/driver); done
+          cat /sys/class/graphics/fb*/name; sudo dmesg | grep -iE 'drm|fb0|hyperv_fb|vkms' | tail -20
+          cat /sys/class/tty/tty0/active; loginctl
