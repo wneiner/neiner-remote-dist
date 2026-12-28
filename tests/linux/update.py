@@ -8,7 +8,7 @@ sh=lambda c,t=200: subprocess.run(['bash','-c',c],capture_output=True,text=True,
 def offer(name,man=None):
     shutil.copy(f'{V}/{name}',REL+'/neiner-remote-linux-amd64'); shutil.copy(f'{V}/{man or name}.json',REL+'/manifest-linux.json')
 log=lambda: sh('sudo neiner-remote log').stdout
-os.makedirs(REL,exist_ok=True); offer('old')
+seed.seed(); os.makedirs(REL,exist_ok=True); offer('old')
 with sync_playwright() as p:
     g=page(p,1200,860); login(g)
     c=g.evaluate("async()=>(await api('/api/installer/link',{name:'updater'})).linux"); code=c.split('/l/')[1].split(' ')[0]
