@@ -185,10 +185,11 @@ type Settings struct {
 	Vmode   string `json:"vmode"`           // "" = RTP video track, "wc" = WebCodecs: H.264 AUs over a data channel
 	Again   bool   `json:"again,omitempty"` // only when connecting: the page does this by itself, nobody tapped Connect
 	Late    bool   `json:"late,omitempty"`  // only when connecting: this viewer takes addresses after the offer
+	Files   bool   `json:"files,omitempty"` // only when connecting: the file browser, without the screen
 }
 
 func (s Settings) norm() Settings {
-	s.Late, s.Again = false, false
+	s.Late, s.Again, s.Files = false, false, false
 	if s.FPS <= 0 {
 		s.FPS = 60
 	}
@@ -239,6 +240,7 @@ type Streamer struct {
 	video    *webrtc.TrackLocalStaticSample
 	audio    *webrtc.TrackLocalStaticSample
 	peers    map[string]*Peer
+	filers   map[string]*Peer // who only looks through the files
 	settings Settings
 	info     native.Info
 	stopV    chan struct{}
@@ -459,6 +461,7 @@ func (s *Streamer) showViewers() {
 
 func (s *Streamer) leave(sid string) {
 	s.mu.Lock()
+	delete(s.filers, sid)
 	if _, ok := s.peers[sid]; !ok {
 		s.mu.Unlock()
 		return
@@ -520,6 +523,9 @@ func (s *Streamer) DisconnectAll(reason string) {
 	s.mu.Lock()
 	ps := make([]*Peer, 0, len(s.peers))
 	for _, p := range s.peers {
+		ps = append(ps, p)
+	}
+	for _, p := range s.filers {
 		ps = append(ps, p)
 	}
 	s.mu.Unlock()
@@ -1167,6 +1173,7 @@ type Peer struct {
 	sharpOn    atomic.Bool
 	richOn     atomic.Bool // takes pictures and files off the clipboard
 	ocrBusy    atomic.Bool
+	typing     atomic.Bool
 	clipBuf    strings.Builder // parts of a long clipboard text; ctl messages come one at a time
 	sid        string
 	pc         *webrtc.PeerConnection
@@ -1286,7 +1293,9 @@ func logSelectedPair(sid string, pc *webrtc.PeerConnection) {
 
 func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, sig *Signal) (*Peer, error) {
 	born := time.Now()
-	s.apply(opts)
+	if !opts.Files {
+		s.apply(opts)
+	}
 	n := opts.norm()
 	api, err := newAPI()
 	if err != nil {
@@ -1311,6 +1320,10 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 	})
 	if n.Perf == "ultra" { // a wired LAN: start near the limit instead of feeling the way up
 		p.rate.kbps = float64(n.Kbps) * 0.9
+	}
+
+	if opts.Files { // somebody looks through the files: no picture, no input
+		return s.newFilePeer(p, sig)
 	}
 
 	p.wc = n.Vmode == "wc"
@@ -1380,9 +1393,11 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 	})
 	p.ctl.OnMessage(func(m webrtc.DataChannelMessage) { p.onCtl(m.Data) })
 	NewFileChannel(fdc, s.clip, s.clipPicture)
-	pc.OnDataChannel(func(dc *webrtc.DataChannel) { // the only one a viewer may open
+	pc.OnDataChannel(func(dc *webrtc.DataChannel) { // the only ones a viewer may open
 		if dc.Label() == "term" {
 			ServeTerm(dc)
+		} else if dc.Label() == "fs" {
+			ServeFS(dc)
 		} else {
 			dc.Close()
 		}
@@ -1414,6 +1429,64 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 		return nil, err
 	}
 	if err := p.sendOffer(sig, offer); err != nil {
+		p.Close("setup failed")
+		return nil, err
+	}
+	return p, nil
+}
+
+// newFilePeer is a connection for the file browser alone. It leaves the screen as it is: nothing is captured, and a
+// viewer who watches isn't disturbed.
+func (s *Streamer) newFilePeer(p *Peer, sig *Signal) (*Peer, error) {
+	var err error
+	ordered := true
+	if p.ctl, err = p.pc.CreateDataChannel("ctl", &webrtc.DataChannelInit{Ordered: &ordered}); err != nil {
+		p.Close("setup failed")
+		return nil, err
+	}
+	p.ctl.OnOpen(func() { p.ready.Store(true); p.sendCtl(s.infoMsg()) })
+	p.ctl.OnMessage(func(m webrtc.DataChannelMessage) { p.onCtl(m.Data) })
+	p.pc.OnDataChannel(func(dc *webrtc.DataChannel) {
+		if dc.Label() == "fs" {
+			ServeFS(dc)
+		} else {
+			dc.Close()
+		}
+	})
+	p.pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
+		log.Printf("files %s: %s", p.sid, st)
+		switch st {
+		case webrtc.PeerConnectionStateConnected:
+			if p.connected.Swap(true) {
+				return
+			}
+			logSelectedPair(p.sid, p.pc)
+			s.mu.Lock()
+			if s.filers == nil {
+				s.filers = map[string]*Peer{}
+			}
+			s.filers[p.sid] = p
+			s.mu.Unlock()
+			theTray.Balloon("neiner//remote", theTray.helperName()+" is looking at files on this PC.")
+			go func() {
+				for !p.closed.Load() {
+					stayAwake()
+					time.Sleep(30 * time.Second)
+				}
+			}()
+		case webrtc.PeerConnectionStateDisconnected:
+			go p.restartICE(sig)
+		case webrtc.PeerConnectionStateFailed:
+			p.Close("The connection was lost")
+		case webrtc.PeerConnectionStateClosed:
+			p.Close("closed")
+		}
+	})
+	offer, err := p.pc.CreateOffer(nil)
+	if err == nil {
+		err = p.sendOffer(sig, offer)
+	}
+	if err != nil {
 		p.Close("setup failed")
 		return nil, err
 	}
@@ -1654,6 +1727,13 @@ func (p *Peer) onCtl(b []byte) {
 			text := p.clipBuf.String()
 			p.clipBuf.Reset()
 			go func() { p.sendCtl(map[string]any{"t": "clipset", "ok": s.clip.SetNow(text)}) }() // the viewer waits with V until it's there
+		}
+	case "typing?": // a tap on a phone: does it want a keyboard now
+		if p.typing.CompareAndSwap(false, true) {
+			go func() {
+				defer p.typing.Store(false)
+				p.sendCtl(map[string]any{"t": "typing", "on": s.inj.editing(), "n": m.ID})
+			}()
 		}
 	case "keyframe":
 		requestKeyframe()

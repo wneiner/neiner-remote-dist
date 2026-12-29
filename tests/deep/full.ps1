@@ -15,5 +15,6 @@ pip install -q playwright pillow numpy 2>&1 | Select-Object -Last 1; python -m p
 "--- how fast does Windows hand over pictures"
 $c = Start-Process python 'tests/deep/chart.py rate.log move' -PassThru -NoNewWindow; Start-Sleep 5; ./b/dxrate.exe; Stop-Process $c -Force; Start-Sleep 1
 foreach ($b in $env:BROWSERS -split ',') { "== $b"; $env:BROWSER = $b; $env:PYTHONIOENCODING = 'utf-8'; python tests/deep/full.py 2>&1 | ForEach-Object { "$_" }; if ($LASTEXITCODE) { $script:fail++ }; Get-Process python -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2 }
+"--- files, and places to type"; $env:BROWSER = 'chrome'; if (-not (Test-Path 'C:\Program Files\Google\Chrome\Application\chrome.exe')) { $env:BROWSER = 'msedge' }; $env:HEADED = ''; python tests/deep/files.py 2>&1 | ForEach-Object { "$_" }; if ($LASTEXITCODE) { $script:fail++ }
 "--- logs"; Get-Content "$pd\agent.log" | Select-String -NotMatch heartbeat | Select-Object -Last 160 | ForEach-Object Line; Get-Content srv.err, turn.err -Tail 10
 "`n$fail failed"; exit $fail

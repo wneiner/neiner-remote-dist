@@ -47,6 +47,8 @@ with sync_playwright() as p:
             else: g.keyboard.press(ch if ch!=' ' else 'Space')
     # text console
     g.evaluate("closeAllDialogs()"); g.evaluate(f"startSession({H})"); ok('connects',until(g,"S.connected",40),sh('sudo neiner-remote log').stdout[-2500:]); ok('   a picture',until(g,"mediaW()>300",20),g.evaluate("[S.info,WC.dec]")); g.evaluate("closeAllDialogs()"); g.wait_for_timeout(2500)
+    ask=lambda: g.evaluate("async()=>{const o=window.__ot||(window.__ot=onTyping);let r=null;onTyping=m=>{if(m.n===Kb.asked)r=m.on};ctl({cmd:'typing?',id:Kb.asked=(Kb.asked||0)+1});for(let i=0;i<60&&r===null;i++)await sleep(50);onTyping=o;return r}")
+    ok('   which is a place to type',ask()==True)
     a=snap('console'); ok('   of the text console',g.evaluate("S.info.text")==True and sum(max(q)>90 for q in a.getdata())>200,g.evaluate("S.info"))
     g.mouse.click(640,450); typ(ME+'\n'); g.wait_for_timeout(2500); typ(PW+'\n'); g.wait_for_timeout(5000); typ('clear; echo "Typed: $((6*7)) ~/[x]" > /tmp/tty_ok; ls -la /etc | head -30\n'); ok('   signed in there and typed a command',wait(lambda:os.path.exists('/tmp/tty_ok') and 'Typed: 42 ~/[x]' in open('/tmp/tty_ok').read(),15)); g.wait_for_timeout(1500); b=snap('console_in'); ok('   and it shows',differ(a,b)>.01,differ(a,b))
     print('stats',g.evaluate("S.hstats")); g.evaluate("disconnect()"); 
@@ -61,7 +63,7 @@ with sync_playwright() as p:
     until(g,"S.connected&&mediaW()>300",40); b=quiet(); snap('desktop'); ok('   the desktop shows',differ(a,b)>.05,differ(a,b)); print(sh(f'pgrep -u {ME} -a gnome-shell; sudo neiner-remote screentest').stdout)
     g.keyboard.press('Escape'); g.wait_for_timeout(1500)
     # a terminal by keyboard, a command in it, a window by mouse
-    g.keyboard.press('Control+Alt+KeyT'); ok('   Ctrl+Alt+T opens a terminal',wait(lambda:sh(f'pgrep -u {ME} -f "gnome-terminal|ptyxis"').stdout.strip()!='',25)); g.wait_for_timeout(5000); snap('terminal')
+    g.keyboard.press('Control+Alt+KeyT'); ok('   Ctrl+Alt+T opens a terminal',wait(lambda:sh(f'pgrep -u {ME} -f "gnome-terminal|ptyxis"').stdout.strip()!='',25)); g.wait_for_timeout(5000); snap('terminal'); g.mouse.move(640,420); g.wait_for_timeout(600); a1=ask(); g.mouse.move(640,8); g.wait_for_timeout(900); a2=ask(); ok('   over it is a place to type, over the bar at the top is none',a1==True and a2==False,(a1,a2))
     typ('echo "Shift & symbols: {ok} \\"q\\" $((3*9))" > /tmp/gui_ok; ls -la /usr/bin | head -200\n'); ok('   typed into it',wait(lambda:os.path.exists('/tmp/gui_ok') and open('/tmp/gui_ok').read()=='Shift & symbols: {ok} "q" 27\n',20),os.path.exists('/tmp/gui_ok') and open('/tmp/gui_ok').read()); g.wait_for_timeout(1500); c=snap('typed')
     g.evaluate("sendText('echo typed-é-ü > /tmp/uni_ok\\n')"); ok('   text from a phone, with accents',wait(lambda:os.path.exists('/tmp/uni_ok') and open('/tmp/uni_ok').read()=='typed-é-ü\n',10),os.path.exists('/tmp/uni_ok') and open('/tmp/uni_ok').read())
     g.evaluate("()=>{Prefs.set('clipAuto',true)}"); r=g.evaluate("(async()=>{const t='echo pasted > /tmp/paste_ok\\n';pushClip(t);try{await clipThere(t);return 'clip'}catch(e){return e.message}})()"); print('paste went by',r)

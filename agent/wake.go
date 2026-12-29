@@ -53,6 +53,13 @@ func wakePC(arg string) (string, error) {
 	}
 	pkt := append(bytes.Repeat([]byte{0xff}, 6), bytes.Repeat(mac, 16)...)
 	sent := 0
+	var cs []*net.UDPConn
+	var to [][]*net.UDPAddr
+	defer func() {
+		for _, c := range cs {
+			c.Close()
+		}
+	}()
 	ifs, _ := net.Interfaces()
 	for _, i := range ifs {
 		if i.Flags&(net.FlagUp|net.FlagBroadcast|net.FlagLoopback) != net.FlagUp|net.FlagBroadcast {
@@ -69,17 +76,24 @@ func wakePC(arg string) (string, error) {
 				continue
 			}
 			bc := net.IPv4(ip[0]|^m[0], ip[1]|^m[1], ip[2]|^m[2], ip[3]|^m[3])
-			c, err := net.DialUDP("udp4", &net.UDPAddr{IP: ip}, &net.UDPAddr{IP: bc, Port: 9})
+			c, err := net.ListenUDP("udp4", &net.UDPAddr{IP: ip})
 			if err != nil {
 				continue
 			}
-			for k := 0; k < 3; k++ {
-				if _, err := c.Write(pkt); err == nil {
+			cs = append(cs, c)
+			to = append(to, []*net.UDPAddr{{IP: bc, Port: 9}, {IP: bc, Port: 7}, {IP: net.IPv4bcast, Port: 9}})
+		}
+	}
+	for k := 0; k < 5; k++ { // over a few seconds: a PC that is just falling asleep hears the last ones
+		for n, c := range cs {
+			for _, a := range to[n] {
+				if _, err := c.WriteToUDP(pkt, a); err == nil {
 					sent++
 				}
-				time.Sleep(100 * time.Millisecond)
 			}
-			c.Close()
+		}
+		if k < 4 {
+			time.Sleep(700 * time.Millisecond)
 		}
 	}
 	if sent == 0 {

@@ -238,5 +238,8 @@ func GrabRect(x, y, w, h int) ([]byte, error) {
 	return buf, nil
 }
 
+// Editing tells whether what was just clicked can be typed into. It can take most of a second.
+func Editing(desk uintptr) bool { return C.nr_editing(unsafe.Pointer(desk)) == 1 }
+
 // KeyOn tells whether a lock key (Caps Lock, Num Lock) is on.
 func KeyOn(desk, vk uintptr) bool { return C.nr_key_on(unsafe.Pointer(desk), C.int(vk)) != 0 }

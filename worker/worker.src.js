@@ -35,6 +35,18 @@ const APP = JSON.stringify({
 const SW = `
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+// A film from a PC: the player asks for pieces of it here, and the page that shows it has the connection.
+self.addEventListener("fetch", (e) => {
+  const u = new URL(e.request.url), m = u.origin === location.origin && /^\\/_fs\\/([\\w-]+)\\//.exec(u.pathname); if (!m) return;
+  e.respondWith((async () => {
+    const c = (e.clientId && await self.clients.get(e.clientId)) || null; if (!c) return new Response(null, { status: 404 });
+    const ch = new MessageChannel(), said = new Promise((r) => { ch.port1.onmessage = (x) => r(x.data); setTimeout(() => r({ status: 504 }), 60000); });
+    e.request.signal?.addEventListener("abort", () => ch.port1.postMessage(1));
+    c.postMessage({ nrFs: { key: m[1], range: e.request.headers.get("range") || "bytes=0-" } }, [ch.port2]);
+    const p = await said; if (p.status !== 206) return new Response(null, { status: p.status, headers: p.size ? { "content-range": "bytes */" + p.size } : {} });
+    return new Response(p.body, { status: 206, headers: { "content-type": p.type, "accept-ranges": "bytes", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-length": String(p.body.byteLength), "content-range": "bytes " + p.from + "-" + (p.from + p.body.byteLength - 1) + "/" + p.size } });
+  })());
+});
 self.addEventListener("push", (e) => e.waitUntil((async () => {
   let m = {}; try { m = e.data.json(); } catch {}
   const open = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter((c) => c.visibilityState === "visible" && c.focused);
@@ -626,7 +638,7 @@ async function route(req, env, ctx) {
           "content-security-policy":
             "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; " +
             "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; " +
-            "font-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'",
+            "font-src 'self'; manifest-src 'self'; worker-src 'self'; form-action 'none'; frame-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'",
         },
       });
     }
@@ -730,7 +742,8 @@ async function route(req, env, ctx) {
         const h = results.find((x) => x.id === String(body.id));
         const by = h ? wakers(results, h, Date.now()).slice(0, 2) : [];
         if (!by.length) return json({ error: "No other PC of yours is on at that place to wake it." }, 409);
-        for (const b of by) await queueCmd(env, b.id, "wake", h.info.mac);
+        const macs = [...new Set([h.info.mac, ...(Array.isArray(h.info.wol?.macs) ? h.info.wol.macs : [])].filter((m) => typeof m === "string" && /^[0-9a-f:]{17}$/i.test(m)).map((m) => m.toLowerCase()))].slice(0, 3); // every card it could hear it on
+        for (const b of by) for (const m of macs) await queueCmd(env, b.id, "wake", m);
         return json({ ok: true, by: by[0].alias || by[0].name });
       }
       // One command's result. A screen picture is deleted as it is handed over: nothing keeps it.

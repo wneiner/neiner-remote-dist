@@ -300,7 +300,7 @@ func updateManager(cfg *Config, st *Streamer) {
 	time.Sleep(30 * time.Second) // let the agent settle after start
 	var lastCheck time.Time
 	for {
-		if updStagedVersion != "" && st.viewers.Load() == 0 {
+		if updStagedVersion != "" && st.viewers.Load() == 0 && fsBusy.Load() == 0 {
 			if err := stillGood(cfg); err != nil {
 				log.Printf("update: %s is not installed: %v", updStagedVersion, err)
 				os.Remove(stagePath())
@@ -313,7 +313,7 @@ func updateManager(cfg *Config, st *Streamer) {
 			theTray.Balloon("neiner//remote", "Installing the latest update. This takes a few seconds and needs nothing from you.")
 			writeUpdatedMarker(updStagedVersion) // the next startup announces success
 			time.Sleep(4 * time.Second)          // let the balloon show before the restart
-			if st.viewers.Load() != 0 {
+			if st.viewers.Load() != 0 || fsBusy.Load() != 0 {
 				// Someone connected during the countdown; never interrupt a live
 				// session. Keep the update staged and try again when idle.
 				removeUpdatedMarker()

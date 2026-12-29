@@ -231,6 +231,7 @@ type Streamer struct {
 	mu       sync.Mutex
 	video    *webrtc.TrackLocalStaticSample
 	peers    map[string]*Peer
+	filers   map[string]*Peer // who only looks through the files
 	settings Settings
 	stopV    chan struct{}
 	doneV    chan struct{}
@@ -247,6 +248,7 @@ type Streamer struct {
 	info       native.Info
 	outW, outH int
 	lastShape  []byte
+	beam       atomic.Bool // the pointer is the one for text
 	lastCurPkt []byte
 	capState   string
 	capErr     string
@@ -329,6 +331,7 @@ func (s *Streamer) join(p *Peer) {
 
 func (s *Streamer) leave(sid string) {
 	s.mu.Lock()
+	delete(s.filers, sid)
 	if _, ok := s.peers[sid]; !ok {
 		s.mu.Unlock()
 		return
@@ -605,6 +608,7 @@ func (s *Streamer) capture(stop chan struct{}) error {
 			if pix == nil {
 				pix, w, h, hx, hy = make([]byte, 4), 1, 1, 0, 0
 			} else {
+				s.beam.Store(isBeam(pix, w, h, hx, hy))
 				pix, w, h, hx, hy = trimCursor(pix, w, h, hx, hy)
 			}
 			m := map[string]any{"t": "shape", "id": fnvHex(pix), "w": w, "h": h, "hx": hx, "hy": hy, "rgba": base64.StdEncoding.EncodeToString(pix)}
@@ -682,6 +686,49 @@ func trimCursor(p []byte, w, h, hx, hy int) ([]byte, int, int, int, int) {
 		out = append(out, p[y*w*4:(y*w+r)*4]...)
 	}
 	return out, r, b, hx, hy
+}
+
+// isBeam: the pointer over text is a thin upright line, held in the middle. The arrows for making a window taller are
+// too, but they are wide well before the middle.
+func isBeam(p []byte, w, h, hx, hy int) bool {
+	l, r, t, b := w, 0, h, 0
+	on := func(x, y int) bool { return p[(y*w+x)*4+3] > 60 }
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			if on(x, y) {
+				l, r, t, b = min(l, x), max(r, x+1), min(t, y), max(b, y+1)
+			}
+		}
+	}
+	bw, bh := r-l, b-t
+	if bh < 10 || bw < 1 || bw*10 > bh*8 || abs(2*hx-l-r) > max(4, bw/2) || hy < t+bh/5 || hy > b-bh/5 {
+		return false
+	}
+	lo, hi := w, 0
+	for y := t + bh/5; y < b-bh/5; y++ {
+		a, z := w, 0
+		for x := l; x < r; x++ {
+			if on(x, y) {
+				a, z = min(a, x), max(z, x+1)
+			}
+		}
+		lo, hi = min(lo, z-a), max(hi, z-a)
+	}
+	return lo > 0 && hi-lo <= max(1, bh/16) && hi*3 <= bh
+}
+
+// typingHere says whether what was just clicked is a place to type. The text console always is.
+func (s *Streamer) typingHere() bool {
+	if onTextConsole() {
+		return true
+	}
+	for range 4 {
+		time.Sleep(80 * time.Millisecond)
+		if s.beam.Load() {
+			return true
+		}
+	}
+	return false
 }
 
 // screenTest looks at the screen for the dashboard and says what it finds.

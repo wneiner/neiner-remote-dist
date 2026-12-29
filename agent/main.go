@@ -31,7 +31,7 @@ const (
 	serviceName = "NeinerRemote"
 	displayName = "neiner//remote Host"
 	pipeName    = `\\.\pipe\neinerremote`
-	version     = "0.5.0"
+	version     = "0.6.0"
 
 	defaultServer = "https://remote.neiner.cyou"
 	// Public half of the update signing key: this PC installs only what the private half signed.
@@ -260,6 +260,10 @@ func main() {
 		if len(os.Args) > 2 {
 			n, _ := strconv.ParseUint(os.Args[2], 10, 32)
 			clipWatch(uint32(n))
+		}
+	case "trash": // the same, to put something into that person's Recycle Bin
+		if trashMain() != nil {
+			os.Exit(1)
 		}
 	case "trial": // started by the version before this one, to see whether this one runs here
 		doTrial()
