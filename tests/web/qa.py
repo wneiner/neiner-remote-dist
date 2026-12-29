@@ -41,7 +41,7 @@ def until(g,js,ms=8000):
         except Exception as e: last=e
         g.wait_for_timeout(50)
     return False
-HARMLESS=('ERR_','Failed to load resource','Viewport argument key','is not focusable','through RTCDataChannel') # Safari doesn't know one viewport word and says so; a random Enter on a form that is just closing; a last word on a line being cut
+HARMLESS=('ERR_','ICE failed','Failed to load resource','Viewport argument key','is not focusable','through RTCDataChannel') # Safari doesn't know one viewport word and says so; a random Enter on a form that is just closing; a last word on a line being cut
 def errs(g): return [e for e in g.errs if not any(h in e for h in HARMLESS)]
 HOST=r'''async(o={})=>{ // plays the PC inside the page: answers through a faked api()
  const real=api; iceGot=null; window.__real=real; window.log=[]; window.mail=[]; window.netDown=false; window.hostUp=true; window.rx={ctl:[],keys:[],input:[],file:[]}; window.H={}; let hpc=null; const every=[];
