@@ -4748,7 +4748,7 @@ const DX = {
   },
   zip(h, link, paths, name, size) { this.add({ h, link, paths, name: name + ".zip", size, zip: true }); },
   // Three big ones at once, and many small ones: those mostly wait for an answer.
-  pump() { for (;;) { const run = this.all.filter((t) => t.st === "run"), big = run.filter((t) => !(t.size < 1 << 20)).length, t = run.length < 10 && this.all.find((x) => x.st === "wait" && (big < 3 || x.size < 1 << 20)); if (!t) break; t.st = "run"; this.run(t); } this.draw(); clearInterval(this.t); if (this.all.some((t) => t.st === "run")) this.t = setInterval(() => this.draw(), 300); },
+  pump() { for (;;) { const run = this.all.filter((t) => t.st === "run"), big = run.filter((t) => t.zip || !(t.size < 1 << 20)).length, t = run.length < 10 && this.all.find((x) => x.st === "wait" && (big < 3 || !x.zip && x.size < 1 << 20)); if (!t) break; t.st = "run"; this.run(t); } this.draw(); clearInterval(this.t); if (this.all.some((t) => t.st === "run")) this.t = setInterval(() => this.draw(), 300); },
   async run(t) {
     try {
       for (let n = 0; ; ) {
