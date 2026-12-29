@@ -16,6 +16,6 @@ jobs:
       - run: |
           cd tests/web; npm install --no-audit --no-fund >/dev/null; export BROWSER=firefox
           for i in 1 2 3 4 5 6 7 8 9 10; do
-            pkill -f "^node srv.mjs"; sleep 2; node srv.mjs >/dev/null 2>&1 & sleep 5
+            pkill -f "^node srv.mjs" || true; sleep 2; node srv.mjs >/dev/null 2>&1 & sleep 5
             SEED=$(( ${{ matrix.n }} * 100 + i )) python3 layout.py monkey || true
           done
