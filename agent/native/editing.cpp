@@ -5,6 +5,9 @@
 #include <atomic>
 #include <cwchar>
 #include "capture.h"
+#ifndef UIA_TextEditPatternId
+#define UIA_TextEditPatternId 10032
+#endif
 #ifndef UIA_IsReadOnlyAttributeId
 #define UIA_IsReadOnlyAttributeId 40015
 #endif
@@ -43,7 +46,10 @@ int writable(IUIAutomationElement* e) {
         return a;
     }
     if (type == UIA_ComboBoxControlTypeId || type == UIA_SpinnerControlTypeId) return t && said ? !ro : -1;
-    if (type == UIA_CustomControlTypeId || type == UIA_PaneControlTypeId || type == UIA_GroupControlTypeId) return t && said ? !ro : -1;
+    if (type == UIA_CustomControlTypeId || type == UIA_PaneControlTypeId || type == UIA_GroupControlTypeId) {
+        Ref<IUnknown> te; e->GetCurrentPattern(UIA_TextEditPatternId, &te); // a rich text field of a web page is a group that can be edited
+        return te ? 1 : t ? (said ? !ro : ibeam()) : -1;
+    }
     return 0;
 }
 

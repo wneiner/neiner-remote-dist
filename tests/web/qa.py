@@ -8,7 +8,7 @@ def ok(n,c,x=''):
     global P,F
     if c: P+=1
     else: F+=1
-    print(('PASS ' if c else 'FAIL ')+n+('' if c else '   '+str(x)[:400]),flush=True)
+    print(('PASS ' if c else 'FAIL ')+n+('' if c else '   '+str(x)[:1200]),flush=True)
 def done(): print(f'\n{P} pass, {F} fail'); sys.stdout.flush(); import os; os._exit(1 if F else 0)
 _b={}; BROWSER=os.environ.get('BROWSER','chrome') # chrome, msedge, firefox or webkit
 CDP=BROWSER in ('chrome','msedge') # only these can be steered from below

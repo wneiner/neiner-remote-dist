@@ -4316,15 +4316,16 @@ function uploadFiles(files) {
 // Opens from a PC's tile, without its screen, or during a session. It has a connection of its own, so a big file never
 // holds up the picture or the mouse. What the messages mean is in agent/fs.go.
 class FsLink {
-  constructor(h) { this.h = h; this.pc = this.dc = null; this.n = 0; this.reqs = new Map(); this.up = false; this.tries = 0; this.dead = false; this.waits = []; this.on = () => {}; this.connect(); }
+  constructor(h) { this.h = h; this.pc = this.dc = null; this.n = 0; this.reqs = new Map(); this.up = false; this.tries = 0; this.dead = false; this.waits = []; this.hist = []; this.on = () => {}; this.connect(); }
+  note(t) { this.hist.push(Math.round(now()) + " " + t); if (this.hist.length > 60) this.hist.shift(); }
   // Resolves once it is connected, now or later. Rejects when it is given up.
   ready() { if (this.up) return Promise.resolve(); if (this.dead) return Promise.reject(new Error(this.why || "Not connected")); return new Promise((ok, no) => this.waits.push([ok, no])); }
   async connect() {
     if (this.dead) return;
     const gen = (this.gen = (this.gen || 0) + 1), live = () => gen === this.gen && !this.dead, h = this.h;
-    this.drop(); this.on("wait");
+    this.drop(); this.on("wait"); this.note("connect " + this.tries);
     let sid, sidTok; const send = (data) => api("/api/client/send", { host: h.id, sid, sidTok, data }).catch(() => {});
-    const again = (why, final) => { if (!live()) return; this.gen++; this.drop(); if (sid) api("/api/client/send", { host: h.id, sid, sidTok, bye: true }).catch(() => {}); if (final || this.tries >= 9) return this.end(why); this.t = setTimeout(() => this.connect(), Math.min(12000, 400 * 2 ** this.tries++)); };
+    const again = (why, final) => { if (!live()) return; this.note("again: " + why); this.gen++; this.drop(); if (sid) api("/api/client/send", { host: h.id, sid, sidTok, bye: true }).catch(() => {}); if (final || this.tries >= 9) return this.end(why); this.t = setTimeout(() => this.connect(), Math.min(12000, 400 * 2 ** this.tries++)); };
     try {
       if (this.tries > 1) iceGot = null;
       const [ice, c] = await Promise.all([getIce(), api("/api/client/connect", { host: h.id, opts: { files: true, late: true, again: this.was || undefined } })]);
@@ -4335,12 +4336,12 @@ class FsLink {
       pc.onicecandidate = (e) => { if (e.candidate) said.then(() => live() && send({ type: "cand", c: e.candidate.toJSON() })); };
       pc.ondatachannel = (e) => { if (e.channel.label !== "ctl") return; e.channel.onmessage = (m) => { let j; try { j = JSON.parse(m.data); } catch { return; } if (j.t === "bye") again(/person at the pc/i.test(j.reason) ? `The person at ${h.name} ended it.` : "The connection was closed.", /person at the pc/i.test(j.reason)); }; };
       pc.onconnectionstatechange = () => {
-        if (!live()) return; const st = pc.connectionState;
+        if (!live()) return; const st = pc.connectionState; this.note(st);
         if (st === "failed" || st === "closed") again("The connection dropped.");
         else if (st === "disconnected") { this.on("wait"); this.lost = setTimeout(() => live() && pc.connectionState !== "connected" && again("The connection dropped."), 5000); }
         else if (st === "connected") { clearTimeout(this.lost); if (this.dc) { if (this.up) this.on("up"); return; }
           const dc = (this.dc = pc.createDataChannel("fs", { ordered: true })); dc.binaryType = "arraybuffer"; dc.bufferedAmountLowThreshold = 512 << 10;
-          dc.onopen = () => { if (!live()) return; this.up = this.was = true; this.tries = 0; for (const [ok] of this.waits.splice(0)) ok(); this.on("up"); };
+          dc.onopen = () => { if (!live()) return; this.note("open"); this.up = this.was = true; this.tries = 0; for (const [ok] of this.waits.splice(0)) ok(); this.on("up"); };
           dc.onclose = () => again("The connection dropped.");
           dc.onmessage = (e) => { if (live()) safely("files", () => this.take(e.data)); };
         }
@@ -4351,7 +4352,7 @@ class FsLink {
         const r = await api("/api/client/poll", { sid, sidTok });
         if (!live()) return;
         for (const { data: d } of r.msgs || []) {
-          if (d?.type === "offer") { offer = true; await pc.setRemoteDescription(d); lateCands(pc); await pc.setLocalDescription(await pc.createAnswer()); send({ type: "answer", sdp: pc.localDescription.sdp }).then(answered); }
+          this.note("got " + d?.type); if (d?.type === "offer") { offer = true; await pc.setRemoteDescription(d); lateCands(pc); await pc.setLocalDescription(await pc.createAnswer()); send({ type: "answer", sdp: pc.localDescription.sdp }).then(answered); }
           else if (d?.type === "cand") lateCand(pc, d);
           else if (d?.type === "error") return again(d.msg, d.final);
         }
