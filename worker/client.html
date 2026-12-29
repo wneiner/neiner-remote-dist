@@ -4631,7 +4631,7 @@ const View = {
   open(e) {
     this.list = Drive.shown.filter((x) => !x.d); this.i = this.list.indexOf(e); this.z = { s: 1, x: 0, y: 0 };
     const v = $("dview"), b = (ic, t, fn, cls = "") => el("button", { type: "button", class: "btn ibtn " + cls, "aria-label": t, on: { click: fn } }, icon(ic));
-    v.replaceChildren(el("div", { id: "dvstage" }), el("header", { class: "dtop" }, b("x", "Close", () => this.close()), el("h2", { id: "dvname" }), b("trash", "Delete", async () => { const x = this.list[this.i]; if (await Drive.del([x])) { this.list.splice(this.i, 1); if (!this.list.length) return this.close(); this.i = Math.min(this.i, this.list.length - 1); this.clear(); this.show(); } }), b("download", "Download", () => Drive.get([this.list[this.i]]))),
+    v.replaceChildren(el("div", { id: "dvstage" }), el("header", { class: "dtop" }, b("x", "Close", () => this.close()), el("h2", { id: "dvname" }), b("trash", "Delete", async () => { const x = this.list[this.i]; if (await Drive.del([x])) { this.list.splice(this.i, 1); if (!this.list.length) return this.close(); this.i = Math.min(this.i, this.list.length - 1); this.z = { s: 1, x: 0, y: 0 }; this.clear(); this.show(); } }), b("download", "Download", () => Drive.get([this.list[this.i]]))),
       el("button", { type: "button", class: "dvarr l", "aria-label": "Previous", on: { click: () => this.step(-1) } }, icon("chev")), el("button", { type: "button", class: "dvarr r", "aria-label": "Next", on: { click: () => this.step(1) } }, icon("chev")), el("span"), el("footer", { id: "dvfoot" }));
     v.classList.remove("bare"); v.hidden = false; this.back = document.activeElement; v.querySelector("button").focus({ preventScroll: true }); this.show();
   },
@@ -4644,7 +4644,7 @@ const View = {
     $("dview").querySelector(".l").style.visibility = this.i ? "" : "hidden"; $("dview").querySelector(".r").style.visibility = this.i < this.list.length - 1 ? "" : "hidden";
     for (const [k, p] of this.pages) if (Math.abs(k - this.i) > 1) { this.kill(p); this.pages.delete(k); }
     for (const [k, p] of this.pages) if (k !== this.i) for (const m of p.el.querySelectorAll("video,audio")) m.pause();
-    this.page(this.i); this.z = { s: 1, x: 0, y: 0 }; this.zoom(); this.lay(0, false);
+    this.page(this.i); this.zoom(); this.lay(0, false);
     clearTimeout(this.nt); this.nt = setTimeout(() => { if (this.on) for (const k of [this.i + 1, this.i - 1]) if (this.list[k] && /^(pic|web)$/.test(kindOf(this.list[k]))) { this.page(k); this.lay(0, false); } }, 250); // the ones beside it are there before the swipe
   },
   page(k) {
@@ -4682,7 +4682,7 @@ const View = {
       p.el.replaceChildren(el("pre", { tabindex: "0", text: t + (e.s > 512 << 10 ? `\n\n[The first 512 KB of ${fmtSize(e.s)}]` : "") || "(empty)" }));
     } else this.card(p, e, k === "heic" ? "This browser can't show this kind of picture." : "There is no preview for this kind of file.");
   },
-  step(d) { const to = this.i + d; if (to < 0 || to >= this.list.length) { this.lay(0, true); return; } this.page(to); this.lay(0, false); void $("dvstage").offsetWidth; const w = innerWidth; for (const [k, p] of this.pages) { p.el.style.transition = "transform .26s var(--ease)"; p.el.style.transform = `translateX(${(k - to) * (w + 16)}px)`; } this.i = to; clearTimeout(this.st); this.st = setTimeout(() => this.on && this.show(), 270); },
+  step(d) { const to = this.i + d; if (to < 0 || to >= this.list.length) { this.lay(0, true); return; } this.page(to); this.lay(0, false); void $("dvstage").offsetWidth; const w = innerWidth; for (const [k, p] of this.pages) { p.el.style.transition = "transform .26s var(--ease)"; p.el.style.transform = `translateX(${(k - to) * (w + 16)}px)`; } const old = this.pic(); if (old) { old.style.transform = old.style.transition = ""; } this.i = to; this.z = { s: 1, x: 0, y: 0 }; clearTimeout(this.st); this.st = setTimeout(() => this.on && this.show(), 270); },
   lay(dx, ease) { for (const [k, p] of this.pages) { p.el.style.transition = ease ? "transform .24s var(--ease)" : ""; p.el.style.transform = `translateX(${(k - this.i) * (innerWidth + 16) + dx}px)`; } },
   pic() { return this.pages.get(this.i)?.el.querySelector(":scope>img"); },
   zoom(ease) {
