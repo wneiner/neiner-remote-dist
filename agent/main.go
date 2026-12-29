@@ -31,11 +31,14 @@ const (
 	serviceName = "NeinerRemote"
 	displayName = "neiner//remote Host"
 	pipeName    = `\\.\pipe\neinerremote`
-	version     = "0.6.0"
+	version     = "0.6.1"
 
 	defaultServer = "https://remote.neiner.cyou"
 	// Public half of the update signing key: this PC installs only what the private half signed.
-	defaultUpdateKey = "YlZaMzbL2k7C7Gu9o4ZFKESxXKeaHJejZQG10E8SKQU="
+	defaultUpdateKey = "w7ujVPDvRr888rFh1VXG0oj1d9tTVn9a4sKx2IiQt7s="
+	// The key before 0.6.1. It lies in the settings of PCs set up earlier and means the one above now. The settings
+	// stay as they are, so the version before this one could still be gone back to.
+	oldUpdateKey = "YlZaMzbL2k7C7Gu9o4ZFKESxXKeaHJejZQG10E8SKQU="
 )
 
 // setupCode finds the one-time code in the installer's file name. Browsers may add " (1)".

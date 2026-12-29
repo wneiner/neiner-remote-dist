@@ -71,9 +71,17 @@ func httpGetAuth(url, key string, timeout time.Duration) (*http.Response, error)
 	return (&http.Client{Timeout: timeout}).Do(req)
 }
 
+// updateKey is the key an update has to be signed with.
+func updateKey(cfg *Config) string {
+	if k := strings.TrimSpace(cfg.UpdatePubKey); k != oldUpdateKey {
+		return k
+	}
+	return defaultUpdateKey
+}
+
 // publishedNow is what is offered right now, with its signature checked. nil: nothing is.
 func publishedNow(cfg *Config) (*manifest, error) {
-	pub, err := base64.StdEncoding.DecodeString(strings.TrimSpace(cfg.UpdatePubKey))
+	pub, err := base64.StdEncoding.DecodeString(updateKey(cfg))
 	if err != nil || len(pub) != ed25519.PublicKeySize {
 		return nil, fmt.Errorf("bad update_pubkey")
 	}

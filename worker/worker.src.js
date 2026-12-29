@@ -7,7 +7,7 @@
 //   HOST_KEY        secret: the key PCs from before 0.3.15 share; newer ones have their own (required)
 //   TURN_KEY_ID     optional: Cloudflare Realtime TURN key id
 //   TURN_KEY_TOKEN  optional secret: Cloudflare Realtime TURN API token
-//   AGENT           optional: R2 bucket used for updates only if no release is set
+//   FILES           KV namespace with the apps that PCs download and update themselves with
 //   UPDATE_PUBKEY   optional: overrides the built-in update public key in installers
 //   HELPER          optional: who helps, as PCs show it, until a name is set on the page
 // A message goes straight down the PC's line, or waits in a D1 mailbox when there is none.
@@ -18,8 +18,38 @@ const TERM_JS = __TERM_JS__; // worker/term.js, for the page's terminal. A new v
 
 const RELEASE = "https://github.com/wneiner/neiner-remote-dist/releases/latest/download";
 // Public half of the update signing key: PCs only install updates signed with the private half.
-const UPDATE_PUBKEY = "YlZaMzbL2k7C7Gu9o4ZFKESxXKeaHJejZQG10E8SKQU=";
+const UPDATE_PUBKEY = "w7ujVPDvRr888rFh1VXG0oj1d9tTVn9a4sKx2IiQt7s=";
 const enc = new TextEncoder();
+// ---------------------------------------------------------------- the apps
+// They lie in KV: "apps" says what is offered, "bin <sha256>" are the files. tools/release.sh puts them there and signs
+// every upload with the update key, so nobody else can, whatever else they know. "win-old" and "linux-old" are 0.6.1 with the
+// signature of the key before it: PCs that slept through that version know only the old key and come by it first.
+const verOf = (v) => String(v || "").replace(/^linux\//, ""), older = (a, b) => { const x = verOf(a).split(".").map(Number), y = verOf(b).split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0); return false; };
+async function appFor(env, os, has) { // has: the version that asks. undefined: somebody who sets up a new PC
+  const all = env.FILES && (await env.FILES.get("apps", "json").catch(() => null)); if (!all?.[os]) return null;
+  const old = all[os + "-old"]; return has !== undefined && old && older(has || "0", old.version) ? old : all[os];
+}
+const appFile = (env, app) => env.FILES.get("bin " + app.sha256, "stream");
+async function publishApp(req, env, url) {
+  const slot = url.searchParams.get("app") || "", text = req.headers.get("x-manifest") || "", at = +req.headers.get("x-time") || 0, size = Math.trunc(+req.headers.get("x-size")) || 0;
+  if (!env.FILES || !["win", "linux", "win-old", "linux-old"].includes(slot)) return json({ error: "no such place" }, 400);
+  const raw = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); let ok = false, m = null;
+  if (Math.abs(Date.now() - at) < 300000) try {
+    const key = await crypto.subtle.importKey("raw", raw(env.UPDATE_PUBKEY || UPDATE_PUBKEY), { name: "Ed25519" }, false, ["verify"]);
+    ok = await crypto.subtle.verify({ name: "Ed25519" }, key, raw(req.headers.get("x-sig") || ""), enc.encode(["neiner-remote-publish", slot, text, size, at].join("\n"))); m = JSON.parse(text);
+  } catch { ok = false; }
+  if (!ok) return json({ error: "not signed" }, 403);
+  if (!/^(linux\/)?\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(m.version) || slot.startsWith("linux") !== m.version.startsWith("linux/") || !/^[0-9a-f]{64}$/.test(m.sha256) || !m.sig) return json({ error: "odd manifest" }, 400);
+  if (size < 1e5 || size > 25 * 1048576 || !req.body) return json({ error: "odd size" }, 400);
+  const all = (await env.FILES.get("apps", "json")) || {}; if (all[slot] && older(m.version, all[slot].version)) return json({ error: "there is a newer one: " + all[slot].version }, 409);
+  const whole = new FixedLengthStream(size), sent = req.body.pipeTo(whole.writable); // half an upload is an error, not a file
+  try { await Promise.all([env.FILES.put("bin " + m.sha256, whole.readable), sent]); } catch { return json({ error: "it didn't arrive whole" }, 400); } // the PC checks the bytes against the signed number, so a broken file never runs
+  const before = all[slot]; all[slot] = { version: m.version, sha256: m.sha256, sig: m.sig, size, at: Date.now(), last: before && before.sha256 !== m.sha256 ? before.sha256 : before?.last };
+  await env.FILES.put("apps", JSON.stringify(all));
+  const keep = new Set(Object.values(all).flatMap((a) => ["bin " + a.sha256, "bin " + a.last])); // the one before stays for downloads that are under way
+  for (const k of (await env.FILES.list({ prefix: "bin " })).keys) if (!keep.has(k.name)) await env.FILES.delete(k.name);
+  return json({ ok: true, version: m.version });
+}
 // ---------------------------------------------------------------- the page as an app
 const ICONS = {
   "/icon-192.png": "iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0AAAAMFBMVEVN4KBM3p5K2JpGy5JBu4Y8qXo2lW0ufl0nZk0iV0IdRjcYNSsTJSAOGRgMEBILDRAWGUEZAAADkUlEQVR42u2aTWsTURSGz+SrFjcDKuJuQBtx58JuBKEVf0CpuFZ0qQsV/4E/QPAPKLiUFleC4EdWRXTRgkuFZiUIhWahkjQf4yKTOzfJnXtO5r0Kwskml9PMPL3nvT1PKBOl9HdfFVKAAhSgAAUoQAEKUIACFKAABShAAf8MUFvgs6OXe6ubjuruyh3PVan4NbhNVLk3Wx0+JIruFl+1AOApEVHl2Uz1BRFR9KTwqkj8z5DeMSIiOvN9qtpvtomIlrp4yG/Gbz9aU9WP7TH9OZzBaC274OZU+VZWvQK3qN/IFsd/WtXhyc54sfwbbdFgbkFE1O+4qqUA38y5d2JHMGDbhGZXtwyggwJaTDUuuE4a8qA+WdWPrDFxtj0ZOX1wB3mIVbvaZu8jBRw4x+OAH5pSwDuzum5VP5vVJRSQp7lmVV+Z1To4KoaJ+Y32rfJFc5sP4KjIRikRNXqO8VF8iKQtGpTNWAp460zTjA86hQJazjTfm9UmCEhzwAZ7tMqMijxNe1AMTeerBzG2A3ea+cmpxWCL8jTPLXiIhAAjA7rqkgFdQwHuNCUZy0ZF3uzqoWt8RPsp9sWruzxZ2V+wjpZc46NUi3IZ1BfNWAYoLQMpoLwMZCGXl4Ew5PIyELaovAyEgPIyEALKy0AGAGQg8wEgA9kOABnIAIAMZABABjIAIgPJqEBkIBoViAxELUJkIAIgMhABIBkIQoZkIAkZkoGkRZAMJABIBhIAJAMBAJOBwAeYDAQ7wGQgAGAyEAAwGQgAoAzYUQHKgB8VoAz4FoEy4AGgDHgAKgMuZFQGbMioDNgWoTJgAagMWAAqAw4Ay4DzASwDbgewDDgALAMOAMuAA+Ay8I8KXAbMqMBlwLQIlwEDwGXAAALIwBtyABn4Qw4gA3+LAsjADwggAz8ggAy8gBAy8PoghAy8OwghAy8ghAy8gBAy8AKCyMAzKoLIwDcqgsjA16IgMvABgsjAB+AyXkcBbfMJG7C38CEqPEXm77RhV81ta9JnYop2kDJp1tBnvCJz4FftstnXCvwQWeJsduIaH+UAk/tGG66qPOPCkL+4Mk5/TSI4REOm5sx7hst6dDqGW9S4P/754+nD82D8/ojgFqXdmIjo8ky1lxARXZA/POf5Zvc6Jjo/N5R3EqLmrhzg+/r+afvEjWSu+nWr6qiCTyWQPm+qAAUoQAEKUIACFKAABShAAQpQwH8B+AOltDjT3pMCfgAAAABJRU5ErkJggg==",
@@ -533,9 +563,9 @@ async function newCode(env, db, name) {
     db.prepare("INSERT INTO enroll (code, name, exp) VALUES (?, ?, ?)").bind(await codeHash(env, code), String(name || "").trim().slice(0, 60) || "My PC", Date.now() + 7 * 864e5)]);
   return dashed(code);
 }
-async function installer(code) {
-  let up; try { up = await fetch(RELEASE + "/neiner-remote.exe", { redirect: "follow" }); } catch { up = { ok: false, status: "no answer" }; }
-  if (!up.ok || !up.body) return new Response("Couldn't get the installer from GitHub (" + up.status + "). Try again in a minute.", { status: 502 });
+async function installer(code, env) {
+  const app = await appFor(env, "win"), file = app && (await appFile(env, app)); let up; if (file) up = { ok: true, body: file, headers: new Headers({ "content-length": String(app.size) }) }; else try { up = await fetch(RELEASE + "/neiner-remote.exe", { redirect: "follow" }); } catch { up = { ok: false, status: "no answer" }; }
+  if (!up.ok || !up.body) return new Response("Couldn't get the installer (" + up.status + "). Try again in a minute.", { status: 502 });
   return new Response(up.body, { headers: { "content-type": "application/octet-stream", "x-setup-code": code, "content-disposition": `attachment; filename="neiner-remote-setup-${code}.exe"`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
 }
 // Counts wrong setup codes from one address: ten, then ten minutes' pause.
@@ -562,7 +592,7 @@ main() {
   [ -d /run/systemd/system ] || { echo "This Linux doesn't use systemd, which neiner//remote needs."; exit 1; }
   D=$(mktemp -d); trap 'rm -rf "$D"' EXIT
   echo "Getting neiner//remote..."
-  URL="${RELEASE}/neiner-remote-linux-$A"
+  URL="${new URL(req.url).origin}/dl/neiner-remote-linux-$A"
   if command -v curl >/dev/null; then curl -fsSL --retry 3 -o "$D/neiner-remote" "$URL"; else wget -q -O "$D/neiner-remote" "$URL"; fi || { echo "The download didn't work. Check the internet connection and run the command again."; exit 1; }
   chmod 755 "$D/neiner-remote"
   install -d -m 755 /opt/neiner-remote; cp "$D/neiner-remote" /opt/neiner-remote/setup; chmod 755 /opt/neiner-remote/setup # /tmp may not allow programs
@@ -587,7 +617,7 @@ ol{list-style:none;margin:28px 0;padding:0;counter-reset:s}li{counter-increment:
   const row = code.length === 12 && (await db.prepare("SELECT pc FROM enroll WHERE code = ? AND exp > ?").bind(await codeHash(env, code), Date.now()).first());
   if (!row) { await guard.wrong(); return page("This link doesn't work any more", `<h1>This link doesn't work any more</h1><p>It's too old, or a part of it got lost on the way. Ask ${whom} to send you a new one.</p>`, 404); }
   if (row.pc) return page("This link was already used", `<h1>This link was already used</h1><p>If this computer has a small pill icon by the clock, you're all set. Otherwise ask ${whom} to send you a new link: each one works for one computer.</p>`, 410);
-  if (file) return installer(dashed(code));
+  if (file) return installer(dashed(code), env);
   const ua = req.headers.get("user-agent") || "", title = `Let ${me ? who : "someone you trust"} help with this computer`;
   if (/Linux/.test(ua) && !/Android/.test(ua)) return page(title, `<h1>${title}</h1><p>Open a terminal on it and run this command. It asks for the password of that machine.</p><div class="box"><b>Command</b><span>curl -fsSL ${html(new URL(req.url).origin)}/l/${dashed(code)} | sudo bash</span></div><ol><li><b>That's all</b><span>It says when it's done. ${who} can then see this screen and open a terminal on it.</span></li></ol><small>This is only for this machine and works for seven days. Didn't expect it? Close this page, nothing has happened yet.</small>`);
   if (!/Windows NT/.test(ua) || /Phone|Xbox/.test(ua)) return page(title, `<h1>Open this on the computer that needs help</h1><p>This page sets up a Windows PC, so it has to be opened there. The easiest way is to send yourself the link by email and open that email on the PC.</p><div class="box"><b>Or type this address on that PC</b><span>${html(new URL(req.url).host)}/get/${dashed(code)}</span></div>`);
@@ -646,6 +676,12 @@ async function route(req, env, ctx) {
     if (p === "/app.webmanifest") return new Response(APP, { headers: { "content-type": "application/manifest+json", "cache-control": "public, max-age=86400" } });
     if (p === "/term-6.0.0.js") return new Response(TERM_JS, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
     if (p === "/sw.js") return new Response(SW, { headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" } });
+    if (p === "/dl/neiner-remote-linux-amd64" && req.method === "GET") {
+      const app = await appFor(env, "linux"), f = app && (await appFile(env, app)), head = { "content-type": "application/octet-stream", "cache-control": "no-store" };
+      if (f) return new Response(f, { headers: { ...head, "content-length": String(app.size) } });
+      const up = await fetch(RELEASE + "/neiner-remote-linux-amd64", { redirect: "follow", cf: { cacheTtl: 0 } }); return up.ok ? new Response(up.body, { headers: head }) : new Response("upstream " + up.status, { status: 502 });
+    }
+    if (p === "/dl/publish" && req.method === "POST") return publishApp(req, env, url);
     if (p.startsWith("/l/") && env.DB && req.method === "GET") { await ensureSchema(env.DB); return linuxSetup(req, env, env.DB, p); }
     if (p.startsWith("/get/") && env.DB && (req.method === "GET" || req.method === "HEAD")) { await ensureSchema(env.DB); return getPage(req, env, env.DB, p); }
     if (p === "/up") { try { await env.DB.prepare("SELECT 1").first(); return new Response("ok", { headers: { "cache-control": "no-store" } }); } catch { return new Response("no", { status: 503 }); } }
@@ -870,6 +906,7 @@ async function route(req, env, ctx) {
       // Publish / read the current update release (admin). The manifest is signed
       // offline with the Ed25519 key; this just records what hosts should fetch.
       if (p === "/api/release" && req.method === "GET") {
+        const app = await appFor(env, "win"); if (app) return json({ release: { version: app.version, bin_url: "", updated: app.at } });
         const r = await db.prepare("SELECT version, bin_url, updated, manifest_url FROM release WHERE id = 1").first();
         if (r?.manifest_url) try { // what is really published, not what was written down last time
           const up = await fetch(r.manifest_url, { redirect: "follow", signal: AbortSignal.timeout(4000), cf: { cacheTtl: 300, cacheEverything: true } });
@@ -924,7 +961,7 @@ async function route(req, env, ctx) {
       // Installer download. The file is the same signed-off release for every PC (Windows judges a
       // download by its fingerprint, so a unique file each time would always look suspicious). What
       // makes it this PC's is a one-time setup code in the file name; no key is in the download.
-      if (p === "/api/installer" && req.method === "GET") return installer(await newCode(env, db, url.searchParams.get("name")));
+      if (p === "/api/installer" && req.method === "GET") return installer(await newCode(env, db, url.searchParams.get("name")), env);
       // The same thing as a link to send to whoever sits at that PC.
       if (p === "/api/installer/link") { const code = await newCode(env, db, body.name); return json({ code, url: url.origin + "/get/" + code, linux: `curl -fsSL ${url.origin}/l/${code} | sudo bash` }); }
     }
@@ -1007,6 +1044,8 @@ async function route(req, env, ctx) {
           allowed = same.length > 0 && same.every((h) => { try { return vge(parseInfo(h.info).version); } catch { return false; } });
         }
         if (!allowed) return json({ error: "no release for this agent" }, 404);
+        const app = await appFor(env, url.searchParams.get("os") === "linux" ? "linux" : "win", av || "");
+        if (app) return json({ version: app.version, sha256: app.sha256, sig: app.sig });
         if (url.searchParams.get("os") === "linux") { // signed on its own, with "linux/" in front of the version
           const up = await fetch(RELEASE + "/manifest-linux.json", { redirect: "follow", cf: { cacheTtl: 0 } });
           return up.ok ? new Response(up.body, { headers: { "content-type": "application/json", "cache-control": "no-store" } }) : json({ error: "no release" }, 404);
@@ -1022,6 +1061,8 @@ async function route(req, env, ctx) {
         return json({ error: "no release" }, 404);
       }
       if (p === "/api/agent/bin") {
+        const app = await appFor(env, url.searchParams.get("os") === "linux" ? "linux" : "win", req.headers.get("x-agent-version") || ""), f = app && (await appFile(env, app));
+        if (f) return new Response(f, { headers: { "content-type": "application/octet-stream", "content-length": String(app.size), "cache-control": "no-store" } });
         if (url.searchParams.get("os") === "linux") {
           const up = await fetch(RELEASE + "/neiner-remote-linux-amd64", { redirect: "follow", cf: { cacheTtl: 0 } });
           return up.ok ? new Response(up.body, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } }) : new Response("upstream " + up.status, { status: 502 });

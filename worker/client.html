@@ -880,7 +880,7 @@ body:has(#drive[open]) #toast{bottom:calc(152px + var(--sab));top:auto}
 
 <script>
 "use strict";
-const VERSION = "0.6.0", NONCE = document.currentScript.nonce;
+const VERSION = "0.6.1", NONCE = document.currentScript.nonce;
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -5124,10 +5124,16 @@ const Xfer = {
     t.wake?.(); t.res();
   },
   reset(msg) {
-    const t = this.cur;
+    const t = this.cur, lost = [t, ...this.q].filter((x) => x && !x.cancelled && !x.quiet && !x.fail && !x.blob); // the others tell it themselves
     for (const w of this.q) { w.writable?.abort().catch(() => {}); w.fail?.(new Error("The connection dropped.")); }
     this.gen++; this.q = []; this.cur = null; this.n = this.done = 0; clearInterval(this.timer);
-    if (t) { t.cancelled = true; t.fail?.(new Error("The connection dropped while sending.")); t.wake?.(); t.res(); t.writable?.abort().catch(() => {}); if (msg) notify(msg, { level: "error" }); }
+    if (t) { t.cancelled = true; t.fail?.(new Error("The connection dropped while sending.")); t.wake?.(); t.res(); t.writable?.abort().catch(() => {}); }
+    // The session often comes back by itself a moment later, and then it looks as if everything had arrived.
+    if (lost.length) {
+      const names = lost.map((x) => x.name || x.file?.name), get = lost.every((x) => x.kind === "get"), more = names.length > 2 ? ` and ${names.length - 2} more` : "";
+      const which = names.length === 1 ? `${names[0]} wasn't ${get ? "downloaded" : "sent"}` : `${names.length} files weren't ${get ? "downloaded" : "sent"}: ${names.slice(0, 2).join(more ? ", " : " and ")}${more}`;
+      notify(`${msg || "The connection dropped."} ${which}. Choose ${names.length === 1 ? "it" : "them"} again.`, { level: "error", ms: 10000 });
+    }
     this.render();
   },
   render() {

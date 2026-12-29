@@ -7,8 +7,7 @@ package main
 // no one is connected. The signature is the trust anchor: a compromised Worker or
 // download site cannot push an unsigned binary to a SYSTEM service.
 //
-// Releases are made by GitHub Actions (.github/workflows/release.yml) with tools/keygen and
-// tools/sign; "keygen" and "release" below do the same by hand.
+// Releases are made on neiner's server with tools/release.sh, which signs and publishes them; "keygen" and "release" below do the same by hand.
 
 import (
 	"crypto/ed25519"
@@ -79,9 +78,17 @@ func httpGetAuth(url, key string, timeout time.Duration) (*http.Response, error)
 	return (&http.Client{Timeout: timeout}).Do(req)
 }
 
+// updateKey is the key an update has to be signed with.
+func updateKey(cfg *Config) string {
+	if k := strings.TrimSpace(cfg.UpdatePubKey); k != oldUpdateKey {
+		return k
+	}
+	return defaultUpdateKey
+}
+
 // publishedNow is what is offered right now, with its signature checked. nil: nothing is.
 func publishedNow(cfg *Config) (*manifest, error) {
-	pub, err := base64.StdEncoding.DecodeString(strings.TrimSpace(cfg.UpdatePubKey))
+	pub, err := base64.StdEncoding.DecodeString(updateKey(cfg))
 	if err != nil || len(pub) != ed25519.PublicKeySize {
 		return nil, fmt.Errorf("bad update_pubkey")
 	}
