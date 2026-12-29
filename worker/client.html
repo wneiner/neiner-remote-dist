@@ -3888,7 +3888,7 @@ function closeChrome() {
 }
 document.addEventListener("pointerdown", (e) => {
   if (!inSession || e.pointerType === "touch") return; // touch is handled in touchstart
-  if (e.target.closest(".ui,dialog,#tip")) return;
+  if (e.target.closest?.(".ui,dialog,#tip")) return;
   if (closeChrome()) { S.eatUntilUp = true; refocus(); }
 }, true);
 function refocus() { if (inSession && !touchOnly && document.activeElement !== kbd) MEDIA.focus({ preventScroll: true }); }
