@@ -15,6 +15,13 @@ FX=org.mozilla.firefox/org.mozilla.fenix.IntentReceiverActivity
 adb shell am start -n $FX -a android.intent.action.VIEW -d http://localhost:8790/kb.html; sleep 45; shot fx_first
 CH=com.android.chrome/com.google.android.apps.chrome.Main
 adb shell 'echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line'; adb shell am set-debug-app --persistent com.android.chrome
-adb shell am start -n $CH -a android.intent.action.VIEW -d http://localhost:8790/kb.html; sleep 25; shot ch_first
-for b in $FX $CH; do for t in "late 0" "late 150" "late 400" "late 900" "late 2000" "flip 300" "reflip 300"; do try $b $t; done; done
+past(){ for i in 1 2 3 4 5 6 7; do adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb pull -q /sdcard/u.xml /tmp/u.xml >/dev/null 2>&1; P=$(python3 -c "
+import re
+t=open('/tmp/u.xml').read()
+for w in ['Not now','Skip','No thanks','Continue','Start browsing','Allow','Dismiss','Got it','Close']:
+    m=re.search(r'(?:text|content-desc)=\"'+w+r'[^\"]*\"[^>]*bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]\"',t)
+    if m: a=list(map(int,m.groups())); print((a[0]+a[2])//2,(a[1]+a[3])//2,w); break
+"); echo "PAST $P"; [ -z "$P" ] && break; adb shell input tap $(echo $P | cut -d' ' -f1,2); sleep 5; done; }
+adb shell am start -n $FX -a android.intent.action.VIEW -d http://localhost:8790/kb.html; sleep 8; past; shot fx_past; adb shell am start -n $FX -a android.intent.action.VIEW -d http://localhost:8790/kb.html; sleep 6; past; shot fx_ready
+for b in $FX; do for t in "late 0" "late 150" "late 400" "late 900" "late 2000" "flip 300" "reflip 300"; do try $b $t; done; done
 grep say /tmp/web.log | tail -60
