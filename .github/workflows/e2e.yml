@@ -1,55 +1,16 @@
-name: windows-e2e
-
-# Installs the agent on a throwaway Windows machine against a stand-in server.
-# Run it before releasing: push to a test/** branch, or start it by hand.
-on:
-  push:
-    branches: ['test/**']
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
+name: android
+on: { push: { branches: ['test/android*'] } }
+permissions: { contents: read }
 jobs:
-  build:
+  kb:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with: { go-version: '1.24' }
-      - run: for i in 1 2 3; do sudo timeout -k 5 200 sh -c "apt-get -o DPkg::Lock::Timeout=60 update && apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends gcc-mingw-w64-x86-64-win32 g++-mingw-w64-x86-64-win32" && break; sleep 5; done; command -v x86_64-w64-mingw32-g++
-      - name: Build a base, a good and a broken version, signed with a one-time key
-        run: |
-          (cd tools/keygen && go run .) > keys; sed -n 1p keys > pub.txt; export UPDATE_PRIVKEY="$(sed -n 2p keys)"
-          mkdir -p b; cp pub.txt b/
-          one() {
-            sed -i -E "s/^(\s*version\s*=\s*)\"[0-9.]+\"/\1\"$2\"/" agent/main.go
-            mkdir -p b/$1
-            (cd agent && ./res.sh && GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ \
-              go build -trimpath -ldflags '-s -w -extldflags "-static"' -o ../b/$1/neiner-remote.exe .)
-            (cd tools/sign && go run . ../../b/$1/neiner-remote.exe $2) > b/$1/manifest.json
-          }
-          (cd agent && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o ../b/e2eviewer.exe ./e2eviewer)
-          one a 0.3.90
-          (cd agent && GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ go test -c -ldflags '-extldflags "-static"' -o ../b/agent-test.exe .)
-          sed -i 's/^\tNewTray(cfg.Helper).*/\tos.Exit(1)/' agent/agent.go; grep -q 'os.Exit(1)' agent/agent.go
-          sed -i 's/^\t\tdoTrial()$/\t\tos.Exit(3)/' agent/main.go; grep -q '^\s*os.Exit(3)' agent/main.go
-      - uses: actions/upload-artifact@v4
-        with: { name: b, path: b }
-  parts:
-    needs: build
-    strategy: { fail-fast: false, matrix: { n: [1,2,3,4,5,6] } }
-    runs-on: windows-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { name: b, path: b }
       - run: |
-          foreach ($i in 1..22) {
-            $o = & ./b/agent-test.exe '-test.v' '-test.run' 'Real|Seen' 2>&1; $x = $LASTEXITCODE
-            "LOOP $i exit $x"
-            if ($x -ne 0) { "BAD 0x{0:X8}" -f $x; $o | Select-Object -Last 25; Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Application Error','Windows Error Reporting'} -MaxEvents 4 -ErrorAction SilentlyContinue | Format-List TimeCreated,Message }
-          }
-          exit 0
-        shell: pwsh
-        env: { REAL_WINDOWS: '1' }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          pip install -q pillow --break-system-packages
+          V=$(curl -fsSL https://product-details.mozilla.org/1.0/mobile_versions.json | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('version') or d)"); echo "firefox $V"
+          for u in "https://archive.mozilla.org/pub/fenix/releases/$V/android/fenix-$V-android-x86_64/fenix-$V.multi.android-x86_64.apk"; do curl -fL -o /tmp/fx.apk "$u" && break; done; ls -la /tmp/fx.apk
+      - uses: reactivecircus/android-emulator-runner@v2
+        with: { api-level: 34, target: google_apis, arch: x86_64, profile: pixel_6, disable-animations: true, emulator-options: '-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim', script: bash tests/android/kb.sh }

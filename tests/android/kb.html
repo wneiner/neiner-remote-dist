@@ -1,0 +1,14 @@
+<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>kb</title>
+<body style="margin:0;height:100vh;background:#123;color:#fff;font:20px sans-serif;touch-action:none"><div id=o>ready</div>
+<input id=k autocapitalize=off style="position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:.01;border:0">
+<script>
+const q=new URLSearchParams(location.search),d=+q.get('d'),m=q.get('m')||'late',k=document.getElementById('k');let n=0;
+const say=t=>{document.getElementById('o').textContent=t;new Image().src='/say?'+encodeURIComponent(t)};
+addEventListener('touchstart',e=>e.preventDefault(),{passive:false});
+addEventListener('touchend',e=>{e.preventDefault();
+ if(m==='late')setTimeout(()=>{k.focus();say('focused after '+d+' active='+(document.activeElement===k)+' ua='+navigator.userActivation?.isActive)},d);
+ if(m==='flip'){k.inputMode='none';k.focus();setTimeout(()=>{k.inputMode='text';say('flipped')},d)}
+ if(m==='reflip'){k.inputMode='none';k.focus();setTimeout(()=>{k.blur();k.inputMode='text';k.focus();say('reflipped')},d)}
+},{passive:false});
+say('loaded '+location.search+' '+innerWidth+'x'+innerHeight+' '+devicePixelRatio+' '+navigator.userAgent);
+</script>
