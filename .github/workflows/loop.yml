@@ -1,0 +1,21 @@
+name: loop
+on: { push: { branches: ['test/android-kb'] } }
+permissions: { contents: read }
+jobs:
+  loop:
+    strategy: { fail-fast: false, matrix: { n: [1,2,3,4,5,6,7,8] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: pip install playwright pillow && python3 -m playwright install --with-deps firefox
+      - run: |
+          cd tests/web; npm install --no-audit --no-fund >/dev/null; export BROWSER=firefox
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            pkill -f "^node srv.mjs"; sleep 2; node srv.mjs >/dev/null 2>&1 & sleep 5
+            SEED=$(( ${{ matrix.n }} * 100 + i )) python3 layout.py monkey || true
+          done
