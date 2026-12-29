@@ -27,7 +27,7 @@ def page(p,w=1100,h=800,touch=False,url=None,init=None,go=True,**k):
     c=ctx(p,w,h,touch,**k)
     if init: c.add_init_script(init)
     g=c.new_page(); g.errs=[]
-    g.on('pageerror',lambda e:g.errs.append('PAGEERROR '+str(e))); g.on('console',lambda m:m.type=='error' and g.errs.append(m.text))
+    g.on('pageerror',lambda e:g.errs.append('PAGEERROR '+str(e)+'  '+' < '.join(l.strip()[-90:] for l in (getattr(e,'stack',None) or '').splitlines()[:7] if l.strip() and str(e) not in l))); g.on('console',lambda m:m.type=='error' and g.errs.append(m.text))
     if go: g.goto(url or U)
     return g
 def login(g,wait=True):

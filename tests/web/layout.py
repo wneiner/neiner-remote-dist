@@ -71,7 +71,7 @@ with sync_playwright() as p:
         until(g,"allHosts.find(h=>h.id==='a1')?.info?.version==='0.4.0'"); g.evaluate(op); g.wait_for_timeout(9000); a=met(); g.evaluate(op); g.wait_for_timeout(9000); b=met(); print('   Manage opened 12 times:',a,'->',b); ok('opening Manage again and again leaves nothing behind',b[1]-a[1]<400 and b[2]-a[2]<60,(a,b)); ok('   no errors',not errs(g),errs(g))
     if T('monkey'):
         for seedn,(w,h,t) in enumerate([(390,844,True)] if "phone" in only else [(1100,800,False)]):
-            g=page(p,w,h,t); login(g); random.seed(seedn); session(g); g.evaluate("window.onbeforeunload=null"); n=0
+            g=page(p,w,h,t); login(g); random.seed(seedn+int(os.environ.get('SEED','0'))); session(g); g.evaluate("window.onbeforeunload=null"); n=0
             end=time.time()+45
             while time.time()<end:
                 n+=1; r=random.random()
