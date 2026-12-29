@@ -253,7 +253,7 @@ func updateManager(cfg *Config, st *Streamer, restart func(string)) {
 	time.Sleep(30 * time.Second)
 	var lastCheck time.Time
 	for {
-		if updStagedVersion != "" && st.viewers.Load() == 0 && !termsOpen() {
+		if updStagedVersion != "" && st.viewers.Load() == 0 && fsBusy.Load() == 0 && !termsOpen() {
 			if err := stillGood(cfg); err != nil {
 				log.Printf("update: %s is not installed: %v", updStagedVersion, err)
 				os.Remove(stagePath())

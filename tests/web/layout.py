@@ -49,7 +49,7 @@ with sync_playwright() as p:
         need=['Connect','Chat with wtbpc','Manage wtbpc','splitBtn','addpc','Manage Garage PC']; ok('every control is reachable with Tab',all(any(k in s for s in seen) for k in need),[k for k in need if not any(k in s for s in seen)])
         v=g.evaluate("()=>{const e=document.querySelector('.host .btn.pri');e.focus();return 1}"); g.keyboard.press('Tab'); ok('focus is visible',g.evaluate("getComputedStyle(document.activeElement).outlineStyle")!='none')
         f=g.evaluate("document.activeElement.dataset.fid"); g.evaluate("()=>{const h=structuredClone(allHosts);for(const x of h)if(x.info?.stats)x.info.stats.cpu=99;renderHosts(h)}"); ok('focus stays put through a refresh',g.evaluate("document.activeElement.dataset.fid")==f,(f,g.evaluate("document.activeElement.outerHTML.slice(0,90)")))
-        session(g); g.wait_for_timeout(200); g.evaluate("rx.keys.length=0"); g.keyboard.press('Control+Alt+Shift+KeyO'); g.wait_for_timeout(200); ok('shortcut opens Files',g.evaluate("Panels.isOpen('files')")); g.keyboard.press('Escape'); g.wait_for_timeout(100); ok('Escape closes it and isn\'t sent to the PC',not g.evaluate("Panels.any()") and not g.evaluate("rx.keys.some(m=>m[0]===5&&m[2]===1)"),g.evaluate("rx.keys"))
+        session(g); g.wait_for_timeout(200); g.evaluate("rx.keys.length=0"); g.keyboard.press('Control+Alt+Shift+KeyO'); g.wait_for_timeout(200); ok('shortcut opens Files',g.evaluate("Drive.on||Panels.isOpen('files')")); g.keyboard.press('Escape'); g.wait_for_timeout(100); ok('Escape closes it and isn\'t sent to the PC',not g.evaluate("Panels.any()||Drive.on") and not g.evaluate("rx.keys.some(m=>m[0]===5&&m[2]===1)"),g.evaluate("rx.keys"))
         g.keyboard.press('Escape'); g.wait_for_timeout(100); ok('the next Escape goes to the PC',g.evaluate("rx.keys.some(m=>m[0]===5&&m[2]===1)")); ok('no keys left held down',g.evaluate("down.size")==0)
     if T('leak'):
         g=page(p); login(g); cdp=g.context.new_cdp_session(g); cdp.send('Performance.enable')
@@ -71,7 +71,7 @@ with sync_playwright() as p:
         until(g,"allHosts.find(h=>h.id==='a1')?.info?.version==='0.4.0'"); g.evaluate(op); g.wait_for_timeout(9000); a=met(); g.evaluate(op); g.wait_for_timeout(9000); b=met(); print('   Manage opened 12 times:',a,'->',b); ok('opening Manage again and again leaves nothing behind',b[1]-a[1]<400 and b[2]-a[2]<60,(a,b)); ok('   no errors',not errs(g),errs(g))
     if T('monkey'):
         for seedn,(w,h,t) in enumerate([(390,844,True)] if "phone" in only else [(1100,800,False)]):
-            g=page(p,w,h,t); login(g); random.seed(seedn); session(g); g.evaluate("window.onbeforeunload=null"); n=0
+            g=page(p,w,h,t); login(g); random.seed(seedn+int(os.environ.get('SEED','0'))); session(g); g.evaluate("window.onbeforeunload=null"); n=0
             end=time.time()+45
             while time.time()<end:
                 n+=1; r=random.random()

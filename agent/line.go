@@ -50,6 +50,9 @@ func heartbeat(cfg *Config, st *Streamer) map[string]any {
 	if mac := primaryMAC(); mac != "" {
 		h["mac"] = mac // so another PC on the same network can wake this one
 	}
+	if w := wakeState(); w.Why != "" || len(w.Macs) > 0 {
+		h["wol"] = w
+	}
 	h["stats"] = systemStats(false) // CPU / RAM / disk / uptime for the dashboard tile (refreshed each minute)
 	if ps := problems.Load(); ps != nil && len(*ps) > 0 {
 		h["problems"] = *ps // from the last checkup

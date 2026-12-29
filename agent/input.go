@@ -591,6 +591,24 @@ func (in *Injector) LockDirect() bool {
 	return ok
 }
 
+// editing waits for the click to do its work and says whether there is a place to type now. The first yes counts.
+func (in *Injector) editing() bool {
+	for _, d := range []int{50, 90, 160, 250} {
+		time.Sleep(time.Duration(d) * time.Millisecond)
+		ch := make(chan uintptr, 1)
+		in.run(func() { in.attach(); ch <- in.desk }, time.Second)
+		select {
+		case desk := <-ch:
+			if native.Editing(desk) {
+				return true
+			}
+		default:
+			return false
+		}
+	}
+	return false
+}
+
 // BlockLocal blocks/unblocks the local keyboard and mouse. It runs on the injector thread so
 // Blocked() is accurate when it returns. sid records who asked. Unblocking is the safety
 // release (on disconnect/stall/shutdown), so its enqueue is never dropped; only a wedged

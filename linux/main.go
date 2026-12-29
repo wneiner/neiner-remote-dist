@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	version       = "0.5.0"
+	version       = "0.6.0"
 	defaultServer = "https://remote.neiner.cyou"
 	// Public half of the update signing key: this machine installs only what the private half signed.
 	defaultUpdateKey = "YlZaMzbL2k7C7Gu9o4ZFKESxXKeaHJejZQG10E8SKQU="

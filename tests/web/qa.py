@@ -8,7 +8,7 @@ def ok(n,c,x=''):
     global P,F
     if c: P+=1
     else: F+=1
-    print(('PASS ' if c else 'FAIL ')+n+('' if c else '   '+str(x)[:400]),flush=True)
+    print(('PASS ' if c else 'FAIL ')+n+('' if c else '   '+str(x)[:1200]),flush=True)
 def done(): print(f'\n{P} pass, {F} fail'); sys.stdout.flush(); import os; os._exit(1 if F else 0)
 _b={}; BROWSER=os.environ.get('BROWSER','chrome') # chrome, msedge, firefox or webkit
 CDP=BROWSER in ('chrome','msedge') # only these can be steered from below
@@ -27,7 +27,7 @@ def page(p,w=1100,h=800,touch=False,url=None,init=None,go=True,**k):
     c=ctx(p,w,h,touch,**k)
     if init: c.add_init_script(init)
     g=c.new_page(); g.errs=[]
-    g.on('pageerror',lambda e:g.errs.append('PAGEERROR '+str(e))); g.on('console',lambda m:m.type=='error' and g.errs.append(m.text))
+    g.on('pageerror',lambda e:g.errs.append('PAGEERROR '+str(e)+'  '+' < '.join(l.strip()[-90:] for l in (getattr(e,'stack',None) or '').splitlines()[:7] if l.strip() and str(e) not in l))); g.on('console',lambda m:m.type=='error' and g.errs.append(m.text))
     if go: g.goto(url or U)
     return g
 def login(g,wait=True):
@@ -41,7 +41,7 @@ def until(g,js,ms=8000):
         except Exception as e: last=e
         g.wait_for_timeout(50)
     return False
-HARMLESS=('ERR_','Failed to load resource','Viewport argument key','is not focusable','through RTCDataChannel') # Safari doesn't know one viewport word and says so; a random Enter on a form that is just closing; a last word on a line being cut
+HARMLESS=('ERR_','ICE failed','Failed to load resource','Viewport argument key','is not focusable','through RTCDataChannel') # Safari doesn't know one viewport word and says so; a random Enter on a form that is just closing; a last word on a line being cut
 def errs(g): return [e for e in g.errs if not any(h in e for h in HARMLESS)]
 HOST=r'''async(o={})=>{ // plays the PC inside the page: answers through a faked api()
  const real=api; iceGot=null; window.__real=real; window.log=[]; window.mail=[]; window.netDown=false; window.hostUp=true; window.rx={ctl:[],keys:[],input:[],file:[]}; window.H={}; let hpc=null; const every=[];

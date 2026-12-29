@@ -9,7 +9,7 @@ def ok(n,c,x=''):
     global P,F
     if c: P+=1
     else: F+=1
-    print(('PASS ' if c else 'FAIL ')+n+('' if c else '   '+str(x)[:400]),flush=True)
+    print(('PASS ' if c else 'FAIL ')+n+('' if c else '   '+str(x)[:900]),flush=True)
 sh=lambda *a: subprocess.run(a,capture_output=True,text=True).stdout
 devs=[(rt,d) for rt,ds in json.loads(sh('xcrun','simctl','list','devices','available','-j'))['devices'].items() if 'iOS' in rt for d in ds if d['name'].startswith('iPhone')]
 devs.sort(key=lambda x:[int(n) for n in re.findall(r'\d+',x[0])]); rt,dev=devs[-1]; UD=dev['udid']; print('device',dev['name'],rt)
@@ -59,7 +59,7 @@ try:
     for n in ('tools','share','settings'): js(f"Panels.open('{n}')"); time.sleep(.5); pic('p-'+n); n=='tools' and (time.sleep(6),pic('p-tools-6s-later')); ok(n+' fits',js("[...document.querySelectorAll('.panel,.sheet[open]')].filter(e=>e.offsetWidth).every(e=>{const r=e.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1})"))
     js("Panels.closeAll()"); ok('the terminal can be loaded',run("await Term.ps(); return typeof XT.Terminal")=='function'); ok('no script errors',js('errs')==[],js('errs')); js("disconnect()"); ok('and back to the list',until("!inSession"))
 except Exception as e:
-    import traceback; ok('the run itself',False,repr(e)+str(getattr(e,'msg',''))+traceback.format_exc()[-500:]); pic('error')
+    import traceback; ok('the run itself',False,repr(e)+str(getattr(e,'msg',''))+' | '.join(f'{f.lineno}: {f.line[:90]}' for f in traceback.extract_tb(e.__traceback__) if 'iphone' in f.filename)); pic('error')
 print(f'\n{P} pass, {F} fail'); 
 try: d.quit()
 except Exception: pass

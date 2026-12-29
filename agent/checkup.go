@@ -66,6 +66,29 @@ $o.jobs=@(Get-CimInstance Win32_PrintJob|Where-Object{$_.TimeSubmitted -lt (Get-
 ConvertTo-Json -InputObject $o -Compress -Depth 4`
 )
 
+// Can the network wake it? Both what the card is told to do and whether the device may wake the PC count.
+const psWake = `$ErrorActionPreference='SilentlyContinue';$o=@{}
+$en=@{};Get-CimInstance -Namespace root/wmi MSPower_DeviceWakeEnable|ForEach-Object{$en[("$($_.InstanceName)" -replace '_0$').ToUpper()]=[bool]$_.Enable}
+$o.nics=@(Get-NetAdapter -Physical|ForEach-Object{$p=Get-NetAdapterPowerManagement -Name $_.Name;$id="$($_.PnPDeviceID)".ToUpper()
+$h=@{mac="$($_.MacAddress)";n="$($_.InterfaceDescription)";up=("$($_.Status)" -eq 'Up');wifi=("$($_.PhysicalMediaType) $($_.NdisPhysicalMedium)" -match '802\.11|Wireless|\b9\b');usb=($id -like 'USB*');magic="$($p.WakeOnMagicPacket)"}
+if($en.ContainsKey($id)){$h.armed=$en[$id]};$h})
+$o.fast=[bool]((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power').HiberbootEnabled)
+$c=Get-CimInstance Win32_ComputerSystem;$o.vm="$($c.Model) $($c.Manufacturer)" -match 'Virtual|VMware|KVM|QEMU|Xen'
+$o.bat=[bool](Get-CimInstance Win32_Battery)
+ConvertTo-Json -InputObject $o -Compress -Depth 4`
+
+// Everything is allowed that Windows needs for it. The card's own setting counts from the next restart on: changing it
+// at once would cut the connection this came in on.
+const psWakeFix = `$ErrorActionPreference='Stop';$again=$false
+foreach($a in @(Get-NetAdapter -Physical|Where-Object{"$($_.Status)" -eq 'Up' -and "$($_.PhysicalMediaType)" -notmatch '802\.11|Wireless'})){
+$p=Get-NetAdapterPowerManagement -Name $a.Name
+if("$($p.WakeOnMagicPacket)" -eq 'Disabled'){Set-NetAdapterPowerManagement -Name $a.Name -WakeOnMagicPacket Enabled -NoRestart;$again=$true}
+$id="$($a.PnPDeviceID)".ToUpper()
+Get-CimInstance -Namespace root/wmi MSPower_DeviceWakeEnable -ErrorAction SilentlyContinue|Where-Object{"$($_.InstanceName)".ToUpper().StartsWith($id) -and -not $_.Enable}|ForEach-Object{Set-CimInstance -InputObject $_ -Property @{Enable=$true}}}
+$k='HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
+if((Get-ItemProperty $k).HiberbootEnabled){Set-ItemProperty $k HiberbootEnabled 0 -Type DWord}
+if($again){'AGAIN'}else{'DONE'}`
+
 var checkupBusy sync.Mutex
 
 func checkup(cfg *Config) []finding {
@@ -99,6 +122,8 @@ func checkup(cfg *Config) []finding {
 	do("windows", ps(psWin, &f.Win))
 	do("hardware", ps(psHw, &f.Hw))
 	do("printer", ps(psPrn, &f.Prn))
+	var wk wakeFact
+	do("waking", ps(psWake, &wk))
 	do("network", func() error { return netFacts(cfg, &f) })
 	do("programs", func() error {
 		st := systemStats(true)
@@ -119,6 +144,9 @@ func checkup(cfg *Config) []finding {
 	f.Drives = driveFacts()
 	wg.Wait()
 	out := judge(f)
+	i, more := judgeWake(&wk)
+	out = append(out, more...)
+	saveWake(i)
 	log.Printf("checkup: %d findings in %.1f s", len(out), time.Since(t0).Seconds())
 	return out
 }
@@ -255,7 +283,7 @@ func runFix(k string, cfg *Config) (string, error) {
 	log.Printf("fix: %s", k)
 	out, err := doFix(k, cfg)
 	if err == nil && !(k == "cleanup" && stillFull()) {
-		clearProblem(map[string]string{"cleanup": "disk-C", "avupdate": "virus", "avon": "virus", "firewall": "firewall", "spooler": "printer", "clock": "clock"}[k])
+		clearProblem(map[string]string{"cleanup": "disk-C", "avupdate": "virus", "avon": "virus", "firewall": "firewall", "spooler": "printer", "clock": "clock", "wake": "wake"}[k])
 	}
 	return out, err
 }
@@ -298,6 +326,18 @@ func doFix(k string, cfg *Config) (string, error) {
 	case "spooler":
 		out, err := runPS(80*time.Second, `$ErrorActionPreference='Stop';try{Stop-Service Spooler -Force;Get-ChildItem "$env:windir\System32\spool\PRINTERS" -File -Force|Remove-Item -Force -ErrorAction SilentlyContinue}finally{Start-Service Spooler}`)
 		return said(err, "Stuck print jobs are gone and printing was restarted. Print it again.", "Printing couldn't be restarted. "+firstLine(out))
+	case "wake":
+		out, err := runPS(60*time.Second, psWakeFix)
+		if err != nil {
+			log.Printf("fix: wake: %.300s", out)
+		} else {
+			saveWake(wakeInfo{Macs: wakeState().Macs})
+		}
+		tail := "Windows now listens for it."
+		if strings.Contains(out, "AGAIN") {
+			tail = "Windows listens for it after the next restart."
+		}
+		return said(err, tail+" It starts from cold each time from now on, which takes a few seconds longer. If it still doesn't wake from fully off, look for Wake on LAN in its BIOS.", "Windows didn't allow the change")
 	case "clock":
 		runPS(80*time.Second, `Set-Service w32time -StartupType Automatic;Start-Service w32time;Start-Sleep 1;w32tm /resync /force;if($LASTEXITCODE){w32tm /config /syncfromflags:manual /manualpeerlist:"time.windows.com,0x8 time.cloudflare.com,0x8" /update;Restart-Service w32time;Start-Sleep 2;w32tm /resync /force}`)
 		s, err := clockSkew(cfg.Server)
@@ -504,6 +544,32 @@ func watchHealth(cfg *Config, sig *Signal) {
 		setProblems(fs)
 		tellProblems(fs, cfg, sig)
 	}
+}
+
+var wakeKnown atomic.Pointer[wakeInfo]
+
+func wakeFile() string { return filepath.Join(dataDir, "wake.json") }
+
+func saveWake(i wakeInfo) {
+	if len(i.Macs) == 0 && i.Why == "" { // couldn't be found out this time
+		return
+	}
+	wakeKnown.Store(&i)
+	if b, err := json.Marshal(i); err == nil {
+		os.WriteFile(wakeFile(), b, 0o600)
+	}
+}
+
+func wakeState() wakeInfo {
+	if i := wakeKnown.Load(); i != nil {
+		return *i
+	}
+	var i wakeInfo
+	if b, err := os.ReadFile(wakeFile()); err == nil {
+		json.Unmarshal(b, &i)
+	}
+	wakeKnown.Store(&i)
+	return i
 }
 
 func tellProblems(fs []finding, cfg *Config, sig *Signal) {

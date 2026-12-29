@@ -200,6 +200,7 @@ func (p *Peer) onCtl(b []byte) {
 		Text string  `json:"text"`
 		More bool    `json:"more"`
 		TS   float64 `json:"ts"`
+		ID   int     `json:"id"`
 		Settings
 	}
 	if json.Unmarshal(b, &m) != nil {
@@ -220,6 +221,8 @@ func (p *Peer) onCtl(b []byte) {
 			p.clipBuf.Reset()
 			go func() { p.sendCtl(map[string]any{"t": "clipset", "ok": p.s.clipIn(text)}) }()
 		}
+	case "typing?":
+		go func() { p.sendCtl(map[string]any{"t": "typing", "on": p.s.typingHere(), "n": m.ID}) }()
 	case "keyframe":
 		requestKeyframe()
 	case "getlog":

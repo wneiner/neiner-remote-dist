@@ -429,12 +429,122 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
   *,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important}
   .spin{animation-duration:2.4s!important}
 }
+/* ---- files, full screen */
+#drive{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--bg);color:var(--text);overflow:hidden;overscroll-behavior:contain}
+#drive[open]{display:grid;grid-template:auto auto 1fr auto/auto 1fr;grid-template-areas:"top top" "crumb crumb" "side main" "sel sel"}
+#drive::backdrop{background:var(--bg)}
+#drive[open]{animation:dvin .22s var(--ease)}
+@keyframes dvin{from{opacity:0;transform:translateY(14px)}}
+.dtop{grid-area:top;display:flex;align-items:center;gap:var(--s2);padding:calc(var(--s2) + var(--sat)) calc(var(--s3) + var(--sar)) var(--s2) calc(var(--s3) + var(--sal));min-width:0}
+.dtop h2{flex:1;min-width:0;margin:0;font-size:var(--fs-18);font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dtop h2 small{display:block;font-size:var(--fs-12);font-weight:400;color:var(--dim)}
+.dtop input{flex:1;min-width:0;height:var(--ctl);padding:0 var(--s3);border-radius:var(--r-pill);border:1px solid var(--line);background:var(--panel);font-size:16px}
+.dtop .btn{border-color:transparent;background:transparent}
+.dtop .btn:hover{background:var(--panel2)}
+#dcrumb{grid-area:crumb;display:flex;align-items:center;gap:2px;overflow-x:auto;scrollbar-width:none;padding:0 calc(var(--s3) + var(--sar)) var(--s2) calc(var(--s3) + var(--sal));border-bottom:1px solid var(--line)}
+#dcrumb::-webkit-scrollbar{display:none}
+#dcrumb button{flex:none;border:0;background:none;color:var(--dim);padding:var(--s1) var(--s2);border-radius:var(--r1);min-height:32px;font-size:var(--fs-13)}
+#dcrumb button:hover{color:var(--text);background:var(--panel2)}
+#dcrumb button[aria-current]{color:var(--text);font-weight:600}
+#dcrumb .icon{flex:none;width:12px;height:12px;color:var(--line-strong)}
+#dside{grid-area:side;width:210px;overflow:auto;padding:var(--s3);border-right:1px solid var(--line);display:none}
+#dside button{display:flex;align-items:center;gap:var(--s3);width:100%;border:0;background:none;border-radius:var(--r2);padding:var(--s2) var(--s3);min-height:38px;text-align:left}
+#dside button:hover{background:var(--panel)}
+#dside button[aria-current]{background:var(--acc-soft);color:var(--acc)}
+#dside span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dmain{grid-area:main;grid-column:1/-1;overflow:auto;overscroll-behavior:contain;padding:var(--s3) calc(var(--s3) + var(--sar)) calc(96px + var(--sab)) calc(var(--s3) + var(--sal));position:relative}
+@media (min-width:860px){#dside{display:block}#dmain{grid-column:2}}
+.dhint{padding:var(--s8) var(--s4);text-align:center;color:var(--dim)}
+.dhint.bad{color:var(--bad)}
+.dhint .btn{margin-top:var(--s3)}
+.dplaces{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--s3)}
+.dplaces+h3,#dmain>h3{margin:var(--s5) 0 var(--s2);font-size:var(--fs-12);color:var(--dim);font-weight:600}
+.dplace{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s2);padding:var(--s4);border-radius:14px;border:1px solid var(--line);background:var(--panel);text-align:left;font-weight:600;min-width:0;transition:border-color var(--t-fast),transform var(--t-fast)}
+.dplace:hover{border-color:var(--line-strong)}.dplace:active{transform:scale(.98)}
+.dplace .icon{width:26px;height:26px;color:var(--acc)}
+.dplace small{font-weight:400;color:var(--dim)}
+.dplaces:has(.drv){grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
+.dplace i{display:block;width:100%;height:5px;border-radius:3px;background:linear-gradient(90deg,var(--acc) var(--v),var(--line) var(--v))}
+.dplace.full i{background:linear-gradient(90deg,var(--warn) var(--v),var(--line) var(--v))}
+.dlist{display:flex;flex-direction:column}
+.drow{position:relative;display:grid;grid-template-columns:44px 1fr auto;align-items:center;gap:0 var(--s3);padding:7px var(--s2);border-radius:var(--r2);border:0;background:none;text-align:left;min-height:56px;width:100%;content-visibility:auto;contain-intrinsic-size:auto 58px}
+.drow:hover{background:var(--panel)}
+.drow .dn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drow small{display:block;color:var(--dim);font-size:var(--fs-12);overflow:hidden;text-overflow:ellipsis}
+.dth{width:44px;height:44px;border-radius:var(--r2);background:var(--panel2);display:grid;place-items:center;overflow:hidden;color:var(--dim);position:relative}
+.dth .icon{width:22px;height:22px}
+.dth.dir{color:var(--acc);background:var(--acc-soft)}
+.dth b{font-size:10px;letter-spacing:.02em;font-weight:700;text-transform:uppercase}
+.dth img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;animation:dfade .2s}
+@keyframes dfade{from{opacity:0}}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px}
+.dgrid .drow{display:block;padding:0;min-height:0;aspect-ratio:1;border-radius:var(--r2);overflow:hidden;background:var(--panel2);contain-intrinsic-size:auto 110px}
+.dgrid .dth{width:100%;height:100%;border-radius:0;background:none}
+.dgrid .drow>.dn{position:absolute;left:0;right:0;bottom:0;padding:16px 7px 5px;font-size:var(--fs-11);background:linear-gradient(transparent,rgba(0,0,0,.75));color:#fff}
+.dgrid .drow.pic>.dn{display:none}
+.dgrid .drow small,.dgrid .dck{display:none}
+.dgrid .drow.vid .dth::after{content:"";position:absolute;right:7px;top:7px;border:6px solid transparent;border-left:10px solid #fff;border-right:0;filter:drop-shadow(0 1px 2px #000)}
+.dck{width:22px;height:22px;border-radius:50%;border:2px solid var(--line-strong);opacity:0;display:grid;place-items:center}
+.picking .dck{opacity:1}
+.drow[aria-selected=true]{background:var(--acc-soft)}
+.drow[aria-selected=true] .dck{background:var(--acc);border-color:var(--acc);color:var(--on-acc);opacity:1}
+.dgrid .drow[aria-selected=true]{outline:3px solid var(--acc);outline-offset:-3px}
+.dgrid .drow[aria-selected=true] .dth{transform:scale(.88)}
+#dsel{grid-area:sel;display:flex;gap:var(--s2);align-items:center;padding:var(--s2) calc(var(--s3) + var(--sar)) calc(var(--s2) + var(--sab)) calc(var(--s3) + var(--sal));border-top:1px solid var(--line);background:var(--panel)}
+#dsel span{flex:1;min-width:0;font-weight:600}
+#dadd{position:absolute;right:calc(var(--s5) + var(--sar));bottom:calc(var(--s5) + var(--sab));height:56px;padding:0 var(--s5);border-radius:28px;font-size:var(--fs-15);box-shadow:var(--shadow);z-index:2}
+#dadd .icon{width:22px;height:22px}
+#dmenu{position:absolute;right:calc(var(--s5) + var(--sar));bottom:calc(88px + var(--sab));z-index:21;display:flex;flex-direction:column;min-width:200px;padding:var(--s1);background:var(--panel2);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--shadow);animation:dvin .16s var(--ease)}
+#dmenu.top{bottom:auto;top:calc(56px + var(--sat));right:calc(var(--s3) + var(--sar))}
+#dmenu button{display:flex;align-items:center;gap:var(--s3);border:0;background:none;padding:0 var(--s3);min-height:46px;border-radius:var(--r2);text-align:left}
+#dmenu button:hover{background:var(--panel)}
+#dmenu button[aria-checked=true]{color:var(--acc)}
+#dline{position:absolute;left:0;right:0;top:0;height:2px;z-index:4;overflow:hidden}
+#dline::after{content:"";position:absolute;inset:0;width:35%;background:var(--acc);animation:dgo 1.1s ease-in-out infinite}
+@keyframes dgo{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
+#drive.drop::before{content:"Drop to send it here";position:absolute;inset:var(--s3);z-index:5;display:grid;place-items:center;border:2px dashed var(--acc);border-radius:var(--r3);background:var(--drop);font-size:var(--fs-18);font-weight:600;pointer-events:none}
+/* one file, large */
+#dview{position:absolute;inset:0;z-index:10;background:#000;display:grid;grid-template-rows:auto 1fr auto;touch-action:none}
+#dview.bare .dtop,#dview.bare #dvfoot{opacity:0;pointer-events:none}
+#dview .dtop,#dvfoot{position:relative;z-index:2;background:linear-gradient(rgba(0,0,0,.7),transparent);transition:opacity var(--t-med)}
+#dview .dtop{grid-area:1/1;color:#fff}
+#dvfoot{grid-area:3/1;background:linear-gradient(transparent,rgba(0,0,0,.7));text-align:center;color:#cfd5dc;font-size:var(--fs-12);padding:var(--s3) var(--s3) calc(var(--s3) + var(--sab))}
+#dvstage{position:absolute;inset:0;overflow:hidden}
+.dvp{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;will-change:transform}
+.dvp img{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;transform-origin:0 0}
+.dvp img.soft{filter:blur(6px)}
+.dvp video{width:100%;height:100%;object-fit:contain;background:#000}
+.dvp iframe{width:100%;height:100%;border:0;background:#fff;padding-top:calc(60px + var(--sat));background-clip:content-box}
+.dvp pre{align-self:stretch;justify-self:stretch;margin:0;padding:calc(68px + var(--sat)) var(--s4) calc(64px + var(--sab));overflow:auto;background:var(--bg);font:13px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;touch-action:pan-y}
+.dvcard{display:flex;flex-direction:column;align-items:center;gap:var(--s3);padding:var(--s5);text-align:center;color:#fff;max-width:340px}
+.dvcard .dth{width:96px;height:96px;border-radius:22px}.dvcard .dth b{font-size:20px}.dvcard .dth .icon{width:44px;height:44px}
+.dvcard audio{width:min(320px,86vw)}
+.dvarr{position:absolute;top:50%;z-index:2;transform:translateY(-50%);width:44px;height:64px;border:0;border-radius:var(--r2);background:rgba(0,0,0,.35);color:#fff;display:none}
+@media (hover:hover){.dvarr{display:grid;place-items:center}}
+.dvarr.l{left:var(--s3)}.dvarr.l .icon{transform:rotate(180deg)}.dvarr.r{right:var(--s3)}
+/* what is on its way */
+#dx{position:fixed;left:50%;bottom:calc(var(--s4) + var(--sab));transform:translateX(-50%);z-index:20;width:min(420px,calc(100vw - 24px));background:var(--panel2);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--shadow);overflow:hidden}
+#drive #dx{bottom:calc(88px + var(--sab))}
+#dx .dxh{display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s2) var(--s2) var(--s4)}
+#dx .dxh button.t{flex:1;min-width:0;border:0;background:none;text-align:left;padding:0;min-height:36px}
+body:has(#drive[open]) #toast{bottom:calc(152px + var(--sab));top:auto}
+#dx b,#dx small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dx small{color:var(--dim);font-size:var(--fs-12)}
+#dx .bar{height:3px;background:var(--line)}#dx .bar i{display:block;height:100%;background:var(--acc);transform-origin:0 0;transition:transform .25s linear}
+#dx ul{list-style:none;margin:0;padding:0 var(--s2) var(--s2);max-height:38vh;overflow:auto}
+#dx li{display:flex;align-items:center;gap:var(--s2);padding:var(--s1) var(--s2);font-size:var(--fs-13)}
+#dx li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dx li em{font-style:normal;color:var(--dim);font-size:var(--fs-12);flex:none}#dx li.bad em{color:var(--bad)}#dx li.ok em{color:var(--acc)}
+@media (prefers-reduced-motion:reduce){#drive[open],#dmenu,.dth img{animation:none}}
 </style>
 </head>
 <body>
 
 <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
   <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.6 6.6a7.5 7.5 0 1 0 10.8 0"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-drive" viewBox="0 0 24 24"><rect x="3" y="12" width="18" height="7.5" rx="2"/><path d="M4 12.5 6.5 5h11l2.5 7.5M16.5 15.8h.01M13.5 15.8h.01"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
   <symbol id="i-cad" viewBox="0 0 24 24"><rect x="2" y="8" width="6" height="8" rx="1.5"/><rect x="9" y="8" width="6" height="8" rx="1.5"/><rect x="16" y="8" width="6" height="8" rx="1.5"/></symbol>
   <symbol id="i-windows" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M3 5.6 10.4 4.6v6.9H3zM11.6 4.4 21 3v8.5h-9.4zM3 12.5h7.4v6.9L3 18.4zM11.6 12.5H21V21l-9.4-1.4z"/></symbol>
@@ -543,6 +653,28 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 
 <!-- SIDE BY SIDE -->
 <section id="split" hidden></section>
+
+<!-- FILES -->
+<dialog id="drive" aria-labelledby="dtitle">
+  <div id="dline" hidden></div>
+  <header class="dtop">
+    <button type="button" class="btn ibtn" id="dback" aria-label="Back"><svg class="icon" style="transform:rotate(180deg)"><use href="#i-chev"/></svg></button>
+    <h2 id="dtitle"></h2>
+    <input id="dq" type="search" placeholder="Search in this folder" aria-label="Search in this folder" autocapitalize="off" autocomplete="off" spellcheck="false" enterkeyhint="search" hidden>
+    <button type="button" class="btn ibtn" id="dfind" aria-label="Search" data-tip="Search this folder and everything in it"><svg class="icon"><use href="#i-search"/></svg></button>
+    <button type="button" class="btn ibtn" id="dopt" aria-label="View and order" data-tip="View and order"><svg class="icon"><use href="#i-more"/></svg></button>
+    <button type="button" class="btn ibtn" id="dclose" aria-label="Close files"><svg class="icon"><use href="#i-x"/></svg></button>
+  </header>
+  <nav id="dcrumb" aria-label="Where you are"></nav>
+  <nav id="dside" aria-label="Places"></nav>
+  <div id="dmain" tabindex="-1"></div>
+  <button type="button" class="btn pri" id="dadd"><svg class="icon"><use href="#i-plus"/></svg><span>Send</span></button>
+  <div id="dmenu" role="menu" hidden></div>
+  <div id="dsel" hidden></div>
+  <div id="dview" hidden></div>
+</dialog>
+<div id="dx" role="status" hidden></div>
+<input id="dfiles" type="file" multiple hidden><input id="dfolder" type="file" webkitdirectory hidden>
 
 <!-- SESSION -->
 <section id="session" hidden>
@@ -748,7 +880,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 
 <script>
 "use strict";
-const VERSION = "0.5.0", NONCE = document.currentScript.nonce;
+const VERSION = "0.6.0", NONCE = document.currentScript.nonce;
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -870,6 +1002,8 @@ const SETTINGS = {
     tip: "Trackpad: drag to move the pointer, tap to click. Direct tap: tap exactly where you want to click" },
   tabSide: { label: "Tab on the", def: "right", opts: [["right", "Right"], ["left", "Left"]], when: () => touchOnly,
     tip: "Which side of the screen the tab sits on. You can also hold it and drag it across" },
+  autoKb: { label: "Keyboard in text boxes", def: true, when: () => touchOnly,
+    tip: "Opens the keyboard when you tap somewhere you can type, and puts it away when you tap elsewhere" },
   typeZoom: { label: "Zoom in to type", def: true, when: () => touchOnly,
     tip: "Opening the keyboard moves in on the pointer when their screen is small on yours, and back out when you close it" },
   clipAuto: { label: "Auto-sync clipboard", def: true,
@@ -934,7 +1068,7 @@ function streamSettings() {
 
 // ================================================================ notify
 function notify(msg, { level = "info", ms = 3200, act = null } = {}) {
-  const inS = !session.hidden, t = inS ? $("stoast") : $("toast");
+  const inS = !session.hidden && !$("drive").open, t = inS ? $("stoast") : $("toast");
   (inS ? $("toast") : $("stoast")).hidden = true;
   t.textContent = msg; t.dataset.level = level; t.hidden = false;
   if (inS && level !== "info") Log.ev("warn", msg);
@@ -1062,7 +1196,7 @@ function disarm(name) {
     b.classList.remove("armed");
   }
 }
-function askText({ title = "", label = "", value = "", placeholder = "", ok = "Save", max = 80, multi = false }) {
+function askText({ title = "", label = "", value = "", placeholder = "", ok = "Save", max = 80, multi = false, stem = false }) {
   const d = $("txtDlg");
   if (d.open) return Promise.resolve(null);
   $("txtTitle").textContent = title; $("txtLabel").textContent = label;
@@ -1070,7 +1204,7 @@ function askText({ title = "", label = "", value = "", placeholder = "", ok = "S
   if (multi) inp.removeAttribute("maxlength"); else inp.maxLength = max; // a command cut short could do anything: the server refuses one that's too long
   inp.value = value; inp.placeholder = placeholder; $("txtOk").textContent = ok;
   d.returnValue = "";
-  d.showModal(); requestAnimationFrame(() => { inp.focus(); inp.select(); });
+  d.showModal(); requestAnimationFrame(() => { inp.focus(); inp.select(); const dot = stem ? value.lastIndexOf(".") : 0; if (dot > 0) inp.setSelectionRange(0, dot); });
   return new Promise((res) => {
     const form = $("txtForm"), cancel = $("txtCancel");
     const done = (val) => { form.onsubmit = cancel.onclick = d.onclose = inp.onkeydown = null; if (d.open) d.close(); res(val); };
@@ -1142,6 +1276,7 @@ function signOut(msg) {
   iceGot = null; Log.end("Signed out");
   token = ""; Store.del("auth"); Store.del("slog");
   if (S.host) { leaveHost(); teardown(true); S.host = null; }
+  DX.stop(); DX.clear(); Drive.forget(); Drive.h = null;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); // or the sign-in screen stays behind a black one
   closeAllDialogs(); closeChat(); $("split").replaceChildren();
   loadHosts.seq = (loadHosts.seq || 0) + 1; // an answer still on its way must not bring the list back
@@ -1459,6 +1594,7 @@ function hostRow(h) {
   if (h.online) {
     acts.append(connectBtn(h, "Connect", "c:" + h.id));
     if (canPeek(h)) acts.append(iconBtn("eye", `Look at ${name}'s screen`, "See the screen now without connecting", "p:" + h.id, () => peek(h)));
+    if (canFs(h)) acts.append(iconBtn("folder", `Files on ${name}`, "Look at, get and send files without opening the screen", "f:" + h.id, () => Drive.open(h)));
     const unread = h.chat > (Store.get("read:" + h.id, 0) || 0);
     acts.append(iconBtn("chat", `Chat with ${name}` + (unread ? ", new message" : ""), "Chat with the person at this PC", "t:" + h.id, () => openChat(h), unread));
     acts.append(iconBtn("more", `Manage ${name}`, "Lock, restart, run commands, rename, without connecting", "m:" + h.id, () => manageHost(h)));
@@ -1491,10 +1627,15 @@ function hostStats(h) {
 }
 // ---------------------------------------------------------------- wake
 const Waking = new Map();
+const WAKE_WHY = {
+  usb: "It is on the network through a plug-in USB adapter, which has no power while the PC is off or asleep. A cable into the PC's own network port fixes that.",
+  wifi: "It is on Wi-Fi, and waking needs a network cable.", vm: "It is a virtual machine: start it on the computer it runs on.",
+  off: "Windows there isn't set to listen for it. Once it is on again, open its … menu, look at the checkup and tap Set it up.",
+  none: "It may be without power, or waking over the network may be off in its BIOS. Once it is on again, its checkup says what is missing." };
 async function wake(h) {
   let r; try { r = await api("/api/hosts/wake", { id: h.id }); } catch (e) { if (e.code !== "auth") notify(e.message, { level: "error" }); return; }
   notify(`Asked ${r.by} to wake ${h.name}. This can take a minute.`, { ms: 6000 });
-  Waking.set(h.id, setTimeout(() => { Waking.delete(h.id); renderHosts(allHosts); notify(`${h.name} didn't wake up. It may be shut down, or waking over the network may be off in its Windows or BIOS settings.`, { level: "warn", ms: 9000 }); }, 90000));
+  Waking.set(h.id, setTimeout(() => { Waking.delete(h.id); renderHosts(allHosts); notify(`${h.name} didn't wake up. ${WAKE_WHY[h.info?.wol?.why] || WAKE_WHY.none}`, { level: "warn", ms: 14000 }); }, 90000));
   renderHosts(allHosts);
 }
 // ---------------------------------------------------------------- quick look
@@ -1768,7 +1909,7 @@ function countWaiting(hosts) {
 // Goes where an alert points: { go: connect | chat | manage, host }.
 let goNext = null;
 async function goTo(g) {
-  if (!g || !/^(connect|chat|manage)$/.test(g.go || "") || typeof g.host !== "string") return;
+  if (!g || !/^(connect|chat|manage|files)$/.test(g.go || "") || typeof g.host !== "string") return;
   if (!token || (!inSession && !allHosts.length)) { goNext = g; return; } // once the list is there
   if (inSession) {
     if (S.host?.id === g.host) { if (g.go === "chat") { if (touchOnly) openBar(); Panels.open("share"); } return; }
@@ -1781,6 +1922,7 @@ async function goTo(g) {
   closeAllDialogs();
   if (g.go === "chat") openChat(h);
   else if (g.go === "manage") manageHost(h, "health");
+  else if (g.go === "files" && h.online) Drive.open(h);
   else if (h.online) startSession(h); else notify(offlineReason(h.name || h.id), { level: "warn", ms: 5000 });
 }
 // ---------------------------------------------------------------- Manage
@@ -1810,7 +1952,7 @@ const LINUX_ACTS = {
   "Pop-up message…": { label: "Message…", ask: { title: "Message to whoever is signed in there", label: "Message", placeholder: "Restarting in a minute", max: 1000 } },
 };
 const CMD_NAMES = { end: "End program", fix: "Fix", helpicon: "Help icon", kill: "End a process", processes: "Top processes", stats: "Fresh stats" };
-const FIXES = { cleanup: "Free up space", wuscan: "Get updates", avupdate: "Update it", avon: "Turn it on", avscan: "Scan now", firewall: "Turn it on", spooler: "Clear and restart…", clock: "Set the clock", reboot: "Restart PC" };
+const FIXES = { cleanup: "Free up space", wuscan: "Get updates", avupdate: "Update it", avon: "Turn it on", avscan: "Scan now", firewall: "Turn it on", spooler: "Clear and restart…", clock: "Set the clock", wake: "Set it up", reboot: "Restart PC" };
 let manageTimer = 0, manageSeq = 0;
 const Mg = { h: null, tab: "", progT: 0, sort: "cpu", all: false, last: null, list: null };
 function manageHost(h, tab) {
@@ -2480,6 +2622,10 @@ function pushEntry(state, hash) { const push = () => { if (!history.state?.nr) h
 function popEntry() { S.afterBack = null; if (!history.state?.nr || S.popSelf) return; S.popSelf = true; history.back(); }
 addEventListener("popstate", async () => {
   if (S.popSelf) { S.popSelf = false; const f = S.afterBack; S.afterBack = null; f?.(); return; }
+  if (Drive.on) { // one step back in the files, and only then out of them
+    const mine = !inSession; if (Drive.back() || !mine) history.pushState({ nr: mine ? 3 : 1 }, "", mine ? "#files=" + encodeURIComponent(Drive.h.id) : "#host=" + encodeURIComponent(S.host.id));
+    return;
+  }
   if (!$("split").hidden) {
     history.pushState({ nr: 2 }, "");
     if (await ask({ msg: "Disconnect from these PCs?", yes: "Disconnect", no: "Stay", danger: true })) { closeSplit(); popEntry(); }
@@ -2502,8 +2648,9 @@ addEventListener("pagehide", () => {
 function onTrack(e) {
   S.ms.addTrack(e.track);
   // lowest render latency: no jitter smoothing, zero target playout delay.
-  try { e.receiver.jitterBufferTarget = 0; } catch { /* not supported */ }
-  if (e.track.kind === "video") { try { e.receiver.playoutDelayHint = 0; } catch { /* not supported */ } }
+  const even = e.track.kind === "video" && touchOnly ? 40 : 0; // on a phone the pointer is drawn here anyway, so an even picture is worth 40 ms
+  try { e.receiver.jitterBufferTarget = even; } catch { /* not supported */ }
+  if (e.track.kind === "video") { try { e.receiver.playoutDelayHint = even / 1000; } catch { /* not supported */ } }
   if (video.srcObject !== S.ms) {
     video.muted = true; video.srcObject = S.ms;
     video.play().then(() => { if (Prefs.get("audio")) tryUnmute(); }).catch(() => {});
@@ -2752,6 +2899,7 @@ function onCtl(m) {
     case "clip": // long text comes in parts
       S.clipParts += String(m.text ?? ""); if (m.more && S.clipParts.length < CLIP_MAX) break;
       onHostClip(S.clipParts, staleClip(m)); S.clipParts = ""; break;
+    case "typing": onTyping(m); break;
     case "clipset": S.clipSaid?.(m.ok !== false); break;
     case "clippic": case "clipfiles": Paste.theirs(m); break;
     case "shape": setCursorShape(m); break;
@@ -3068,8 +3216,24 @@ function placeRemoteCursor() {
 }
 
 // ================================================================ layout cache
+// What is shown follows zoom, which is where the picture should be: at once under a finger that moves it, softly
+// everywhere else. Everything is painted once per picture of this screen, however often fingers report.
+const cam = { s: 1, x: 0, y: 0, ease: 0, raf: 0, t: 0 };
+const calm = matchMedia("(prefers-reduced-motion:reduce)");
+function camPaint() { stage.style.transform = cam.s === 1 && !cam.x && !cam.y ? "" : `translate3d(${cam.x}px,${cam.y}px,0) scale(${cam.s})`; }
+function camSet() { cancelAnimationFrame(cam.raf); cam.raf = 0; cam.ease = 0; cam.s = zoom.s; cam.x = zoom.x; cam.y = zoom.y; clearTimeout(cam.rest); cam.rest = setTimeout(() => { if (!cam.raf) stage.style.willChange = ""; }, 400); camPaint(); } // drawn sharp again once it has come to rest, not between two movements
+function camStep(t) {
+  const dt = clamp(t - cam.t, 1, 50), k = 1 - Math.exp(-dt / (cam.ease || 60)); cam.t = t;
+  cam.s += (zoom.s - cam.s) * k; cam.x += (zoom.x - cam.x) * k; cam.y += (zoom.y - cam.y) * k;
+  if (Math.abs(zoom.x - cam.x) < .3 && Math.abs(zoom.y - cam.y) < .3 && Math.abs(zoom.s - cam.s) < .001) { camSet(); return; }
+  camPaint(); cam.raf = requestAnimationFrame(camStep);
+}
+function camGo() {
+  if (!cam.ease || calm.matches || document.hidden) { camSet(); return; }
+  if (!cam.raf) { cam.t = performance.now(); stage.style.willChange = "transform"; cam.raf = requestAnimationFrame(camStep); }
+}
 const L = { dirty: true, W: 0, H: 0, cr: { x: 0, y: 0, w: 1, h: 1 } };
-function invalidate() { L.dirty = true; }
+function invalidate() { L.dirty = true; cam.ease = 0; }
 function layout() {
   if (!L.dirty) return L;
   const W = stage.clientWidth || innerWidth, H = stage.clientHeight || innerHeight;
@@ -3091,7 +3255,7 @@ function layout() {
 const barOver = () => !S.kbOpen && Kb.h < 120 && (window.visualViewport?.scale || 1) < 1.01 ? Kb.h : 0;
 const footRoom = () => Math.max(edgeBounds().b - 8, Prefs.get("touch") === "direct" ? 28 : 14) + barOver();
 function toNorm(cx, cy) {
-  const { cr } = layout(), x = (cx - zoom.x) / zoom.s, y = (cy - zoom.y) / zoom.s;
+  const { cr } = layout(), x = (cx - cam.x) / cam.s, y = (cy - cam.y) / cam.s; // as it is on the screen right now
   return [clamp(Math.round((x - cr.x) / cr.w * 65535), 0, 65535), clamp(Math.round((y - cr.y) / cr.h * 65535), 0, 65535)];
 }
 // Their picture stays within the part of this screen that isn't covered by the keyboard, centered where it is smaller than that.
@@ -3109,19 +3273,19 @@ function applyZoom() {
     if (py > H - mb) zoom.y -= Math.min(mb, py - (H - mb)); else if (py < mt) zoom.y += Math.min(mt, mt - py);
   }
   if (Math.abs(zoom.x) < .01) zoom.x = 0; if (Math.abs(zoom.y) < .01) zoom.y = 0;
-  stage.style.transform = s === 1 && !zoom.x && !zoom.y ? "" : `translate(${zoom.x}px,${zoom.y}px) scale(${s})`;
+  camGo();
 }
 function resetZoom() { zoom.s = 1; zoom.x = zoom.y = 0; applyZoom(); placeRemoteCursor(); }
 function followCursor() {
   if (!remotePos.known) { applyZoom(); return; }
-  const { cr, W } = layout(), H = seenH(), mx = Math.min(72, W * .2), my = Math.min(72, H * .2);
+  const { cr, W } = layout(), H = seenH(), mx = W * .3, my = H * .3; // it begins to move early, so it never has to hurry
+  if (zoom.s > 1.01) cam.ease = 95;
   const px = (cr.x + remotePos.x * cr.w) * zoom.s + zoom.x, py = (cr.y + remotePos.y * cr.h) * zoom.s + zoom.y;
   if (px < mx) zoom.x += mx - px; else if (px > W - mx) zoom.x -= px - (W - mx);
   if (py < my) zoom.y += my - py; else if (py > H - my) zoom.y -= py - (H - my);
   applyZoom();
 }
-let glideT = 0;
-function glide(on = true) { clearTimeout(glideT); stage.style.transition = on ? "transform .22s cubic-bezier(.2,.8,.2,1)" : ""; if (on) glideT = setTimeout(() => { stage.style.transition = ""; }, 260); }
+function glide(on = true) { cam.ease = on ? 75 : 0; if (!on && cam.raf) { zoom.s = cam.s; zoom.x = cam.x; zoom.y = cam.y; camSet(); } } // a finger that comes down stops it where it is
 video.addEventListener("resize", () => { invalidate(); applyZoom(); placeRemoteCursor(); });
 
 // ================================================================ input encoding
@@ -3216,7 +3380,7 @@ function usedMods() { if (Kb.mods.size > Kb.lock.size) { Kb.mods = new Set(Kb.lo
 const LOCAL_SEL = "#bar,.panel,dialog,#xkeys,#fkeys,#overlay,input,textarea,select,button";
 const active = () => inSession && S.connected;
 addEventListener("keydown", (e) => {
-  if (!inSession || e.target.closest?.("dialog")) return;
+  if (!inSession || Drive.on || e.target.closest?.("dialog")) return;
   const inTerm = !!e.target.closest?.("#term");
   if (e.key === "Escape" && !inTerm) { Tip.hide(); if (closeChrome()) { e.preventDefault(); refocus(); return; } }
   if (e.ctrlKey && e.altKey && e.shiftKey && HK_BY_CODE[e.code] && !e.getModifierState?.("AltGraph")) { // AltGr types letters
@@ -3330,7 +3494,22 @@ function renderMods() { for (const b of $$("#xkeys [data-mod]")) { const m = b.d
 function resetKbd() { kbd.value = SENTINEL; Kb.prev = SENTINEL; Kb.caret = FILL; Kb.composing = false; try { kbd.setSelectionRange(FILL, FILL); } catch { /* not focused */ } }
 // Their cursor is somewhere else now: what was typed before must no longer be corrected.
 function newPlace() { if (S.kbOpen && Kb.prev !== SENTINEL) resetKbd(); }
+// After a tap the PC is asked whether that is a place to type. The browser still lets the keyboard open a moment later.
+// Apple's doesn't: there a button does it.
+const LATE_KB = !/iP(hone|ad|od)|Macintosh/.test(navigator.userAgent);
+function askTyping() {
+  if (!touchOnly || !Prefs.get("autoKb") || !S.info?.version || verLt(S.info.version, "0.6.0") || (S.kbOpen && !Kb.auto)) return;
+  ctl({ cmd: "typing?", id: (Kb.asked = (Kb.asked || 0) + 1) });
+}
+function onTyping(m) {
+  if (m.n !== Kb.asked || !active() || document.querySelector("dialog[open]")) return;
+  if (!m.on) { if (S.kbOpen && Kb.auto) kbd.blur(); return; }
+  if (S.kbOpen) return;
+  if (!LATE_KB) { notify("You can type here.", { ms: 4000, act: { text: "Open the keyboard", fn: () => { Kb.auto = true; kbd.focus({ preventScroll: true }); } } }); return; }
+  Kb.auto = true; kbd.focus({ preventScroll: true });
+}
 function toggleKbd() {
+  Kb.auto = false;
   if (document.activeElement === kbd) { kbd.blur(); return; }
   if (VK && touchOnly) VK.overlaysContent = true; // the keyboard slides over the picture; the picture moves, it doesn't shrink
   resetKbd(); kbd.focus({ preventScroll: true });
@@ -3561,6 +3740,16 @@ function fling(vx, vy) {
   };
   T.fling = requestAnimationFrame(step);
 }
+let padRaf = 0;
+function padMoved() { padRaf ||= requestAnimationFrame(() => { padRaf = 0; if (!inSession) return; followCursor(); placeRemoteCursor(); }); }
+// Letting go of a zoomed picture while it moves: it runs on a little and comes to rest.
+function coast(vx, vy) {
+  let last = now(); const step = () => {
+    const t = now(), dt = Math.min(50, t - last); last = t; if (!inSession || Math.hypot(vx, vy) < .02) { T.fling = 0; return; }
+    const x = zoom.x, y = zoom.y; zoom.x += vx * dt; zoom.y += vy * dt; cam.ease = 0; applyZoom(); if (zoom.x === x) vx = 0; if (zoom.y === y) vy = 0;
+    const f = Math.exp(-dt / 260); vx *= f; vy *= f; T.fling = requestAnimationFrame(step); };
+  T.fling = requestAnimationFrame(step);
+}
 const midOf = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 function setRemote(n) { remotePos.x = n[0] / 65535; remotePos.y = n[1] / 65535; remotePos.known = true; S.lastPadMove = now(); }
 // Where the pointer is shown here goes along with a click: a move can get lost on a busy line, a click can't.
@@ -3616,7 +3805,7 @@ session.addEventListener("touchmove", (e) => {
     remotePos.y = clamp(remotePos.y + dy * sp * acc / cr.h, 0, 1);
     remotePos.known = true; S.lastPadMove = now();
     sendAbs(Math.round(remotePos.x * 65535), Math.round(remotePos.y * 65535));
-    placeRemoteCursor(); followCursor();
+    padMoved();
   } else if (T.mode === "two" && T.pts.size === 2) {
     const [a, b] = T.pts.values(), dist = Math.hypot(a.x - b.x, a.y - b.y), m = midOf(a, b);
     if (!T.pinching && !T.scrolling && Math.abs(dist - T.pinch0) > 30) { T.pinching = T.moved = true; }
@@ -3624,7 +3813,8 @@ session.addEventListener("touchmove", (e) => {
       const ns = clamp(T.s0 * dist / T.pinch0, 1, 5);
       zoom.x = m.x - (T.lastMid.x - zoom.x) * ns / zoom.s;
       zoom.y = m.y - (T.lastMid.y - zoom.y) * ns / zoom.s;
-      zoom.s = ns; applyZoom(); placeRemoteCursor();
+      { const t = now(), dt = clamp(t - T.scrollT, 4, 60); T.scrollT = t; T.sx += ((m.x - T.lastMid.x) / dt - T.sx) * .3; T.sy += ((m.y - T.lastMid.y) / dt - T.sy) * .3; }
+      zoom.s = ns; cam.ease = 0; applyZoom(); placeRemoteCursor();
     } else {
       if (!T.scrolling && (Math.abs(m.y - T.mid0.y) > 8 || Math.abs(m.x - T.mid0.x) > 8)) T.scrolling = T.moved = true;
       if (T.scrolling) { const k = wheelGain(), t = now(), dt = clamp(t - T.scrollT, 4, 60), mx = m.x - T.lastMid.x, my = m.y - T.lastMid.y; T.scrollT = t;
@@ -3643,9 +3833,10 @@ function touchEnd(e) {
   if (e.cancelable) e.preventDefault();
   clearTimeout(T.holdT);
   if (T.pts.size) return;
-  const t = now(), mode = T.mode, ignore = T.ignore || T.noTap, scrolled = T.scrolling;
+  const t = now(), mode = T.mode, ignore = T.ignore || T.noTap, scrolled = T.scrolling, pinched = T.pinching;
   T.mode = null; T.ignore = T.noTap = T.pinching = T.scrolling = false; S.eatUntilUp = false;
   if (T.dragging) { T.dragging = false; sendButton(0, false); return; }
+  if (pinched && zoom.s > 1.01 && e.type !== "touchcancel" && active() && t - T.scrollT < 60 && Math.hypot(T.sx, T.sy) > .15 && !calm.matches) { coast(T.sx, T.sy); return; }
   if (scrolled && e.type !== "touchcancel" && active() && t - T.scrollT < 90 && Math.hypot(T.sx, T.sy) > .2) { fling(T.sx, T.sy); return; }
   if (ignore || e.type === "touchcancel" || !active()) return; // the system took the touch away: that was no tap
   if (mode === "three") { if (!T.moved && t - T.start3 < 400) toggleBar(); return; }
@@ -3658,7 +3849,7 @@ function touchEnd(e) {
   }
   if (mode === "one" && !T.moved && t - T.start < 300) {
     const pos = Prefs.get("touch") === "direct" ? T.tapPos : padPos();
-    newPlace(); sendButton(0, true, pos); sendButton(0, false, pos);
+    newPlace(); sendButton(0, true, pos); sendButton(0, false, pos); askTyping();
   }
 }
 session.addEventListener("touchend", touchEnd, { passive: false });
@@ -3687,7 +3878,7 @@ const Panels = {
     scheduleTuck();
   },
 };
-const PANEL_OPEN = { share: () => { mountChat($("shareChat"), S.host.id, S.host.name); if (S.theirs?.t === "clippic" && !S.theirs.url) Paste.pic(S.theirs).catch(() => {}); }, settings: () => renderMore(), files: () => Files.open() };
+const PANEL_OPEN = { share: () => { mountChat($("shareChat"), S.host.id, S.host.name); if (S.theirs?.t === "clippic" && !S.theirs.url) Paste.pic(S.theirs).catch(() => {}); }, settings: () => renderMore(), files: () => { const h = { ...S.host, online: true, info: S.info }; if (canFs(h)) { Panels.closeAll(); if (touchOnly) closeBar(); Drive.open(h); } else Files.open(); } };
 function closeChrome() {
   let did = false;
   if (Panels.any()) { Panels.closeAll(); did = true; }
@@ -4121,6 +4312,522 @@ function uploadFiles(files) {
   const dir = Files.uploadDir();
   Xfer.add(files.map((file) => ({ kind: "put", file, dir })));
 }
+// ================================================================ files, full screen
+// Opens from a PC's tile, without its screen, or during a session. It has a connection of its own, so a big file never
+// holds up the picture or the mouse. What the messages mean is in agent/fs.go.
+class FsLink {
+  constructor(h) { this.h = h; this.pc = this.dc = null; this.n = 0; this.reqs = new Map(); this.up = false; this.tries = 0; this.dead = false; this.waits = []; this.hist = []; this.on = () => {}; this.connect(); }
+  note(t) { this.hist.push(Math.round(now()) + " " + t); if (this.hist.length > 60) this.hist.shift(); }
+  // Resolves once it is connected, now or later. Rejects when it is given up.
+  ready() { if (this.up) return Promise.resolve(); if (this.dead) return Promise.reject(new Error(this.why || "Not connected")); return new Promise((ok, no) => this.waits.push([ok, no])); }
+  async connect() {
+    if (this.dead) return;
+    const gen = (this.gen = (this.gen || 0) + 1), live = () => gen === this.gen && !this.dead, h = this.h;
+    this.drop(); this.on("wait"); this.note("connect " + this.tries);
+    let sid, sidTok; const send = (data) => api("/api/client/send", { host: h.id, sid, sidTok, data }).catch(() => {});
+    const again = (why, final) => { if (!live()) return; this.note("again: " + why); this.gen++; this.drop(); if (sid) api("/api/client/send", { host: h.id, sid, sidTok, bye: true }).catch(() => {}); if (final || this.tries >= (this.was ? 9 : 1)) return this.end(why); this.t = setTimeout(() => this.connect(), Math.min(12000, 400 * 2 ** this.tries++)); };
+    try {
+      if (this.tries > 1) iceGot = null;
+      const [ice, c] = await Promise.all([getIce(), api("/api/client/connect", { host: h.id, opts: { files: true, late: true, again: this.was || undefined } })]);
+      sid = c.sid; sidTok = c.sidTok; if (!live()) { api("/api/client/send", { host: h.id, sid, sidTok, bye: true }).catch(() => {}); return; }
+      this.bye = () => api("/api/client/send", { host: h.id, sid, sidTok, bye: true }).catch(() => {});
+      const pc = (this.pc = new RTCPeerConnection({ iceServers: ice.iceServers || [], bundlePolicy: "max-bundle" }));
+      let answered; const said = new Promise((r) => (answered = r));
+      pc.onicecandidate = (e) => { if (e.candidate) said.then(() => live() && send({ type: "cand", c: e.candidate.toJSON() })); };
+      pc.ondatachannel = (e) => { if (e.channel.label !== "ctl") return; e.channel.onmessage = (m) => { let j; try { j = JSON.parse(m.data); } catch { return; } if (j.t === "bye") again(/person at the pc/i.test(j.reason) ? `The person at ${h.name} ended it.` : "The connection was closed.", /person at the pc/i.test(j.reason)); }; };
+      pc.onconnectionstatechange = () => {
+        if (!live()) return; const st = pc.connectionState; this.note(st);
+        if (st === "failed" || st === "closed") again("The connection dropped.");
+        else if (st === "disconnected") { this.on("wait"); this.lost = setTimeout(() => live() && pc.connectionState !== "connected" && again("The connection dropped."), 5000); }
+        else if (st === "connected") { clearTimeout(this.lost); if (this.dc) { if (this.up) this.on("up"); return; }
+          const dc = (this.dc = pc.createDataChannel("fs", { ordered: true })); dc.binaryType = "arraybuffer"; dc.bufferedAmountLowThreshold = 128 << 10; this.ahead = 256 << 10; this.upN = this.upO = this.upT = 0;
+          dc.onopen = () => { if (!live()) return; this.note("open"); this.up = this.was = true; this.tries = 0; for (const [ok] of this.waits.splice(0)) ok(); this.on("up"); };
+          dc.onclose = () => again("The connection dropped.");
+          dc.onmessage = (e) => { if (live()) safely("files", () => this.take(e.data)); };
+        }
+      };
+      let end = now() + 10000, offer = false;
+      while (live() && !this.up) {
+        if (now() > end) return again(offer ? `Couldn't find a network path to ${h.name}.` : `${h.name} didn't answer. It may be asleep, turned off, or offline.`);
+        const r = await api("/api/client/poll", { sid, sidTok });
+        if (!live()) return;
+        for (const { data: d } of r.msgs || []) {
+          this.note("got " + d?.type); if (d?.type === "offer") { offer = true; end = now() + 20000; await pc.setRemoteDescription(d); lateCands(pc); await pc.setLocalDescription(await pc.createAnswer()); send({ type: "answer", sdp: pc.localDescription.sdp }).then(answered); }
+          else if (d?.type === "cand") lateCand(pc, d);
+          else if (d?.type === "error") return again(d.msg, d.final);
+        }
+        if (!offer) await sleep(60);
+      }
+    } catch (e) {
+      if (!live() || e.code === "auth") return;
+      again(e.status === 409 ? `${h.name} is offline.` : e.code === "net" ? NET_MSG : e.message, e.status === 409 && !this.was);
+    }
+  }
+  drop() {
+    clearTimeout(this.t); clearTimeout(this.lost); this.up = false; const pc = this.pc; this.pc = this.dc = null;
+    if (pc) { pc.onconnectionstatechange = pc.ondatachannel = pc.onicecandidate = null; try { pc.close(); } catch { /* gone */ } }
+    const rs = [...this.reqs.values()]; this.reqs.clear(); for (const r of rs) r.no(Object.assign(new Error("The connection dropped."), { code: "gone" }));
+  }
+  end(why) { this.dead = true; this.why = why; this.drop(); for (const [, no] of this.waits.splice(0)) no(new Error(why)); this.on("end", why); }
+  close() { if (this.dead) return; this.bye?.(); this.dead = true; this.gen++; this.why = "Closed"; this.drop(); for (const [, no] of this.waits.splice(0)) no(new Error("Closed")); }
+  take(d) {
+    if (typeof d !== "string") { const r = this.reqs.get(new DataView(d).getUint32(0, true)); r?.data?.(d.slice(4)); return; }
+    const m = JSON.parse(d), r = this.reqs.get(m.id); if (!r) return;
+    if (m.err) { this.reqs.delete(m.id); r.no(new Error(m.err)); return; }
+    try { if (r.msg?.(m) === false || r.until(m)) { this.reqs.delete(m.id); r.ok(m); } } catch (e) { this.reqs.delete(m.id); r.no(e); }
+  }
+  // One request. until says which answer is the last one; msg and data see everything that comes in between.
+  async ask(op, args = {}, { until = () => true, msg, data, signal, id } = {}) {
+    await this.ready(); if (signal?.aborted) throw Object.assign(new Error("Stopped"), { name: "AbortError" });
+    id ||= ++this.n;
+    return new Promise((ok, no) => {
+      const stop = () => { if (this.reqs.delete(id)) { this.say({ id, op: "stop" }); no(Object.assign(new Error("Stopped"), { name: "AbortError" })); } };
+      signal?.addEventListener("abort", stop, { once: true });
+      this.reqs.set(id, { ok: (v) => { signal?.removeEventListener("abort", stop); ok(v); }, no: (e) => { signal?.removeEventListener("abort", stop); no(e); }, until, msg, data });
+      this.say({ id, op, ...args });
+    });
+  }
+  say(o) { if (this.dc?.readyState === "open") this.dc.send(JSON.stringify(o)); }
+  // A whole answer with bytes in it, as one Blob.
+  async blob(op, args, type, signal, got) {
+    const parts = []; let n = 0, head = null;
+    await this.ask(op, args, { signal, until: (m) => m.end, msg: (m) => { head ||= m; }, data: (b) => { parts.push(b); got?.((n += b.byteLength), head); } });
+    return Object.assign(new Blob(parts, { type }), { head });
+  }
+}
+const KIND = (() => { const m = {}; for (const [k, l] of Object.entries({
+  pic: "jpg jpeg jfif png gif", web: "webp avif bmp svg ico", heic: "heic heif tif tiff", vid: "mp4 m4v mov webm mkv avi wmv 3gp", aud: "mp3 m4a aac wav ogg oga opus flac wma", pdf: "pdf",
+  txt: "txt log md csv tsv json xml yml yaml ini cfg conf toml bat cmd ps1 sh py js ts css html htm c h cpp cs go rs java php sql srt vtt reg url nfo gitignore env service", doc: "doc docx odt rtf xls xlsx ods ppt pptx odp", zip: "zip 7z rar gz tgz xz tar iso cab" })) for (const x of l.split(" ")) m[x] = k; return m; })();
+const extOf = (n) => { const i = n.lastIndexOf("."); return i > 0 ? n.slice(i + 1).toLowerCase() : ""; };
+const kindOf = (e) => e.d ? "dir" : KIND[extOf(e.n)] || "";
+const MIME = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/mp4", webm: "video/webm", mkv: "video/x-matroska", "3gp": "video/3gpp", mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", flac: "audio/flac", webp: "image/webp", avif: "image/avif", bmp: "image/bmp", svg: "image/svg+xml", ico: "image/x-icon", gif: "image/gif", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", pdf: "application/pdf" };
+const canFs = (h) => h?.online && !!h.info?.version && !verLt(h.info.version, "0.6.0");
+const isStop = (e) => e?.name === "AbortError";
+const dirOf = (p) => { const i = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\")); return i < 0 ? p : p.slice(0, i) || "/"; };
+
+const Drive = {
+  h: null, link: null, path: null, list: [], shown: [], pick: new Set(), trail: [], at: 0, places: null, ctl: null, thumbs: new Map(), top: new Map(), q: "",
+  get on() { return $("drive").open; },
+  open(h) {
+    if (!canFs(h)) { notify(h.online === false ? offlineReason(h.name) : `${h.name} needs version 0.6.0 for this. It updates by itself when nobody is connected.`, { level: "warn", ms: 6000 }); return; }
+    if (this.on) return;
+    if (this.h?.id !== h.id) { this.forget(); this.h = { id: h.id, name: h.name || h.id, os: h.info?.os }; }
+    releaseInputs(); $("drive").append($("dx")); $("drive").showModal(); $("dmain").focus({ preventScroll: true }); if (!PANE) pushEntry({ nr: 3 }, inSession ? "#host=" + encodeURIComponent(h.id) : "#files=" + encodeURIComponent(h.id));
+    this.hook(); this.go(this.path || "", { keep: true });
+  },
+  hook() {
+    if (!this.link || this.link.dead) this.link = new FsLink(this.h);
+    this.link.on = (st, why) => {
+      if (this.on) { $("dline").hidden = st !== "wait"; if (st === "end") this.say(why, true); }
+      if (st === "end") { DX.lost(why); }
+    };
+    $("dline").hidden = this.link.up;
+  },
+  forget() { this.ctl?.abort(); if (this.link && !DX.busy(this.link)) this.link.close(); this.link = null; this.path = null; this.places = null; this.trail = []; this.pick.clear(); this.top.clear(); for (const u of this.thumbs.values()) if (typeof u === "string") URL.revokeObjectURL(u); this.thumbs.clear(); },
+  // The X, or Back at the very beginning. What is still on its way goes on.
+  closed() {
+    View.close(); this.menu(); this.endFind(); this.ctl?.abort(); document.body.append($("dx"));
+    if (!DX.busy(this.link)) { clearTimeout(this.idle); this.idle = setTimeout(() => { if (!this.on && !DX.busy(this.link)) this.forget(); }, 45000); }
+    if (!inSession && !PANE) popEntry(); else if (history.state?.nr === 3) history.replaceState({ nr: 1 }, "");
+    refocus();
+  },
+  close() { if (this.on) $("drive").close(); },
+  // Back goes one step back in here. False: there was none, and it closed.
+  back() {
+    if (View.on) { View.close(); return true; }
+    if (!$("dmenu").hidden) { this.menu(); return true; }
+    if (this.pick.size) { this.pickNone(); return true; }
+    if (!$("dq").hidden) { this.endFind(); this.go(this.path, { keep: true }); return true; }
+    const p = this.trail.pop(); if (p !== undefined) { this.go(p, { keep: true }); return true; }
+    if (this.path) { this.go("", { keep: true }); return true; }
+    this.close(); return false;
+  },
+  say(text, bad) { const b = el("div", { class: "dhint" + (bad ? " bad" : ""), role: bad ? "alert" : null, text }); if (bad) b.append(el("br"), el("button", { type: "button", class: "btn", text: "Try again", on: { click: () => { this.hook(); this.go(this.path || "", { keep: true }); } } })); $("dmain").replaceChildren(b); },
+  async go(path, { keep = false } = {}) {
+    this.ctl?.abort(); const ctl = (this.ctl = new AbortController());
+    if (this.path !== null && !this.q) this.top.set(this.path, $("dmain").scrollTop);
+    if (!keep && this.path !== null && this.path !== path) this.trail.push(this.path);
+    this.pickNone(); this.menu(); if (!$("dq").hidden) this.endFind();
+    this.path = path; this.head();
+    const slow = setTimeout(() => { if (this.ctl === ctl) this.say(this.link?.up ? "Opening…" : `Connecting to ${this.h.name}…`); }, this.list.length || this.places ? 350 : 0);
+    try {
+      if (!path) {
+        if (this.places) this.drawPlaces(); // at once, and then as it is now
+        this.places = (await this.link.ask("places", {}, { signal: ctl.signal })).places; this.drawPlaces(); this.side();
+      } else {
+        if (!this.places) this.link.ask("places").then((m) => { this.places = m.places; if (this.on) { this.side(); this.head(); } }, () => {});
+        const all = []; let last;
+        last = await this.link.ask("ls", { path }, { signal: ctl.signal, until: (m) => !m.more, msg: (m) => { all.push(...m.list); } });
+        this.path = last.path; this.parent = last.parent; this.cut = last.cut; this.list = all; this.head(); this.draw(true);
+      }
+      $("dmain").scrollTop = keep ? this.top.get(this.path) || 0 : 0;
+    } catch (e) {
+      if (isStop(e) || this.ctl !== ctl) return;
+      if (e.code === "gone") { try { await this.link.ready(); if (this.ctl === ctl) this.go(path, { keep: true }); } catch { /* it says so itself */ } return; }
+      if (!this.link.dead) this.say(e.message, true);
+    } finally { clearTimeout(slow); }
+  },
+  head() {
+    const p = this.path, sep = p?.startsWith("/") ? "/" : "\\", here = this.places?.filter((x) => p && (p === x.path || p.startsWith(x.path.replace(/[\\/]$/, "") + sep))).sort((a, b) => b.path.length - a.path.length)[0];
+    const parts = [[this.h.name, ""]];
+    if (p) {
+      let acc = here ? here.path : sep === "/" ? "/" : ""; if (here) parts.push([here.name, here.path]); else if (acc) parts.push(["/", "/"]);
+      for (const s of p.slice(here ? here.path.length : 0).split(sep).filter(Boolean)) { acc = acc ? acc.replace(/[\\/]$/, "") + sep + s : s + sep; parts.push([s, acc]); }
+    }
+    $("dtitle").replaceChildren(p ? parts.at(-1)[0] : `Files on ${this.h.name}`);
+    $("dcrumb").replaceChildren(...parts.flatMap(([t, to], i) => [i ? icon("chev") : "", el("button", { type: "button", text: t, "aria-current": i === parts.length - 1 ? "location" : null, on: { click: () => this.go(to) } })]));
+    $("dcrumb").hidden = !p; $("dcrumb").scrollLeft = 1e5;
+    $("dback").hidden = !p; $("dfind").hidden = $("dopt").hidden = !p; $("dadd").hidden = !p || !!this.pick.size;
+    for (const b of $("dside").children) b.toggleAttribute("aria-current", b.dataset.p === (here?.path || ""));
+  },
+  ICON: { home: "folder", desktop: "monitor", documents: "text", downloads: "download", pictures: "camera", music: "volume", videos: "play", drive: "drive" },
+  side() { $("dside").replaceChildren(...(this.places || []).map((x) => el("button", { type: "button", "data-p": x.path, on: { click: () => this.go(x.path) } }, icon(this.ICON[x.kind] || "folder"), el("span", { text: x.name })))); this.head(); },
+  drawPlaces() {
+    const one = (x) => {
+      const used = x.total ? (1 - x.free / x.total) * 100 : 0;
+      return el("button", { type: "button", class: "dplace" + (x.kind === "drive" ? " drv" : "") + (used > 92 ? " full" : ""), on: { click: () => this.go(x.path) } }, icon(this.ICON[x.kind] || "folder"), el("span", { text: x.name }),
+        x.total ? el("i", { style: `--v:${used.toFixed(1)}%` }) : null, x.total ? el("small", { text: `${fmtSize(x.free)} free of ${fmtSize(x.total)}` }) : null);
+    };
+    const f = this.places.filter((x) => x.kind !== "drive"), d = this.places.filter((x) => x.kind === "drive");
+    this.list = this.shown = [];
+    $("dmain").replaceChildren(el("div", { class: "dplaces" }, ...f.map(one)), d.length ? el("h3", { text: "Drives" }) : "", el("div", { class: "dplaces" }, ...d.map(one)));
+  },
+  opt() { // how this folder is shown: what was chosen for it, or what suits it
+    const k = this.path === this.places?.find((x) => x.kind === "downloads")?.path ? "dl" : "all", fs = this.list.filter((e) => !e.d), pics = fs.filter((e) => /^(pic|web|vid|heic)$/.test(kindOf(e))).length;
+    return { by: Store.get("dby:" + k, k === "dl" ? "m" : "n"), k, grid: Store.get("dgrid", "auto") === "auto" ? pics > 3 && pics >= fs.length * .6 : Store.get("dgrid") === "yes", hid: Store.get("dhid", false) };
+  },
+  draw(fresh) {
+    const o = this.opt(), box = $("dmain"), cmp = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare;
+    const by = { n: (a, b) => cmp(a.n, b.n), m: (a, b) => (b.m || 0) - (a.m || 0), s: (a, b) => (b.s || 0) - (a.s || 0) }[o.by];
+    this.shown = this.list.filter((e) => o.hid || !e.h); if (!this.q) this.shown.sort((a, b) => (b.d ? 1 : 0) - (a.d ? 1 : 0) || by(a, b) || cmp(a.n, b.n));
+    if (fresh) this.eye?.disconnect(); this.grow = null;
+    if (!this.shown.length) { box.replaceChildren(el("div", { class: "dhint", text: this.q ? "Nothing found." : this.list.length ? "Only hidden files are in here." : "This folder is empty." })); return; }
+    const dirs = o.grid ? this.shown.filter((e) => e.d) : [], rest = o.grid ? this.shown.filter((e) => !e.d) : this.shown;
+    const L = el("div", { class: "dlist", role: "listbox", "aria-multiselectable": "true" }), G = o.grid ? el("div", { class: "dgrid", role: "listbox", "aria-multiselectable": "true" }) : L, end = el("div");
+    this.eye = new IntersectionObserver((es) => { for (const e of es) if (e.target === end) { if (e.isIntersecting) more(); } else this.see(e.target, e.isIntersecting); }, { root: box, rootMargin: "500px" });
+    this.grow = o.grid ? null : (es) => { rest.push(...es); if (this.shown !== rest) this.shown.push(...es); if (i < 240) more(); else this.eye.observe(end); };
+    let i = 0; const more = () => { const f = document.createDocumentFragment(), to = Math.min(rest.length, i + 240); for (; i < to; i++) f.append(this.row(rest[i], o.grid)); G.append(f); if (i >= rest.length) this.eye.unobserve(end); };
+    for (const d of dirs) L.append(this.row(d)); more();
+    box.replaceChildren(...(o.grid ? [dirs.length ? L : "", G] : [L]), end, this.cut ? el("p", { class: "dhint", text: this.q ? "There may be more. Add another word to narrow it down." : `Only the first ${this.list.length.toLocaleString()} are listed.` }) : "");
+    if (i < rest.length) this.eye.observe(end);
+  },
+  full(e) { return e.p || this.path.replace(/[\\/]$/, "") + (this.path.startsWith("/") ? "/" : "\\") + e.n; },
+  badge(e) { const k = kindOf(e), x = extOf(e.n); return el("span", { class: "dth" + (e.d ? " dir" : "") }, e.d ? icon("folder") : k === "vid" ? icon("play") : k === "aud" ? icon("volume") : x && x.length < 5 ? el("b", { text: x }) : icon("file")); },
+  row(e, grid) {
+    const k = kindOf(e), b = el("button", { type: "button", class: "drow" + (/^(pic|web)$/.test(k) ? " pic" : k === "vid" ? " vid" : ""), role: "option", "aria-selected": String(this.pick.has(e)), title: grid ? e.n : null }, this.badge(e),
+      el("span", { class: "dn" }, e.n, el("small", { text: [e.d ? "" : fmtSize(e.s || 0), fmtDate(e.m), e.c ? "in the cloud" : "", this.q && e.p ? dirOf(e.p) : ""].filter(Boolean).join(" · ") })), el("span", { class: "dck", "aria-hidden": "true" }, icon("ok", "sm")));
+    b.entry = e; if (k === "pic" && !e.c) this.eye.observe(b);
+    return b;
+  },
+  // Small pictures are asked for when their row comes into view, and not any more when it left before its turn.
+  see(b, on) {
+    const e = b.entry, key = this.full(e) + "|" + e.m, had = this.thumbs.get(key);
+    if (typeof had === "string") { if (on && !b.querySelector("img")) b.firstChild.append(el("img", { src: had, alt: "" })); return; }
+    if (!on) { b.near = false; had?.abort?.(); return; }
+    b.near = true; if (had && !had.signal?.aborted) return; // left and came back before its turn: it is asked for again
+    const c = new AbortController(), mine = () => this.thumbs.get(key) === c; this.thumbs.set(key, c);
+    this.queue(async () => {
+      if (c.signal.aborted) { if (mine()) this.thumbs.delete(key); return; }
+      try {
+        const u = URL.createObjectURL(await this.link.blob("view", { path: this.full(e), px: devicePixelRatio > 1.5 || $("dmain").querySelector(".dgrid") ? 320 : 160 }, "image/jpeg", c.signal));
+        this.thumbs.set(key, u); if (b.isConnected && !b.querySelector("img")) b.firstChild.append(el("img", { src: u, alt: "" }));
+        if (this.thumbs.size > 1500) { const [k, v] = this.thumbs.entries().next().value; this.thumbs.delete(k); if (typeof v === "string") URL.revokeObjectURL(v); }
+      } catch (x) { if (!mine()) return; if (!isStop(x) && x.code !== "gone") { this.thumbs.set(key, {}); return; } this.thumbs.delete(key); if (x.code === "gone") this.link?.ready().then(() => { if (b.isConnected && b.near) this.see(b, true); }, () => {}); }
+    });
+  },
+  tq: [], busy: 0,
+  queue(f) { this.tq.push(f); const run = () => { while (this.busy < 4 && this.tq.length) { this.busy++; this.tq.shift()().finally(() => { this.busy--; run(); }); } }; run(); },
+  // ---- picking
+  toggle(b) { const e = b.entry; if (this.pick.has(e)) this.pick.delete(e); else this.pick.add(e); b.setAttribute("aria-selected", String(this.pick.has(e))); this.bar(); },
+  pickNone() { if (!this.pick.size) return; this.pick.clear(); for (const b of $("dmain").querySelectorAll('[aria-selected="true"]')) b.setAttribute("aria-selected", "false"); this.bar(); },
+  bar() {
+    const n = this.pick.size, s = $("dsel"); s.hidden = !n; $("dmain").classList.toggle("picking", !!n); $("dadd").hidden = !!n || !this.path; if (!n) return;
+    const size = [...this.pick].reduce((a, e) => a + (e.s || 0), 0), dirs = [...this.pick].some((e) => e.d), b = (ic, t, fn, cls = "") => el("button", { type: "button", class: "btn " + cls, "aria-label": t, "data-tip": t, on: { click: fn } }, icon(ic));
+    s.replaceChildren(b("x", "Pick nothing", () => this.pickNone(), "ibtn ghost"), el("span", { text: `${n} picked${dirs || !size ? "" : ", " + fmtSize(size)}` }),
+      n < this.shown.length ? el("button", { type: "button", class: "linkbtn", text: "All", on: { click: () => { for (const e of this.shown) this.pick.add(e); for (const r of $("dmain").querySelectorAll(".drow")) r.setAttribute("aria-selected", "true"); this.bar(); } } }) : "",
+      n === 1 ? b("pen", "Rename", () => this.rename([...this.pick][0]), "ibtn") : "", b("trash", "Delete", () => this.del([...this.pick]), "ibtn danger"),
+      el("button", { type: "button", class: "btn pri", "aria-label": "Download", on: { click: () => { this.get([...this.pick]); this.pickNone(); } } }, icon("download"), el("span", { text: "Get" })));
+  },
+  get(es) {
+    if (es.length === 1 && !es[0].d) return DX.get(this.h, this.link, this.full(es[0]), es[0].n, es[0].s || 0);
+    if (es.length <= 5 && es.every((e) => !e.d)) { for (const e of es) DX.get(this.h, this.link, this.full(e), e.n, e.s || 0); return; }
+    DX.zip(this.h, this.link, es.map((e) => this.full(e)), es.length === 1 ? es[0].n : baseName(this.path.replace(/\//g, "\\")) || "Files", es.every((e) => !e.d) ? es.reduce((a, e) => a + (e.s || 0), 0) : 0);
+  },
+  async act(op, args, done) { try { await this.link.ask(op, args); if (done) notify(done); return true; } catch (e) { if (!isStop(e)) notify(e.message, { level: "error", ms: 6000 }); return false; } },
+  async rename(e) {
+    const v = await askText({ title: `Rename ${e.n}`, label: "New name", value: e.n, ok: "Rename", max: 180, stem: !e.d }); if (!v || v === e.n) return;
+    if (await this.act("ren", { path: this.full(e), name: v })) this.go(this.path, { keep: true });
+  },
+  async del(es) {
+    const lin = this.h.os === "linux", what = es.length === 1 ? es[0].n : `${es.length} things`;
+    if (!(await ask({ msg: `Delete ${what} on ${this.h.name}? ${es.length === 1 ? "It goes" : "They go"} to its ${lin ? "trash" : "Recycle Bin"}.`, yes: "Delete", danger: true }))) return false;
+    if (!(await this.act("del", { paths: es.map((e) => this.full(e)) }, `Moved ${what} to the ${lin ? "trash" : "Recycle Bin"}`))) return false;
+    if (this.q) { this.list = this.list.filter((e) => !es.includes(e)); this.pickNone(); this.draw(true); } else await this.go(this.path, { keep: true }); return true;
+  },
+  async mkdir() { const v = await askText({ title: "New folder", label: "Name", value: "New folder", ok: "Create", max: 180 }); if (v && await this.act("mkdir", { path: this.path, name: v })) this.go(this.path, { keep: true }); },
+  // ---- menus
+  menu(items, top) {
+    const m = $("dmenu"); if (!items || !m.hidden) { m.hidden = true; m.replaceChildren(); return; }
+    m.classList.toggle("top", !!top);
+    m.replaceChildren(...items.filter(Boolean).map(([ic, t, fn, on]) => el("button", { type: "button", role: on === undefined ? "menuitem" : "menuitemradio", "aria-checked": on === undefined ? null : String(!!on), on: { click: () => { this.menu(); fn(); } } }, icon(on ? "ok" : ic), el("span", { text: t }))));
+    m.hidden = false; m.firstChild.focus({ preventScroll: true });
+  },
+  addMenu() { this.menu([["upload", "Send files", () => $("dfiles").click()], "webkitdirectory" in HTMLInputElement.prototype && !touchOnly && ["folder", "Send a folder", () => $("dfolder").click()], ["plus", "New folder", () => this.mkdir()]]); },
+  optMenu() {
+    const o = this.opt(), by = (v) => () => { Store.set("dby:" + o.k, v); this.draw(true); }, g = (v) => () => { Store.set("dgrid", v); this.draw(true); };
+    this.menu([["text", "By name", by("n"), o.by === "n"], ["refresh", "Newest first", by("m"), o.by === "m"], ["pulse", "Biggest first", by("s"), o.by === "s"], o.grid ? ["list", "Show as a list", g("no")] : ["grid", "Show as pictures", g("yes")],
+      ["eye", o.hid ? "Hide hidden files" : "Show hidden files", () => { Store.set("dhid", !o.hid); this.draw(true); }], ["ok", "Pick several", () => { $("dmain").classList.add("picking"); this.only = true; }], ["refresh", "Look again", () => this.go(this.path, { keep: true })]], true);
+  },
+  // ---- search
+  find() { $("dtitle").hidden = $("dfind").hidden = true; $("dq").hidden = false; $("dq").value = ""; $("dq").focus(); },
+  endFind() { if ($("dq").hidden) return; clearTimeout(this.ft); $("dq").hidden = true; $("dtitle").hidden = false; $("dfind").hidden = !this.path; this.q = ""; $("dline").hidden = !!this.link?.up; },
+  async search() {
+    const q = $("dq").value.trim(); this.ctl?.abort(); this.q = q; const ctl = (this.ctl = new AbortController());
+    if (q.length < 2) { $("dline").hidden = true; if (!q) { this.q = ""; this.go(this.path, { keep: true }).then(() => 0); $("dtitle").hidden = $("dfind").hidden = true; $("dq").hidden = false; } return; }
+    this.list = []; this.cut = 0; this.grow = null; $("dline").hidden = false; this.say("Looking…"); let t = 0;
+    try {
+      await this.link.ask("find", { path: this.path, q }, { signal: ctl.signal, until: (m) => !m.more, msg: (m) => { this.list.push(...m.list); this.cut = m.cut; if (this.grow && !m.cut) { const es = m.list.filter((e) => !e.h); if (es.length) this.grow(es); } else if (now() - t > 250 || !m.more) { t = now(); this.draw(true); } } });
+    } catch (e) { if (!isStop(e)) this.say(e.message, true); }
+    finally { if (this.ctl === ctl) $("dline").hidden = true; }
+  },
+  send(files) { if (!files.length) return; const dir = this.path; for (const f of files) DX.put(this.h, this.link, dir, f, f.webkitRelativePath || f.name); },
+};
+{
+  const m = $("dmain"); let hold = 0, held = false, sx = 0, sy = 0;
+  m.addEventListener("click", (e) => {
+    const b = e.target.closest(".drow"); if (!b) return; if (held) { held = false; return; }
+    if (Drive.pick.size || Drive.only || e.ctrlKey || e.metaKey || e.target.closest(".dck")) { Drive.only = false; Drive.toggle(b); return; }
+    if (b.entry.d) Drive.go(Drive.full(b.entry)); else View.open(b.entry);
+  });
+  m.addEventListener("pointerdown", (e) => { held = false; const b = e.target.closest(".drow"); if (!b || e.button) return; sx = e.clientX; sy = e.clientY; clearTimeout(hold); hold = setTimeout(() => { held = true; navigator.vibrate?.(15); Drive.toggle(b); }, 450); });
+  m.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 8) clearTimeout(hold); });
+  for (const t of ["pointerup", "pointercancel", "pointerleave"]) m.addEventListener(t, () => clearTimeout(hold)); m.addEventListener("scroll", () => clearTimeout(hold), { passive: true });
+  m.addEventListener("contextmenu", (e) => { const b = e.target.closest(".drow"); if (!b) return; e.preventDefault(); if (e.pointerType !== "touch" && !Drive.pick.has(b.entry)) Drive.toggle(b); });
+  m.addEventListener("keydown", (e) => { const b = e.target.closest?.(".drow"); if (!b) return; const n = { ArrowDown: b.nextElementSibling, ArrowUp: b.previousElementSibling, ArrowRight: b.nextElementSibling, ArrowLeft: b.previousElementSibling }[e.key]; if (n) { e.preventDefault(); n.focus(); } else if (e.key === " ") { e.preventDefault(); Drive.toggle(b); } else if (e.key === "Delete") { if (!Drive.pick.size) Drive.toggle(b); Drive.del([...Drive.pick]); } else if (e.key === "F2") { e.preventDefault(); Drive.rename(b.entry); } });
+  m.addEventListener("pointerdown", () => { if (!$("dmenu").hidden) Drive.menu(); }, true);
+  const d = $("drive"); let depth = 0;
+  d.addEventListener("cancel", (e) => { if (e.target !== d) return; e.preventDefault(); if (View.on) View.close(); else if (!$("dmenu").hidden) Drive.menu(); else if (Drive.pick.size) Drive.pickNone(); else Drive.close(); });
+  d.addEventListener("close", (e) => { if (e.target === d) Drive.closed(); });
+  d.addEventListener("keydown", (e) => { if (e.key === "Backspace" && !e.target.closest("input") && !View.on) { e.preventDefault(); Drive.back(); } if ((e.ctrlKey || e.metaKey) && e.key === "f" && Drive.path) { e.preventDefault(); Drive.find(); } });
+  d.addEventListener("dragenter", (e) => { if (!Drive.path || !hasFiles(e)) return; e.preventDefault(); depth++; d.classList.add("drop"); });
+  d.addEventListener("dragover", (e) => { if (Drive.path && hasFiles(e)) e.preventDefault(); });
+  d.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; d.classList.remove("drop"); } });
+  d.addEventListener("drop", async (e) => {
+    if (!hasFiles(e)) return; e.preventDefault(); depth = 0; d.classList.remove("drop"); if (!Drive.path) return;
+    const dir = Drive.path, ents = [...e.dataTransfer.items].map((i) => i.webkitGetAsEntry?.()), plain = [...e.dataTransfer.files]; // both have to be taken now, they are gone later
+    if (!ents.some((x) => x?.isDirectory)) return Drive.send(plain);
+    const walk = async (x, at) => { if (x.isFile) { const f = await new Promise((ok, no) => x.file(ok, no)); DX.put(Drive.h, Drive.link, dir, f, at + f.name); } else { const r = x.createReader(); for (;;) { const l = await new Promise((ok, no) => r.readEntries(ok, no)); if (!l.length) break; for (const y of l) await walk(y, at + x.name + "/"); } } };
+    for (const x of ents) if (x) try { await walk(x, ""); } catch { notify(`Couldn't read ${x.name} on this device.`, { level: "error" }); }
+  });
+  $("dback").addEventListener("click", () => Drive.back()); $("dclose").addEventListener("click", () => Drive.close());
+  $("dadd").addEventListener("click", () => Drive.addMenu()); $("dopt").addEventListener("click", () => Drive.optMenu()); $("dfind").addEventListener("click", () => Drive.find());
+  $("dq").addEventListener("input", () => { clearTimeout(Drive.ft); Drive.ft = setTimeout(() => Drive.search(), 350); }); $("dq").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); Drive.endFind(); Drive.go(Drive.path, { keep: true }); } });
+  for (const id of ["dfiles", "dfolder"]) $(id).addEventListener("change", () => { Drive.send([...$(id).files]); $(id).value = ""; });
+}
+
+// ---------------------------------------------------------------- one file, large
+const View = {
+  list: [], i: 0, cur: null, pages: new Map(), z: { s: 1, x: 0, y: 0 },
+  get on() { return !$("dview").hidden; },
+  open(e) {
+    this.list = Drive.shown.filter((x) => !x.d); this.i = this.list.indexOf(e); this.z = { s: 1, x: 0, y: 0 };
+    const v = $("dview"), b = (ic, t, fn, cls = "") => el("button", { type: "button", class: "btn ibtn " + cls, "aria-label": t, on: { click: fn } }, icon(ic));
+    v.replaceChildren(el("div", { id: "dvstage" }), el("header", { class: "dtop" }, b("x", "Close", () => this.close()), el("h2", { id: "dvname" }), b("trash", "Delete", async () => { const x = this.list[this.i]; if (await Drive.del([x])) { this.list.splice(this.i, 1); if (!this.list.length) return this.close(); this.i = Math.min(this.i, this.list.length - 1); this.z = { s: 1, x: 0, y: 0 }; this.clear(); this.show(); } }), b("download", "Download", () => Drive.get([this.list[this.i]]))),
+      el("button", { type: "button", class: "dvarr l", "aria-label": "Previous", on: { click: () => this.step(-1) } }, icon("chev")), el("button", { type: "button", class: "dvarr r", "aria-label": "Next", on: { click: () => this.step(1) } }, icon("chev")), el("span"), el("footer", { id: "dvfoot" }));
+    v.classList.remove("bare"); v.hidden = false; this.back = document.activeElement; v.querySelector("button").focus({ preventScroll: true }); this.show();
+  },
+  close() { if (!this.on) return; this.clear(); $("dview").hidden = true; $("dview").replaceChildren(); const e = this.list[this.i], r = [...$("dmain").querySelectorAll(".drow")].find((x) => x.entry === e); r?.scrollIntoView({ block: "nearest" }); (r || this.back)?.focus?.({ preventScroll: true }); },
+  clear() { for (const p of this.pages.values()) this.kill(p); this.pages.clear(); },
+  kill(p) { p.ctl.abort(); for (const m of p.el.querySelectorAll("video,audio")) { m.pause(); m.removeAttribute("src"); m.load(); } for (const u of p.urls) URL.revokeObjectURL(u); Stream.drop(p.key); p.el.remove(); },
+  show() {
+    const e = this.list[this.i]; $("dvname").replaceChildren(e.n, el("small", { text: [fmtSize(e.s || 0), fmtDate(e.m)].filter(Boolean).join(" · ") }));
+    $("dvfoot").textContent = this.list.length > 1 && !/^(vid|aud)$/.test(kindOf(e)) ? `${this.i + 1} of ${this.list.length}` : "";
+    $("dview").querySelector(".l").style.visibility = this.i ? "" : "hidden"; $("dview").querySelector(".r").style.visibility = this.i < this.list.length - 1 ? "" : "hidden";
+    for (const [k, p] of this.pages) if (Math.abs(k - this.i) > 1) { this.kill(p); this.pages.delete(k); }
+    for (const [k, p] of this.pages) if (k !== this.i) for (const m of p.el.querySelectorAll("video,audio")) m.pause();
+    this.page(this.i); this.zoom(); this.lay(0, false);
+    clearTimeout(this.nt); this.nt = setTimeout(() => { if (this.on) for (const k of [this.i + 1, this.i - 1]) if (this.list[k] && /^(pic|web)$/.test(kindOf(this.list[k]))) { this.page(k); this.lay(0, false); } }, 250); // the ones beside it are there before the swipe
+  },
+  page(k) {
+    let p = this.pages.get(k); if (p) return p;
+    const e = this.list[k]; p = { el: el("div", { class: "dvp" }), ctl: new AbortController(), urls: [], key: "" }; this.pages.set(k, p); $("dvstage").append(p.el);
+    const L = Drive.link, go = (n) => this.fill(p, e).catch((x) => { if (isStop(x) || p.ctl.signal.aborted) return; if (x.code !== "gone" || n > 4) return this.card(p, e, x.message); p.el.replaceChildren(el("div", { class: "spin" })); L.ready().then(() => { if (!p.ctl.signal.aborted) go(n + 1); }, (y) => { if (!p.ctl.signal.aborted) this.card(p, e, y.message); }); }); void go(0);
+    return p;
+  },
+  card(p, e, text, extra) { p.el.replaceChildren(el("div", { class: "dvcard" }, Drive.badge(e), el("b", { text: e.n, style: "overflow-wrap:anywhere" }), extra || "", text ? el("span", { text }) : "", el("button", { type: "button", class: "btn pri", on: { click: () => Drive.get([e]) } }, icon("download"), el("span", { text: `Download, ${fmtSize(e.s || 0)}` })))); },
+  async fill(p, e) {
+    const path = Drive.full(e), k = kindOf(e), L = Drive.link, sig = p.ctl.signal, x = extOf(e.n), url = (b) => { const u = URL.createObjectURL(b); p.urls.push(u); return u; };
+    if (e.c) p.el.replaceChildren(el("div", { class: "dhint", text: "It is only in the cloud. That PC gets it first…" }));
+    if (k === "pic" || k === "web") {
+      const small = Drive.thumbs.get(path + "|" + e.m), img = el("img", { alt: e.n, draggable: "false" });
+      if (typeof small === "string") { img.src = small; img.className = "soft"; p.el.replaceChildren(img); } else if (!e.c) p.el.replaceChildren(el("div", { class: "spin" }));
+      const whole = k === "web" || x === "gif" || (e.s || 0) < 700 << 10; if (whole && e.s > 60 << 20) return this.card(p, e, "This picture is too big to show here.");
+      const b = whole ? await L.blob("read", { path }, MIME[x] || "image/jpeg", sig) : await L.blob("view", { path, px: Math.min(2560, Math.max(1600, Math.round(Math.max(innerWidth, innerHeight) * devicePixelRatio))) }, "image/jpeg", sig);
+      const big = el("img", { alt: e.n, draggable: "false", src: url(b) }); try { await big.decode(); } catch { return this.card(p, e, "This picture can't be shown here."); }
+      p.el.replaceChildren(big); if (this.pages.get(this.i) === p) this.zoom();
+    } else if (k === "vid" || k === "aud") {
+      const m = el(k === "vid" ? "video" : "audio", { controls: true, playsinline: true, preload: "metadata" });
+      m.addEventListener("error", () => { if (!sig.aborted && m.getAttribute("src")) this.card(p, e, "This browser can't play this kind of file."); });
+      if (await Stream.ready()) { p.key = Stream.add(L, path, e.s || 0, MIME[x] || "application/octet-stream"); m.src = `/_fs/${p.key}/${encodeURIComponent(e.n)}`; }
+      else { if (e.s > 300 << 20) return this.card(p, e, "Too big to play from here. Download it instead."); const t = el("span"); this.card(p, e, "", t); m.src = url(await L.blob("read", { path }, MIME[x], sig, (n) => { t.textContent = `Getting it, ${Math.floor(n / Math.max(1, e.s) * 100)}%`; })); }
+      if (k === "vid") p.el.replaceChildren(m); else { this.card(p, e, "", m); }
+      if (this.pages.get(this.i) === p) m.play().catch(() => {});
+    } else if (k === "pdf" && e.s < 80 << 20) {
+      const t = el("span"); this.card(p, e, "", t); const b = await L.blob("read", { path }, "application/pdf", sig, (n) => { t.textContent = `Getting it, ${Math.floor(n / Math.max(1, e.s) * 100)}%`; }), u = url(b);
+      if (navigator.pdfViewerEnabled && !touchOnly) p.el.replaceChildren(el("iframe", { src: u, title: e.n }));
+      else this.card(p, e, "", el("a", { class: "btn", href: u, target: "_blank", rel: "noopener", text: "Open it" }));
+    } else if (k === "txt" || (!k && e.s < 256 << 10) || e.s === 0) {
+      const b = await L.blob("read", { path, len: 512 << 10 }, "", sig), u8 = new Uint8Array(await b.arrayBuffer());
+      const enc = u8[0] === 0xff && u8[1] === 0xfe ? "utf-16le" : u8[0] === 0xfe && u8[1] === 0xff ? "utf-16be" : "utf-8";
+      if (enc === "utf-8" && u8.subarray(0, 4096).includes(0)) return this.card(p, e, "There is no preview for this kind of file.");
+      let t = new TextDecoder(enc).decode(u8); if (enc === "utf-8" && (e.s > 512 << 10 ? t.slice(0, -4) : t).includes("\ufffd")) t = new TextDecoder("windows-1252").decode(u8); // older Windows files
+      p.el.replaceChildren(el("pre", { tabindex: "0", text: t + (e.s > 512 << 10 ? `\n\n[The first 512 KB of ${fmtSize(e.s)}]` : "") || "(empty)" }));
+    } else this.card(p, e, k === "heic" ? "This browser can't show this kind of picture." : "There is no preview for this kind of file.");
+  },
+  step(d) { const to = this.i + d; if (to < 0 || to >= this.list.length) { this.lay(0, true); return; } this.page(to); this.lay(0, false); void $("dvstage").offsetWidth; const w = innerWidth; for (const [k, p] of this.pages) { p.el.style.transition = "transform .26s var(--ease)"; p.el.style.transform = `translateX(${(k - to) * (w + 16)}px)`; } const old = this.pic(); if (old) { old.style.transform = old.style.transition = ""; } this.i = to; this.z = { s: 1, x: 0, y: 0 }; clearTimeout(this.st); this.st = setTimeout(() => this.on && this.show(), 270); },
+  lay(dx, ease) { for (const [k, p] of this.pages) { p.el.style.transition = ease ? "transform .24s var(--ease)" : ""; p.el.style.transform = `translateX(${(k - this.i) * (innerWidth + 16) + dx}px)`; } },
+  pic() { return this.pages.get(this.i)?.el.querySelector(":scope>img"); },
+  zoom(ease) {
+    const g = this.pic(), z = this.z, w = innerWidth, h = innerHeight; if (!g) return;
+    // the picture itself, not the black around it, stays on the screen
+    const k = g.naturalWidth ? Math.min(w / g.naturalWidth, h / g.naturalHeight) : 1, pw = (g.naturalWidth || w) * k * z.s, ph = (g.naturalHeight || h) * k * z.s, bx = (w * z.s - pw) / 2, by = (h * z.s - ph) / 2;
+    z.x = pw <= w ? (w - w * z.s) / 2 : clamp(z.x, w - pw - bx, -bx); z.y = ph <= h ? (h - h * z.s) / 2 : clamp(z.y, h - ph - by, -by);
+    g.style.transition = ease ? "transform .24s var(--ease)" : ""; g.style.transform = z.s === 1 ? "" : `translate(${z.x}px,${z.y}px) scale(${z.s})`;
+  },
+};
+{
+  const v = $("dview"), P = new Map(); let mode = "", x0 = 0, y0 = 0, t0 = 0, d0 = 1, s0 = 1, mid = null, tap = 0, tapT = 0, vx = 0, lx = 0, lt = 0;
+  const pts = () => [...P.values()], z = () => View.z;
+  v.addEventListener("pointerdown", (e) => { if (e.target.closest("button,a,pre,video,audio,iframe,footer")) return; P.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { v.setPointerCapture(e.pointerId); } catch { /* gone */ }
+    if (P.size === 1) { mode = ""; x0 = lx = e.clientX; y0 = e.clientY; t0 = lt = e.timeStamp; vx = 0; } else if (P.size === 2 && View.pic()) { const [a, b] = pts(); mode = "pinch"; d0 = Math.hypot(a.x - b.x, a.y - b.y) || 1; s0 = z().s; mid = midOf(a, b); View.lay(0, true); } });
+  v.addEventListener("pointermove", (e) => { const p = P.get(e.pointerId); if (!p) return; const px = p.x, py = p.y; p.x = e.clientX; p.y = e.clientY;
+    if (mode === "pinch" && P.size === 2) { const [a, b] = pts(), m = midOf(a, b), s = clamp(s0 * Math.hypot(a.x - b.x, a.y - b.y) / d0, 1, 8), q = z(); q.x = m.x - (mid.x - q.x) * s / q.s; q.y = m.y - (mid.y - q.y) * s / q.s; q.s = s; mid = m; View.zoom(); return; }
+    if (P.size > 1) return;
+    if (!mode && Math.hypot(e.clientX - x0, e.clientY - y0) > 8) mode = z().s > 1.01 ? "pan" : Math.abs(e.clientX - x0) > Math.abs(e.clientY - y0) ? "swipe" : "pull";
+    if (mode === "pan") { z().x += p.x - px; z().y += p.y - py; View.zoom(); }
+    else if (mode === "swipe") { const dx = e.clientX - x0, end = dx > 0 ? !View.i : View.i >= View.list.length - 1; if (e.timeStamp > lt) { vx = (e.clientX - lx) / (e.timeStamp - lt); lx = e.clientX; lt = e.timeStamp; } if (!View.pages.has(View.i - Math.sign(dx)) && View.list[View.i - Math.sign(dx)]) View.page(View.i - Math.sign(dx)); View.lay(end ? dx * .3 : dx, false); }
+    else if (mode === "pull") { const dy = Math.max(0, e.clientY - y0); $("dvstage").style.transform = `translateY(${dy}px) scale(${1 - Math.min(.25, dy / 1600)})`; v.style.background = `rgba(0,0,0,${1 - Math.min(.7, dy / 500)})`; } });
+  const up = (e) => { if (!P.delete(e.pointerId)) return; const dx = e.clientX - x0, dy = e.clientY - y0, m = mode;
+    if (P.size) { if (P.size === 1) { const [a] = pts(); x0 = a.x; y0 = a.y; mode = z().s > 1.01 ? "pan" : "none"; } return; }
+    mode = ""; if (m === "swipe") { if (e.type !== "pointercancel" && (Math.abs(dx) > innerWidth * .28 || Math.abs(vx) > .45 && Math.sign(vx) === Math.sign(dx))) View.step(-Math.sign(dx)); else View.lay(0, true); }
+    else if (m === "pull") { $("dvstage").style.transform = ""; v.style.background = ""; if (dy > 110 && e.type !== "pointercancel") View.close(); }
+    else if (m === "" && e.type !== "pointercancel" && e.timeStamp - t0 < 350) { // once: only the picture. Twice: closer
+      if (e.timeStamp - tap < 300 && View.pic()) { clearTimeout(tapT); tap = 0; const q = z(); if (q.s > 1.01) View.z = { s: 1, x: 0, y: 0 }; else { const s = 2.5; q.x = e.clientX - e.clientX * s; q.y = e.clientY - e.clientY * s; q.s = s; } View.zoom(true); }
+      else { tap = e.timeStamp; clearTimeout(tapT); tapT = setTimeout(() => v.classList.toggle("bare"), 260); } } };
+  v.addEventListener("pointerup", up); v.addEventListener("pointercancel", up);
+  v.addEventListener("wheel", (e) => { if (!View.pic()) return; e.preventDefault(); const q = z(), s = clamp(q.s * Math.exp(-e.deltaY / 400), 1, 8); q.x = e.clientX - (e.clientX - q.x) * s / q.s; q.y = e.clientY - (e.clientY - q.y) * s / q.s; q.s = s; View.zoom(); }, { passive: false });
+  addEventListener("resize", () => { if (View.on) { View.lay(0, false); View.zoom(); } });
+  $("drive").addEventListener("keydown", (e) => { if (!View.on || e.target.closest("video,audio,input,pre")) return; if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); View.step(e.key === "ArrowRight" ? 1 : -1); } });
+}
+// Films play while they come: the service worker hands the player's requests for a piece of the file to this page.
+const Stream = {
+  m: new Map(), n: 0,
+  async ready() { if (!("serviceWorker" in navigator) || PANE) return false; try { await Promise.race([(swReady ||= navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready)), sleep(2500)]); for (let i = 0; i < 10 && !navigator.serviceWorker.controller; i++) await sleep(100); } catch { return false; } return !!navigator.serviceWorker.controller; },
+  add(link, path, size, type) { const k = `${++this.n}-${Math.random().toString(36).slice(2, 10)}`; this.m.set(k, { link, path, size, type }); return k; },
+  drop(k) { this.m.delete(k); },
+  async piece({ key, range }, port) {
+    const f = this.m.get(key); if (!f) return port.postMessage({ status: 404 });
+    const r = /^bytes=(\d+)-(\d*)$/.exec(range || ""), tail = /^bytes=-(\d+)$/.exec(range || ""), a = r ? +r[1] : tail ? Math.max(0, f.size - tail[1]) : 0; if (a >= f.size && f.size) return port.postMessage({ status: 416, size: f.size });
+    const len = Math.min(f.size - a, r && r[2] ? +r[2] - a + 1 : Infinity, a ? 2 << 20 : 512 << 10), ctl = new AbortController(); port.onmessage = () => ctl.abort();
+    for (let n = 0; ; n++) try { const b = await f.link.blob("read", { path: f.path, off: a, len }, "", ctl.signal), u = await b.arrayBuffer(); port.postMessage({ status: 206, size: f.size, type: f.type, from: a, body: u }, [u]); return; }
+      catch (e) { if (e.code === "gone" && n < 3) { try { await f.link.ready(); continue; } catch { /* given up */ } } port.postMessage({ status: 500 }); return; }
+  },
+};
+navigator.serviceWorker?.addEventListener("message", (e) => { if (e.data?.nrFs) Stream.piece(e.data.nrFs, e.ports[0]); });
+
+// ---------------------------------------------------------------- transfers: several at once, and they go on after a dropped connection
+const DX = {
+  all: [], wide: false, t: 0, last: [],
+  busy(link) { return this.all.some((t) => t.link === link && (t.st === "wait" || t.st === "run")); },
+  add(t) { t.st = "wait"; t.got = 0; t.ctl = new AbortController(); if (!this.all.some((x) => x.st === "wait" || x.st === "run")) { this.all = this.all.filter((x) => x.st === "bad"); this.last = []; } this.all.push(t); this.pump(); },
+  put(h, link, dir, file, name) { this.add({ up: true, h, link, dir, file, name, size: file.size }); },
+  async get(h, link, path, name, size) {
+    let out = null; // a big one goes straight to the disk where the browser can do that
+    if (size > 64 << 20 && window.showSaveFilePicker) try { out = await (await window.showSaveFilePicker({ suggestedName: name })).createWritable(); } catch (e) { if (e.name === "AbortError") return; }
+    this.add({ h, link, path, name, size, out });
+  },
+  zip(h, link, paths, name, size) { this.add({ h, link, paths, name: name + ".zip", size, zip: true }); },
+  // Three big ones at once, and many small ones: those mostly wait for an answer.
+  pump() { for (;;) { const run = this.all.filter((t) => t.st === "run"), big = run.filter((t) => t.zip || !(t.size < 1 << 20)).length, t = run.length < 10 && this.all.find((x) => x.st === "wait" && (big < 3 || !x.zip && x.size < 1 << 20)); if (!t) break; t.st = "run"; this.run(t); } this.draw(); clearInterval(this.t); if (this.all.some((t) => t.st === "run")) this.t = setInterval(() => this.draw(), 300); },
+  async run(t) {
+    try {
+      for (let n = 0; ; ) {
+        const was = t.got;
+        try { await (t.up ? this.send(t) : this.fetch(t)); break; }
+        catch (e) { if (e.code !== "gone") throw e; if (t.got > was) n = 0; if (++n > 8) throw Object.assign(new Error("The connection kept dropping."), { dropped: true }); await t.link.ready(); if (t.zip) { t.got = 0; t.parts = []; } }
+      }
+      t.st = "ok"; t.got = t.size;
+      if (t.up && Drive.on && !Drive.q && Drive.h?.id === t.h.id && Drive.path === t.dir) { clearTimeout(this.rt); this.rt = setTimeout(() => { if (Drive.on && Drive.path === t.dir && !Drive.pick.size && !View.on && $("dmenu").hidden) Drive.go(t.dir, { keep: true }); }, 500); }
+    } catch (e) { t.st = isStop(e) ? "off" : "bad"; t.err = e.message; t.gone = !!t.link.dead || e.dropped; if (!t.gone && t.out) { t.out.abort().catch(() => {}); t.out = null; t.lostOut = true; } }
+    if (t.st !== "bad" || !t.gone || t.up || t.zip) t.parts = null; this.pump(); // what came stays, to go on from there
+    if (!this.all.some((x) => x.st === "wait" || x.st === "run")) this.finished();
+  },
+  async send(t) {
+    const L = t.link, f = t.file, sig = t.ctl.signal; await L.ready(); const id = ++L.n;
+    t.got = (await L.ask("put", { dir: t.dir, name: t.name, size: f.size, mod: f.lastModified || 0 }, { id, signal: sig })).have;
+    let bad = null; L.reqs.set(id, { until: () => false, ok() {}, no(e) { bad = e; } }); // it may say no at any time
+    const stop = () => L.say({ id, op: "stop" }); sig.addEventListener("abort", stop, { once: true });
+    try {
+      const dc = L.dc; let CH = 16 << 10;
+      for (let off = t.got; off < f.size;) {
+        let buf; try { buf = new Uint8Array(await f.slice(off, off + (1 << 20)).arrayBuffer()); } catch { throw new Error("It couldn't be read on this device."); }
+        if (!buf.length) throw new Error("It couldn't be read on this device.");
+        for (let i = 0; i < buf.length; i += CH) {
+          if (now() - L.upT > 100) { const out = L.upN - dc.bufferedAmount, d = now() - L.upT; L.ahead = d > 1500 ? L.ahead : clamp(Math.max((out - L.upO) / d * 250, L.ahead * .8), 64 << 10, 4 << 20); L.upO = out; L.upT = now(); dc.bufferedAmountLowThreshold = L.ahead / 2; }
+          while (dc.bufferedAmount > L.ahead && !bad && dc.readyState === "open") await new Promise((r) => { const k = setTimeout(r, 60); dc.addEventListener("bufferedamountlow", () => { clearTimeout(k); r(); }, { once: true }); });
+          if (sig.aborted) throw Object.assign(new Error("Stopped"), { name: "AbortError" }); if (bad) throw bad; if (dc !== L.dc || dc.readyState !== "open") throw Object.assign(new Error("gone"), { code: "gone" });
+          const c = buf.subarray(i, i + CH), m = new Uint8Array(4 + c.length); new DataView(m.buffer).setUint32(0, id, true); m.set(c, 4); dc.send(m); L.upN += m.length; t.got = off + i + c.length;
+        }
+        off += buf.length;
+      }
+      L.reqs.delete(id); if (bad) throw bad; const r = await L.ask("fin", {}, { id }); t.name = r.name || t.name;
+    } finally { sig.removeEventListener("abort", stop); L.reqs.delete(id); }
+  },
+  async fetch(t) {
+    t.parts ||= []; let hold = 0, chain = Promise.resolve(); const T = t.zip ? "zip" : "read";
+    const take = (b) => { t.got += b.byteLength; if (t.out) { chain = chain.then(() => t.out.write(b)); chain.catch(() => {}); return; } t.parts.push(b); if ((hold += b.byteLength) > 16 << 20) { t.parts = [new Blob(t.parts)]; hold = 0; } }; // the browser may put a Blob on the disk
+    const m = await t.link.ask(T, t.zip ? { paths: t.paths } : { path: t.path, off: t.got }, { signal: t.ctl.signal, until: (m) => m.end, msg: (m) => { if (m.size >= 0) { if (t.mod && t.mod !== m.mod) { t.link.say({ id: m.id, op: "stop" }); throw new Error("That file has changed. Try again."); } t.mod = m.mod; t.size = m.size; } }, data: take });
+    await chain; if (!t.zip && t.got !== t.size) throw new Error("The download was incomplete. Try again.");
+    if (t.out) { await t.out.close(); t.out = null; } else saveBlob(new Blob(t.parts, { type: t.zip ? "application/zip" : MIME[extOf(t.name)] || "application/octet-stream" }), t.name);
+    if (m.skipped) t.err = `${m.skipped} couldn't be opened and aren't in it`;
+  },
+  lost(why) { for (const t of this.all) if (t.link.dead && t.st === "wait") { t.st = "bad"; t.err = why; } this.draw(); },
+  again() {
+    const ts = this.all.filter((t) => t.st === "bad"); let L = null;
+    for (const t of ts) {
+      if (t.link.dead) { if (Drive.on && Drive.h?.id === t.h.id) { Drive.hook(); L = Drive.link; } t.link = L && L.h.id === t.h.id ? L : (L = new FsLink(t.h)); }
+      if (!t.gone) { t.got = 0; t.mod = 0; t.parts = null; }
+      t.err = ""; t.gone = false; t.st = "wait"; t.ctl = new AbortController();
+    }
+    this.last = []; this.pump();
+  },
+  stop() { for (const t of this.all) if (t.st === "wait") t.st = "off"; else if (t.st === "run") t.ctl.abort(); this.draw(); },
+  finished() {
+    const bad = this.all.filter((t) => t.st === "bad"), ok = this.all.filter((t) => t.st === "ok"), first = ok[0]; this.draw();
+    if (!bad.length && ok.length) { const note = ok.find((t) => t.err); if (document.hidden) document.title = "Done: " + document.title.replace(/^Done: /, ""); clearTimeout(this.ht); this.ht = setTimeout(() => { if (!this.busyAny() && !this.wide) this.clear(); }, note ? 9000 : 3500); }
+    if (!Drive.on && first && !this.busy(Drive.link)) { clearTimeout(Drive.idle); Drive.idle = setTimeout(() => { if (!Drive.on && !this.busyAny()) Drive.forget(); }, 45000); }
+  },
+  busyAny() { return this.all.some((t) => t.st === "wait" || t.st === "run"); },
+  clear() { for (const t of this.all) if (t.st === "bad") t.out?.abort().catch(() => {}); this.all = this.all.filter((t) => t.st === "wait" || t.st === "run"); this.wide = false; this.draw(); },
+  draw() {
+    const box = $("dx"), ts = this.all.filter((t) => t.st !== "off"), run = ts.filter((t) => t.st === "run" || t.st === "wait"), bad = ts.filter((t) => t.st === "bad"); box.hidden = !ts.length; if (!ts.length) { box.replaceChildren(); this.els = null; return; }
+    if (!this.els || !box.firstChild) { const e = (this.els = { b: el("b"), s: el("small"), i: el("i"), ul: el("ul"), r: el("button", { type: "button", class: "btn", text: "Try again", hidden: true, on: { click: () => this.again() } }), x: el("button", { type: "button", class: "btn ibtn ghost", on: { click: () => this.busyAny() ? this.stop() : this.clear() } }, icon("x")) });
+      box.replaceChildren(el("div", { class: "bar" }, e.i), el("div", { class: "dxh" }, el("button", { type: "button", class: "t", on: { click: () => { this.wide = !this.wide; this.draw(); } } }, e.b, e.s), e.r, e.x), e.ul); }
+    const E = this.els, size = ts.reduce((a, t) => a + (t.size || 0), 0), got = ts.reduce((a, t) => a + Math.min(t.got || 0, t.size || t.got || 0), 0), open = run.some((t) => t.zip && !t.size), T = now();
+    this.last.push([T, ts.reduce((a, t) => a + (t.st === "bad" ? 0 : t.got || 0), 0)]); while (this.last.length > 2 && T - this.last[0][0] > 4000) this.last.shift();
+    const [t1, g1] = this.last[0], sp = T > t1 + 800 ? Math.max(0, this.last.at(-1)[1] - g1) / (T - t1) * 1000 : 0, left = sp > 1000 && size ? (size - got) / sp : 0;
+    const one = ts.length === 1 ? ts[0].name.split("/").pop() : `${ts.length} files`, up = ts[0].up, dn = ts.filter((t) => t.st === "ok").length;
+    E.b.textContent = run.length ? (up ? `Sending ${one}` : `Getting ${one}`) : bad.length ? (bad.length === 1 ? `${bad[0].name} didn't work` : `${bad.length} didn't work`) : up ? `Sent ${one}` : `Got ${one}`;
+    const waits = run.length && run.every((t) => !t.link.up);
+    E.s.textContent = waits ? "Waiting for the connection…" : run.length ? [ts.length > 1 ? `${dn} of ${ts.length} done` : "", open ? fmtSize(got) : `${fmtSize(got)} of ${fmtSize(size)}`, sp ? fmtSize(sp) + "/s" : "", left > 3 && !open ? (left < 90 ? `${Math.ceil(left)} s left` : `${Math.round(left / 60)} min left`) : ""].filter(Boolean).join(" · ") : bad[0]?.err?.replace(/\. (Try|Send it) again\.?$/, "") || ts.find((t) => t.err)?.err || fmtSize(size);
+    E.i.style.transform = `scaleX(${open ? .5 : size ? clamp(got / size, 0, 1) : run.length ? 0 : 1})`; E.i.style.background = !run.length && bad.length ? "var(--bad)" : "";
+    E.x.setAttribute("aria-label", run.length ? "Stop" : "Close"); E.r.hidden = !!run.length || !bad.length;
+    E.ul.hidden = !this.wide; if (this.wide) E.ul.replaceChildren(...ts.slice(-60).reverse().map((t) => el("li", { class: t.st }, icon(t.up ? "upload" : "download", "sm"), el("span", { text: t.name, title: t.err || "" }), el("em", { text: t.st === "ok" ? "Done" : t.st === "bad" ? t.err : t.st === "wait" ? "Waiting" : t.size ? Math.floor(t.got / t.size * 100) + "%" : fmtSize(t.got) }))));
+  },
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = document.title.replace(/^Done: /, ""); });
+addEventListener("beforeunload", (e) => { if (DX.busyAny()) e.preventDefault(); });
+
 // ================================================================ a terminal on their PC
 // A shell over there, drawn here by xterm.js. That is loaded the first time it is needed. If the connection breaks the
 // shell goes on, and this finds its way back to it.
@@ -4622,7 +5329,7 @@ function init() {
   $("setDisplay").append(settingRow("Monitor", `Which of their screens to show. ${PREFIX}1 to 9 also switches`, monSel));
   renderSettings($("setDisplay"), ["fps", "res", "kbps", "perf", "decoder", "crisp", "fit"]);
   renderSettings($("setSound"), ["audio"]);
-  renderSettings($("setControl"), ["touch", "tabSide", "typeZoom", "clipAuto"]);
+  renderSettings($("setControl"), ["touch", "tabSide", "autoKb", "typeZoom", "clipAuto"]);
   for (const b of $$("[data-act]")) {
     const a = b.dataset.act;
     if (!b.dataset.tip && !b.dataset.tipFn && TIPS[a]) b.dataset.tip = TIPS[a];
@@ -4635,7 +5342,7 @@ function init() {
   buildXkeys();
   if (PANE) { if (token && paneHost()) signedIn(); else show("login"); return; }
   if (hashHost()) resumeId = hashHost();
-  const to = location.hash.match(/^#(connect|chat|manage)=(.+)$/); // from an alert
+  const to = location.hash.match(/^#(connect|chat|manage|files)=(.+)$/); // from an alert
   if (to) try { goNext = { go: to[1], host: decodeURIComponent(to[2]) }; } catch { /* a damaged link is no link */ }
   if (location.hash || history.state) history.replaceState(null, "", location.pathname + location.search);
   show(token ? "hosts" : "login");

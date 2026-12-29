@@ -103,6 +103,13 @@ func checkServer(cfg *Config) error {
 	}
 	req.Header.Set("Authorization", "Bearer "+cfg.Key)
 	resp, err := cl.Do(req)
+	for i := 0; i < 3 && (err != nil || resp.StatusCode >= 500); i++ { // one hiccup must not end it: the code from the page is used up by now
+		if err == nil {
+			resp.Body.Close()
+		}
+		time.Sleep(2 * time.Second)
+		resp, err = cl.Do(req)
+	}
 	if err != nil {
 		log.Printf("install: server check: %v", err)
 		return fmt.Errorf("Setup couldn't reach the server. Please call %s.", cfg.Helper)
