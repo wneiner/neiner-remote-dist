@@ -49,7 +49,8 @@ import (
 
 const (
 	fsChunk  = 60 << 10
-	fsAhead  = 2 << 20 // on the way at once; more would hold up everything else on the line
+	fsAhead  = 4 << 20 // on the way at once, at most
+	fsLittle = 48 << 10
 	fsPart   = ".nr-part"
 	fsMaxAll = 20000 // names in one listing
 )
@@ -69,6 +70,7 @@ type fsEntry struct {
 	Size int64  `json:"s,omitempty"`
 	Mod  int64  `json:"m,omitempty"`
 	Hid  bool   `json:"h,omitempty"`
+	Far  bool   `json:"c,omitempty"` // only in the cloud: opening it would fetch it first
 }
 
 type fsReq struct {
@@ -93,13 +95,16 @@ type fsUp struct {
 	got, size int64
 	mod       int64
 	dead      bool
+	shut      bool // under fsPartsMu
 }
 
 type fsServer struct {
-	dc   *webrtc.DataChannel
-	ctx  context.Context
-	low  chan struct{}
-	pics chan struct{} // pictures are made two at a time
+	dc    *webrtc.DataChannel
+	ctx   context.Context
+	low   chan struct{}
+	pics  chan struct{} // pictures are made two at a time
+	pace  fsPace
+	swept map[string]bool // folders where old leftovers were looked for; only touched like ups
 
 	mu   sync.Mutex
 	jobs map[uint32]context.CancelFunc
@@ -109,11 +114,97 @@ type fsServer struct {
 
 var fsBusy atomic.Int32 // channels open: no update in the middle of a transfer
 
+// Whoever sends a file again after the connection broke may be here before the old connection is known to be dead.
+var (
+	fsPartsMu sync.Mutex
+	fsParts   = map[string]*fsUp{}
+)
+
+// remove takes away what has arrived, unless a newer connection goes on with it.
+func (u *fsUp) remove() {
+	fsPartsMu.Lock()
+	mine := !u.shut
+	fsPartsMu.Unlock()
+	if u.close(); mine {
+		fsAs(func() error { return os.Remove(u.part) })
+	}
+}
+
+// close lets go of what has arrived so far.
+func (u *fsUp) close() error {
+	fsPartsMu.Lock()
+	defer fsPartsMu.Unlock()
+	if fsParts[u.part] == u {
+		delete(fsParts, u.part)
+	}
+	if u.shut {
+		return nil
+	}
+	u.shut = true
+	return u.f.Close()
+}
+
+// fsPace finds out how fast the line is and keeps as much on the way as fits on it and a tenth of a second more. So a
+// fast line stays full, and a slow one isn't flooded: nothing gets lost, and a folder opens at once while something big
+// is being sent. (The connection itself never goes below 192 KB on the way, which suits the picture, not files.)
+type fsPace struct {
+	rtt   func() time.Duration
+	near  time.Duration // the shortest time there and back
+	asked time.Time
+	mu    sync.Mutex
+	sent  uint64
+	at    time.Time
+	was   uint64
+	ahead uint64
+}
+
+func fsRTT(dc *webrtc.DataChannel) func() time.Duration {
+	return func() time.Duration {
+		if t := dc.Transport(); t != nil && t.Transport() != nil {
+			if st, ok := t.Transport().ICETransport().GetSelectedCandidatePairStats(); ok {
+				return time.Duration(st.CurrentRoundTripTime * float64(time.Second))
+			}
+		}
+		return 0
+	}
+}
+
+func (p *fsPace) next(n, buffered uint64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sent += n
+	gone, now := p.sent-min(buffered, p.sent), time.Now()
+	if d := now.Sub(p.at); d > time.Second { // the first, or after a rest
+		p.at, p.was = now, gone
+	} else if d >= 60*time.Millisecond {
+		if now.Sub(p.asked) > 500*time.Millisecond {
+			p.asked = now
+			if t := p.rtt(); t > 0 && (p.near == 0 || t < p.near) {
+				p.near = t
+			}
+		}
+		near := p.near
+		if near == 0 {
+			near = 100 * time.Millisecond
+		}
+		want := uint64(float64(gone-min(p.was, gone)) / d.Seconds() * (near.Seconds() + .1))
+		p.ahead = max(fsLittle, min(fsAhead, max(want, p.ahead*9/10)))
+		p.at, p.was = now, gone
+	}
+}
+
+func (p *fsPace) limit() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return max(fsLittle, p.ahead)
+}
+
 func ServeFS(dc *webrtc.DataChannel) {
 	ctx, end := context.WithCancel(context.Background())
-	s := &fsServer{dc: dc, ctx: ctx, low: make(chan struct{}, 1), pics: make(chan struct{}, 2), jobs: map[uint32]context.CancelFunc{}, ups: map[uint32]*fsUp{}}
+	s := &fsServer{dc: dc, ctx: ctx, low: make(chan struct{}, 1), pics: make(chan struct{}, 2), jobs: map[uint32]context.CancelFunc{}, ups: map[uint32]*fsUp{}, swept: map[string]bool{}}
+	s.pace.rtt = fsRTT(dc)
 	fsBusy.Add(1)
-	dc.SetBufferedAmountLowThreshold(fsAhead / 2)
+	dc.SetBufferedAmountLowThreshold(fsLittle / 2)
 	dc.OnBufferedAmountLow(func() {
 		select {
 		case s.low <- struct{}{}:
@@ -137,7 +228,7 @@ func ServeFS(dc *webrtc.DataChannel) {
 			fsBusy.Add(-1)
 			s.mu.Lock()
 			for _, u := range s.ups { // what is there stays, to be continued
-				u.f.Close()
+				u.close()
 			}
 			s.ups = map[uint32]*fsUp{}
 			s.mu.Unlock()
@@ -190,8 +281,7 @@ func (s *fsServer) ask(b []byte) {
 		delete(s.ups, r.ID)
 		s.mu.Unlock()
 		if u != nil {
-			u.f.Close()
-			fsAs(func() error { return os.Remove(u.part) })
+			u.remove()
 		}
 		return
 	}
@@ -311,8 +401,8 @@ func fsEntryOf(dir string, d fs.DirEntry) (fsEntry, bool) {
 	if err != nil {
 		return fsEntry{}, false
 	}
-	e := fsEntry{Name: d.Name(), Dir: d.IsDir(), Hid: fsHidden(i)}
-	if i.Mode()&os.ModeSymlink != 0 { // where it leads is what counts
+	e := fsEntry{Name: d.Name(), Dir: d.IsDir(), Hid: fsHidden(i), Far: fsFar(i)}
+	if fsLeads(i) { // where it leads is what counts
 		if t, err := os.Stat(filepath.Join(dir, d.Name())); err == nil {
 			i, e.Dir = t, t.IsDir()
 		}
@@ -430,10 +520,14 @@ func (o *fsOut) Write(p []byte) (int, error) {
 	}
 	n := len(p)
 	for len(p) > 0 {
-		k := min(len(p), 4+fsChunk-len(o.buf))
+		full := 4 + fsChunk
+		if o.s.pace.limit() < 512<<10 {
+			full = 4 + fsChunk/4
+		}
+		k := min(len(p), max(0, full-len(o.buf)))
 		o.buf = append(o.buf, p[:k]...)
 		p = p[k:]
-		if len(o.buf) == 4+fsChunk {
+		if len(o.buf) >= full {
 			if err := o.Flush(); err != nil {
 				return 0, err
 			}
@@ -449,7 +543,7 @@ func (o *fsOut) Flush() error {
 	dc := o.s.dc
 	for still, was := time.Now(), dc.BufferedAmount(); ; {
 		now := dc.BufferedAmount()
-		if now < fsAhead {
+		if now == 0 || now+uint64(len(o.buf)) <= o.s.pace.limit() {
 			break
 		}
 		if now < was {
@@ -459,7 +553,7 @@ func (o *fsOut) Flush() error {
 		case <-o.ctx.Done():
 			return o.ctx.Err()
 		case <-o.s.low:
-		case <-time.After(60 * time.Millisecond): // the signal wakes one of several that wait
+		case <-time.After(8 * time.Millisecond): // the signal wakes one of several that wait
 		}
 		if time.Since(still) > 30*time.Second {
 			return fsSaid("The download stalled. Try again")
@@ -469,9 +563,13 @@ func (o *fsOut) Flush() error {
 		return o.ctx.Err()
 	}
 	err := dc.Send(o.buf)
+	o.s.pace.next(uint64(len(o.buf)), dc.BufferedAmount())
 	o.buf = o.buf[:4]
 	return err
 }
+
+// fsPlain: what OneDrive keeps in step has a mark that Go calls irregular. These are ordinary files.
+func fsPlain(m os.FileMode) bool { return m&(os.ModeType&^os.ModeIrregular) == 0 }
 
 func fsOpen(p string) (f *os.File, st os.FileInfo, err error) {
 	err = fsAs(func() error {
@@ -482,7 +580,7 @@ func fsOpen(p string) (f *os.File, st os.FileInfo, err error) {
 		if i.IsDir() {
 			return fsSaid("That is a folder")
 		}
-		if !i.Mode().IsRegular() {
+		if !fsPlain(i.Mode()) {
 			return fsSaid("That isn't an ordinary file")
 		}
 		f, err = os.Open(p)
@@ -546,6 +644,14 @@ func (s *fsServer) zip(ctx context.Context, r fsReq) error {
 	for _, root := range r.Paths {
 		root = filepath.Clean(root)
 		top := filepath.Base(root)
+		fsAs(func() error { // a link that was picked: what it leads to is meant
+			if i, err := os.Lstat(root); err == nil && fsLeads(i) {
+				if to, err := filepath.EvalSymlinks(root); err == nil {
+					root = to
+				}
+			}
+			return nil
+		})
 		if used[strings.ToLower(top)] {
 			top = fmt.Sprintf("%d %s", len(used), top)
 		}
@@ -560,7 +666,7 @@ func (s *fsServer) zip(ctx context.Context, r fsReq) error {
 					skipped++
 					return nil
 				}
-				if d.IsDir() || d.Type().IsRegular() {
+				if d.IsDir() || fsPlain(d.Type()) {
 					walk = append(walk, p)
 				}
 				return nil
@@ -658,12 +764,20 @@ func (s *fsServer) put(r fsReq) error {
 		}
 	}
 	s.mu.Unlock()
+	fsPartsMu.Lock()
+	old := fsParts[u.part]
+	fsPartsMu.Unlock()
+	if old != nil { // from the connection that broke
+		old.close()
+	}
 	err := fsAs(func() error {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
-		if old, _ := filepath.Glob(filepath.Join(fsGlobSafe(dir), "*"+fsPart)); len(old) > 0 { // nobody came back for these
-			for _, p := range old {
+		if !s.swept[dir] {
+			s.swept[dir] = true
+			old, _ := filepath.Glob(filepath.Join(fsGlobSafe(dir), "*"+fsPart))
+			for _, p := range old { // nobody came back for these
 				if i, err := os.Stat(p); err == nil && p != u.part && time.Since(i.ModTime()) > 72*time.Hour {
 					os.Remove(p)
 				}
@@ -682,6 +796,15 @@ func (s *fsServer) put(r fsReq) error {
 		if err == nil {
 			_, err = f.Seek(u.got, io.SeekStart)
 		}
+		if err == nil && r.Size > 1<<20 {
+			if free, ok := fsFree(dir); ok && uint64(r.Size-u.got) > free {
+				if err = fsSaid("There isn't enough room on that drive"); u.got == 0 {
+					f.Close()
+					os.Remove(u.part)
+					return err
+				}
+			}
+		}
 		if err != nil {
 			f.Close()
 			return err
@@ -692,6 +815,9 @@ func (s *fsServer) put(r fsReq) error {
 	if err != nil {
 		return err
 	}
+	fsPartsMu.Lock()
+	fsParts[u.part] = u
+	fsPartsMu.Unlock()
 	s.mu.Lock()
 	s.ups[r.ID] = u
 	s.mu.Unlock()
@@ -715,6 +841,9 @@ func (s *fsServer) bytesIn(id uint32, b []byte) {
 		err = fsSaid("That file changed while it was sent. Try again")
 	}
 	if err != nil {
+		if s.ctx.Err() != nil || errors.Is(err, os.ErrClosed) { // the connection ended just now, or a newer one goes on with it
+			return
+		}
 		u.dead = true
 		s.drop(id, u)
 		s.fail(id, err)
@@ -725,8 +854,7 @@ func (s *fsServer) drop(id uint32, u *fsUp) {
 	s.mu.Lock()
 	delete(s.ups, id)
 	s.mu.Unlock()
-	u.f.Close()
-	fsAs(func() error { return os.Remove(u.part) })
+	u.remove()
 }
 
 func (s *fsServer) fin(id uint32) error {
@@ -743,7 +871,7 @@ func (s *fsServer) fin(id uint32) error {
 	s.mu.Lock()
 	delete(s.ups, id)
 	s.mu.Unlock()
-	if err := u.f.Close(); err != nil {
+	if err := u.close(); err != nil {
 		return err
 	}
 	var p string
@@ -773,6 +901,8 @@ func (s *fsServer) fin(id uint32) error {
 
 // ---------------------------------------------------------------- small pictures
 
+var fsBigPic sync.Mutex
+
 func (s *fsServer) view(ctx context.Context, r fsReq) error {
 	select {
 	case s.pics <- struct{}{}:
@@ -801,11 +931,19 @@ func (s *fsServer) view(ctx context.Context, r fsReq) error {
 		}
 	}
 	if img == nil {
-		c, _, err := image.DecodeConfig(bytes.NewReader(b))
+		c, kind, err := image.DecodeConfig(bytes.NewReader(b))
 		if err != nil {
 			return fsSaid("That picture can't be shown here")
 		}
-		if c.Width <= 0 || c.Height <= 0 || c.Width > 40000 || c.Height > 40000 || c.Width*c.Height > 80_000_000 {
+		limit := 80_000_000
+		if kind != "jpeg" { // these take up to eight bytes for every point
+			limit = 40_000_000
+		}
+		if c.Width*c.Height > 16_000_000 { // big ones one after the other, whoever asks
+			fsBigPic.Lock()
+			defer fsBigPic.Unlock()
+		}
+		if c.Width <= 0 || c.Height <= 0 || c.Width > 40000 || c.Height > 40000 || c.Width*c.Height > limit {
 			return fsSaid("That picture is too big to show")
 		}
 		if img, _, err = image.Decode(bytes.NewReader(b)); err != nil {

@@ -31,6 +31,24 @@ func fsHidden(i os.FileInfo) bool {
 	return ok && d.FileAttributes&(windows.FILE_ATTRIBUTE_HIDDEN|windows.FILE_ATTRIBUTE_SYSTEM) != 0
 }
 
+// fsFar: it is only in the cloud. Reading it makes OneDrive fetch it.
+func fsFar(i os.FileInfo) bool {
+	d, ok := i.Sys().(*syscall.Win32FileAttributeData)
+	return ok && !i.IsDir() && d.FileAttributes&(windows.FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS|windows.FILE_ATTRIBUTE_RECALL_ON_OPEN) != 0
+}
+
+// fsLeads: a link, or a folder that really is somewhere else (a junction, often made to move things to a bigger drive).
+func fsLeads(i os.FileInfo) bool {
+	d, ok := i.Sys().(*syscall.Win32FileAttributeData)
+	return i.Mode()&os.ModeSymlink != 0 || ok && i.Mode()&os.ModeIrregular != 0 && !i.IsDir() && d.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0
+}
+
+func fsFree(dir string) (free uint64, ok bool) {
+	p, err := windows.UTF16PtrFromString(dir)
+	ok = err == nil && windows.GetDiskFreeSpaceEx(p, &free, nil, nil) == nil
+	return
+}
+
 func fsArrived(string) {}
 
 // The folders as that person has them: OneDrive likes to move some.

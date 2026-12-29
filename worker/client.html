@@ -4340,7 +4340,7 @@ class FsLink {
         if (st === "failed" || st === "closed") again("The connection dropped.");
         else if (st === "disconnected") { this.on("wait"); this.lost = setTimeout(() => live() && pc.connectionState !== "connected" && again("The connection dropped."), 5000); }
         else if (st === "connected") { clearTimeout(this.lost); if (this.dc) { if (this.up) this.on("up"); return; }
-          const dc = (this.dc = pc.createDataChannel("fs", { ordered: true })); dc.binaryType = "arraybuffer"; dc.bufferedAmountLowThreshold = 512 << 10;
+          const dc = (this.dc = pc.createDataChannel("fs", { ordered: true })); dc.binaryType = "arraybuffer"; dc.bufferedAmountLowThreshold = 128 << 10; this.ahead = 256 << 10; this.upN = this.upO = this.upT = 0;
           dc.onopen = () => { if (!live()) return; this.note("open"); this.up = this.was = true; this.tries = 0; for (const [ok] of this.waits.splice(0)) ok(); this.on("up"); };
           dc.onclose = () => again("The connection dropped.");
           dc.onmessage = (e) => { if (live()) safely("files", () => this.take(e.data)); };
@@ -4374,7 +4374,7 @@ class FsLink {
     if (typeof d !== "string") { const r = this.reqs.get(new DataView(d).getUint32(0, true)); r?.data?.(d.slice(4)); return; }
     const m = JSON.parse(d), r = this.reqs.get(m.id); if (!r) return;
     if (m.err) { this.reqs.delete(m.id); r.no(new Error(m.err)); return; }
-    if (r.msg?.(m) === false || r.until(m)) { this.reqs.delete(m.id); r.ok(m); }
+    try { if (r.msg?.(m) === false || r.until(m)) { this.reqs.delete(m.id); r.ok(m); } } catch (e) { this.reqs.delete(m.id); r.no(e); }
   }
   // One request. until says which answer is the last one; msg and data see everything that comes in between.
   async ask(op, args = {}, { until = () => true, msg, data, signal, id } = {}) {
@@ -4500,11 +4500,12 @@ const Drive = {
     const o = this.opt(), box = $("dmain"), cmp = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare;
     const by = { n: (a, b) => cmp(a.n, b.n), m: (a, b) => (b.m || 0) - (a.m || 0), s: (a, b) => (b.s || 0) - (a.s || 0) }[o.by];
     this.shown = this.list.filter((e) => o.hid || !e.h); if (!this.q) this.shown.sort((a, b) => (b.d ? 1 : 0) - (a.d ? 1 : 0) || by(a, b) || cmp(a.n, b.n));
-    if (fresh) this.eye?.disconnect();
+    if (fresh) this.eye?.disconnect(); this.grow = null;
     if (!this.shown.length) { box.replaceChildren(el("div", { class: "dhint", text: this.q ? "Nothing found." : this.list.length ? "Only hidden files are in here." : "This folder is empty." })); return; }
     const dirs = o.grid ? this.shown.filter((e) => e.d) : [], rest = o.grid ? this.shown.filter((e) => !e.d) : this.shown;
     const L = el("div", { class: "dlist", role: "listbox", "aria-multiselectable": "true" }), G = o.grid ? el("div", { class: "dgrid", role: "listbox", "aria-multiselectable": "true" }) : L, end = el("div");
     this.eye = new IntersectionObserver((es) => { for (const e of es) if (e.target === end) { if (e.isIntersecting) more(); } else this.see(e.target, e.isIntersecting); }, { root: box, rootMargin: "500px" });
+    this.grow = o.grid ? null : (es) => { rest.push(...es); if (this.shown !== rest) this.shown.push(...es); if (i < 240) more(); else this.eye.observe(end); };
     let i = 0; const more = () => { const f = document.createDocumentFragment(), to = Math.min(rest.length, i + 240); for (; i < to; i++) f.append(this.row(rest[i], o.grid)); G.append(f); if (i >= rest.length) this.eye.unobserve(end); };
     for (const d of dirs) L.append(this.row(d)); more();
     box.replaceChildren(...(o.grid ? [dirs.length ? L : "", G] : [L]), end, this.cut ? el("p", { class: "dhint", text: this.q ? "There may be more. Add another word to narrow it down." : `Only the first ${this.list.length.toLocaleString()} are listed.` }) : "");
@@ -4514,24 +4515,24 @@ const Drive = {
   badge(e) { const k = kindOf(e), x = extOf(e.n); return el("span", { class: "dth" + (e.d ? " dir" : "") }, e.d ? icon("folder") : k === "vid" ? icon("play") : k === "aud" ? icon("volume") : x && x.length < 5 ? el("b", { text: x }) : icon("file")); },
   row(e, grid) {
     const k = kindOf(e), b = el("button", { type: "button", class: "drow" + (/^(pic|web)$/.test(k) ? " pic" : k === "vid" ? " vid" : ""), role: "option", "aria-selected": String(this.pick.has(e)), title: grid ? e.n : null }, this.badge(e),
-      el("span", { class: "dn" }, e.n, el("small", { text: [e.d ? "" : fmtSize(e.s || 0), fmtDate(e.m), this.q && e.p ? dirOf(e.p) : ""].filter(Boolean).join(" · ") })), el("span", { class: "dck", "aria-hidden": "true" }, icon("ok", "sm")));
-    b.entry = e; if (k === "pic") this.eye.observe(b);
+      el("span", { class: "dn" }, e.n, el("small", { text: [e.d ? "" : fmtSize(e.s || 0), fmtDate(e.m), e.c ? "in the cloud" : "", this.q && e.p ? dirOf(e.p) : ""].filter(Boolean).join(" · ") })), el("span", { class: "dck", "aria-hidden": "true" }, icon("ok", "sm")));
+    b.entry = e; if (k === "pic" && !e.c) this.eye.observe(b);
     return b;
   },
   // Small pictures are asked for when their row comes into view, and not any more when it left before its turn.
   see(b, on) {
     const e = b.entry, key = this.full(e) + "|" + e.m, had = this.thumbs.get(key);
     if (typeof had === "string") { if (on && !b.querySelector("img")) b.firstChild.append(el("img", { src: had, alt: "" })); return; }
-    if (!on) { had?.abort?.(); return; }
-    if (had) return;
-    const c = new AbortController(); this.thumbs.set(key, c);
+    if (!on) { b.near = false; had?.abort?.(); return; }
+    b.near = true; if (had && !had.signal?.aborted) return; // left and came back before its turn: it is asked for again
+    const c = new AbortController(), mine = () => this.thumbs.get(key) === c; this.thumbs.set(key, c);
     this.queue(async () => {
-      if (c.signal.aborted) return this.thumbs.delete(key);
+      if (c.signal.aborted) { if (mine()) this.thumbs.delete(key); return; }
       try {
         const u = URL.createObjectURL(await this.link.blob("view", { path: this.full(e), px: devicePixelRatio > 1.5 || $("dmain").querySelector(".dgrid") ? 320 : 160 }, "image/jpeg", c.signal));
         this.thumbs.set(key, u); if (b.isConnected && !b.querySelector("img")) b.firstChild.append(el("img", { src: u, alt: "" }));
         if (this.thumbs.size > 1500) { const [k, v] = this.thumbs.entries().next().value; this.thumbs.delete(k); if (typeof v === "string") URL.revokeObjectURL(v); }
-      } catch (x) { if (isStop(x) || x.code === "gone") this.thumbs.delete(key); else this.thumbs.set(key, "none"), this.thumbs.set(key, {}); }
+      } catch (x) { if (!mine()) return; if (!isStop(x) && x.code !== "gone") { this.thumbs.set(key, {}); return; } this.thumbs.delete(key); if (x.code === "gone") this.link?.ready().then(() => { if (b.isConnected && b.near) this.see(b, true); }, () => {}); }
     });
   },
   tq: [], busy: 0,
@@ -4583,9 +4584,9 @@ const Drive = {
   async search() {
     const q = $("dq").value.trim(); this.ctl?.abort(); this.q = q; const ctl = (this.ctl = new AbortController());
     if (q.length < 2) { $("dline").hidden = true; if (!q) { this.q = ""; this.go(this.path, { keep: true }).then(() => 0); $("dtitle").hidden = $("dfind").hidden = true; $("dq").hidden = false; } return; }
-    this.list = []; this.cut = 0; $("dline").hidden = false; this.say("Looking…"); let t = 0;
+    this.list = []; this.cut = 0; this.grow = null; $("dline").hidden = false; this.say("Looking…"); let t = 0;
     try {
-      await this.link.ask("find", { path: this.path, q }, { signal: ctl.signal, until: (m) => !m.more, msg: (m) => { this.list.push(...m.list); this.cut = m.cut; if (now() - t > 250 || !m.more) { t = now(); this.draw(true); } } });
+      await this.link.ask("find", { path: this.path, q }, { signal: ctl.signal, until: (m) => !m.more, msg: (m) => { this.list.push(...m.list); this.cut = m.cut; if (this.grow && !m.cut) { const es = m.list.filter((e) => !e.h); if (es.length) this.grow(es); } else if (now() - t > 250 || !m.more) { t = now(); this.draw(true); } } });
     } catch (e) { if (!isStop(e)) this.say(e.message, true); }
     finally { if (this.ctl === ctl) $("dline").hidden = true; }
   },
@@ -4650,15 +4651,16 @@ const View = {
   page(k) {
     let p = this.pages.get(k); if (p) return p;
     const e = this.list[k]; p = { el: el("div", { class: "dvp" }), ctl: new AbortController(), urls: [], key: "" }; this.pages.set(k, p); $("dvstage").append(p.el);
-    this.fill(p, e).catch((x) => { if (!isStop(x)) this.card(p, e, x.code === "gone" ? "The connection dropped. Swipe back and forth to try again." : x.message); });
+    const L = Drive.link, go = (n) => this.fill(p, e).catch((x) => { if (isStop(x) || p.ctl.signal.aborted) return; if (x.code !== "gone" || n > 4) return this.card(p, e, x.message); p.el.replaceChildren(el("div", { class: "spin" })); L.ready().then(() => { if (!p.ctl.signal.aborted) go(n + 1); }, (y) => { if (!p.ctl.signal.aborted) this.card(p, e, y.message); }); }); void go(0);
     return p;
   },
   card(p, e, text, extra) { p.el.replaceChildren(el("div", { class: "dvcard" }, Drive.badge(e), el("b", { text: e.n, style: "overflow-wrap:anywhere" }), extra || "", text ? el("span", { text }) : "", el("button", { type: "button", class: "btn pri", on: { click: () => Drive.get([e]) } }, icon("download"), el("span", { text: `Download, ${fmtSize(e.s || 0)}` })))); },
   async fill(p, e) {
     const path = Drive.full(e), k = kindOf(e), L = Drive.link, sig = p.ctl.signal, x = extOf(e.n), url = (b) => { const u = URL.createObjectURL(b); p.urls.push(u); return u; };
+    if (e.c) p.el.replaceChildren(el("div", { class: "dhint", text: "It is only in the cloud. That PC gets it first…" }));
     if (k === "pic" || k === "web") {
       const small = Drive.thumbs.get(path + "|" + e.m), img = el("img", { alt: e.n, draggable: "false" });
-      if (typeof small === "string") { img.src = small; img.className = "soft"; p.el.append(img); } else p.el.append(el("div", { class: "spin" }));
+      if (typeof small === "string") { img.src = small; img.className = "soft"; p.el.replaceChildren(img); } else if (!e.c) p.el.replaceChildren(el("div", { class: "spin" }));
       const whole = k === "web" || x === "gif" || (e.s || 0) < 700 << 10; if (whole && e.s > 60 << 20) return this.card(p, e, "This picture is too big to show here.");
       const b = whole ? await L.blob("read", { path }, MIME[x] || "image/jpeg", sig) : await L.blob("view", { path, px: Math.min(2560, Math.max(1600, Math.round(Math.max(innerWidth, innerHeight) * devicePixelRatio))) }, "image/jpeg", sig);
       const big = el("img", { alt: e.n, draggable: "false", src: url(b) }); try { await big.decode(); } catch { return this.card(p, e, "This picture can't be shown here."); }
@@ -4725,7 +4727,7 @@ const Stream = {
   drop(k) { this.m.delete(k); },
   async piece({ key, range }, port) {
     const f = this.m.get(key); if (!f) return port.postMessage({ status: 404 });
-    const r = /^bytes=(\d+)-(\d*)$/.exec(range || ""), a = r ? +r[1] : 0; if (a >= f.size && f.size) return port.postMessage({ status: 416, size: f.size });
+    const r = /^bytes=(\d+)-(\d*)$/.exec(range || ""), tail = /^bytes=-(\d+)$/.exec(range || ""), a = r ? +r[1] : tail ? Math.max(0, f.size - tail[1]) : 0; if (a >= f.size && f.size) return port.postMessage({ status: 416, size: f.size });
     const len = Math.min(f.size - a, r && r[2] ? +r[2] - a + 1 : Infinity, a ? 2 << 20 : 512 << 10), ctl = new AbortController(); port.onmessage = () => ctl.abort();
     for (let n = 0; ; n++) try { const b = await f.link.blob("read", { path: f.path, off: a, len }, "", ctl.signal), u = await b.arrayBuffer(); port.postMessage({ status: 206, size: f.size, type: f.type, from: a, body: u }, [u]); return; }
       catch (e) { if (e.code === "gone" && n < 3) { try { await f.link.ready(); continue; } catch { /* given up */ } } port.postMessage({ status: 500 }); return; }
@@ -4745,18 +4747,19 @@ const DX = {
     this.add({ h, link, path, name, size, out });
   },
   zip(h, link, paths, name, size) { this.add({ h, link, paths, name: name + ".zip", size, zip: true }); },
-  pump() { while (this.all.filter((t) => t.st === "run").length < 3) { const t = this.all.find((x) => x.st === "wait"); if (!t) break; t.st = "run"; this.run(t); } this.draw(); clearInterval(this.t); if (this.all.some((t) => t.st === "run")) this.t = setInterval(() => this.draw(), 300); },
+  // Three big ones at once, and many small ones: those mostly wait for an answer.
+  pump() { for (;;) { const run = this.all.filter((t) => t.st === "run"), big = run.filter((t) => !(t.size < 1 << 20)).length, t = run.length < 10 && this.all.find((x) => x.st === "wait" && (big < 3 || x.size < 1 << 20)); if (!t) break; t.st = "run"; this.run(t); } this.draw(); clearInterval(this.t); if (this.all.some((t) => t.st === "run")) this.t = setInterval(() => this.draw(), 300); },
   async run(t) {
     try {
       for (let n = 0; ; ) {
         const was = t.got;
         try { await (t.up ? this.send(t) : this.fetch(t)); break; }
-        catch (e) { if (e.code !== "gone") throw e; if (t.got > was) n = 0; if (++n > 8) throw new Error("The connection kept dropping."); await t.link.ready(); if (t.zip) { t.got = 0; t.parts = []; } }
+        catch (e) { if (e.code !== "gone") throw e; if (t.got > was) n = 0; if (++n > 8) throw Object.assign(new Error("The connection kept dropping."), { dropped: true }); await t.link.ready(); if (t.zip) { t.got = 0; t.parts = []; } }
       }
       t.st = "ok"; t.got = t.size;
       if (t.up && Drive.on && !Drive.q && Drive.h?.id === t.h.id && Drive.path === t.dir) { clearTimeout(this.rt); this.rt = setTimeout(() => { if (Drive.on && Drive.path === t.dir && !Drive.pick.size && !View.on && $("dmenu").hidden) Drive.go(t.dir, { keep: true }); }, 500); }
-    } catch (e) { t.st = isStop(e) ? "off" : "bad"; t.err = e.message; t.out?.abort().catch(() => {}); }
-    t.parts = null; this.pump();
+    } catch (e) { t.st = isStop(e) ? "off" : "bad"; t.err = e.message; t.gone = !!t.link.dead || e.dropped; if (!t.gone && t.out) { t.out.abort().catch(() => {}); t.out = null; t.lostOut = true; } }
+    if (t.st !== "bad" || !t.gone || t.up || t.zip) t.parts = null; this.pump(); // what came stays, to go on from there
     if (!this.all.some((x) => x.st === "wait" || x.st === "run")) this.finished();
   },
   async send(t) {
@@ -4765,14 +4768,15 @@ const DX = {
     let bad = null; L.reqs.set(id, { until: () => false, ok() {}, no(e) { bad = e; } }); // it may say no at any time
     const stop = () => L.say({ id, op: "stop" }); sig.addEventListener("abort", stop, { once: true });
     try {
-      const CH = 56 << 10, dc = L.dc;
+      const dc = L.dc; let CH = 16 << 10;
       for (let off = t.got; off < f.size;) {
         let buf; try { buf = new Uint8Array(await f.slice(off, off + (1 << 20)).arrayBuffer()); } catch { throw new Error("It couldn't be read on this device."); }
         if (!buf.length) throw new Error("It couldn't be read on this device.");
         for (let i = 0; i < buf.length; i += CH) {
-          while (dc.bufferedAmount > 1 << 20 && !bad && dc.readyState === "open") await new Promise((r) => { const k = setTimeout(r, 200); dc.addEventListener("bufferedamountlow", () => { clearTimeout(k); r(); }, { once: true }); });
+          if (now() - L.upT > 100) { const out = L.upN - dc.bufferedAmount, d = now() - L.upT; L.ahead = d > 1500 ? L.ahead : clamp(Math.max((out - L.upO) / d * 250, L.ahead * .8), 64 << 10, 4 << 20); L.upO = out; L.upT = now(); dc.bufferedAmountLowThreshold = L.ahead / 2; }
+          while (dc.bufferedAmount > L.ahead && !bad && dc.readyState === "open") await new Promise((r) => { const k = setTimeout(r, 60); dc.addEventListener("bufferedamountlow", () => { clearTimeout(k); r(); }, { once: true }); });
           if (sig.aborted) throw Object.assign(new Error("Stopped"), { name: "AbortError" }); if (bad) throw bad; if (dc !== L.dc || dc.readyState !== "open") throw Object.assign(new Error("gone"), { code: "gone" });
-          const c = buf.subarray(i, i + CH), m = new Uint8Array(4 + c.length); new DataView(m.buffer).setUint32(0, id, true); m.set(c, 4); dc.send(m); t.got = off + i + c.length;
+          const c = buf.subarray(i, i + CH), m = new Uint8Array(4 + c.length); new DataView(m.buffer).setUint32(0, id, true); m.set(c, 4); dc.send(m); L.upN += m.length; t.got = off + i + c.length;
         }
         off += buf.length;
       }
@@ -4788,6 +4792,15 @@ const DX = {
     if (m.skipped) t.err = `${m.skipped} couldn't be opened and aren't in it`;
   },
   lost(why) { for (const t of this.all) if (t.link.dead && t.st === "wait") { t.st = "bad"; t.err = why; } this.draw(); },
+  again() {
+    const ts = this.all.filter((t) => t.st === "bad"); let L = null;
+    for (const t of ts) {
+      if (t.link.dead) { if (Drive.on && Drive.h?.id === t.h.id) { Drive.hook(); L = Drive.link; } t.link = L && L.h.id === t.h.id ? L : (L = new FsLink(t.h)); }
+      if (!t.gone) { t.got = 0; t.mod = 0; t.parts = null; }
+      t.err = ""; t.gone = false; t.st = "wait"; t.ctl = new AbortController();
+    }
+    this.last = []; this.pump();
+  },
   stop() { for (const t of this.all) if (t.st === "wait") t.st = "off"; else if (t.st === "run") t.ctl.abort(); this.draw(); },
   finished() {
     const bad = this.all.filter((t) => t.st === "bad"), ok = this.all.filter((t) => t.st === "ok"), first = ok[0]; this.draw();
@@ -4795,20 +4808,20 @@ const DX = {
     if (!Drive.on && first && !this.busy(Drive.link)) { clearTimeout(Drive.idle); Drive.idle = setTimeout(() => { if (!Drive.on && !this.busyAny()) Drive.forget(); }, 45000); }
   },
   busyAny() { return this.all.some((t) => t.st === "wait" || t.st === "run"); },
-  clear() { this.all = this.all.filter((t) => t.st === "wait" || t.st === "run"); this.wide = false; this.draw(); },
+  clear() { for (const t of this.all) if (t.st === "bad") t.out?.abort().catch(() => {}); this.all = this.all.filter((t) => t.st === "wait" || t.st === "run"); this.wide = false; this.draw(); },
   draw() {
     const box = $("dx"), ts = this.all.filter((t) => t.st !== "off"), run = ts.filter((t) => t.st === "run" || t.st === "wait"), bad = ts.filter((t) => t.st === "bad"); box.hidden = !ts.length; if (!ts.length) { box.replaceChildren(); this.els = null; return; }
-    if (!this.els || !box.firstChild) { const e = (this.els = { b: el("b"), s: el("small"), i: el("i"), ul: el("ul"), x: el("button", { type: "button", class: "btn ibtn ghost", on: { click: () => this.busyAny() ? this.stop() : this.clear() } }, icon("x")) });
-      box.replaceChildren(el("div", { class: "bar" }, e.i), el("div", { class: "dxh" }, el("button", { type: "button", class: "t", on: { click: () => { this.wide = !this.wide; this.draw(); } } }, e.b, e.s), e.x), e.ul); }
+    if (!this.els || !box.firstChild) { const e = (this.els = { b: el("b"), s: el("small"), i: el("i"), ul: el("ul"), r: el("button", { type: "button", class: "btn", text: "Try again", hidden: true, on: { click: () => this.again() } }), x: el("button", { type: "button", class: "btn ibtn ghost", on: { click: () => this.busyAny() ? this.stop() : this.clear() } }, icon("x")) });
+      box.replaceChildren(el("div", { class: "bar" }, e.i), el("div", { class: "dxh" }, el("button", { type: "button", class: "t", on: { click: () => { this.wide = !this.wide; this.draw(); } } }, e.b, e.s), e.r, e.x), e.ul); }
     const E = this.els, size = ts.reduce((a, t) => a + (t.size || 0), 0), got = ts.reduce((a, t) => a + Math.min(t.got || 0, t.size || t.got || 0), 0), open = run.some((t) => t.zip && !t.size), T = now();
     this.last.push([T, ts.reduce((a, t) => a + (t.st === "bad" ? 0 : t.got || 0), 0)]); while (this.last.length > 2 && T - this.last[0][0] > 4000) this.last.shift();
     const [t1, g1] = this.last[0], sp = T > t1 + 800 ? Math.max(0, this.last.at(-1)[1] - g1) / (T - t1) * 1000 : 0, left = sp > 1000 && size ? (size - got) / sp : 0;
     const one = ts.length === 1 ? ts[0].name.split("/").pop() : `${ts.length} files`, up = ts[0].up, dn = ts.filter((t) => t.st === "ok").length;
     E.b.textContent = run.length ? (up ? `Sending ${one}` : `Getting ${one}`) : bad.length ? (bad.length === 1 ? `${bad[0].name} didn't work` : `${bad.length} didn't work`) : up ? `Sent ${one}` : `Got ${one}`;
     const waits = run.length && run.every((t) => !t.link.up);
-    E.s.textContent = waits ? "Waiting for the connection…" : run.length ? [ts.length > 1 ? `${dn} of ${ts.length} done` : "", open ? fmtSize(got) : `${fmtSize(got)} of ${fmtSize(size)}`, sp ? fmtSize(sp) + "/s" : "", left > 3 && !open ? (left < 90 ? `${Math.ceil(left)} s left` : `${Math.round(left / 60)} min left`) : ""].filter(Boolean).join(" · ") : bad[0]?.err || ts.find((t) => t.err)?.err || fmtSize(size);
+    E.s.textContent = waits ? "Waiting for the connection…" : run.length ? [ts.length > 1 ? `${dn} of ${ts.length} done` : "", open ? fmtSize(got) : `${fmtSize(got)} of ${fmtSize(size)}`, sp ? fmtSize(sp) + "/s" : "", left > 3 && !open ? (left < 90 ? `${Math.ceil(left)} s left` : `${Math.round(left / 60)} min left`) : ""].filter(Boolean).join(" · ") : bad[0]?.err?.replace(/\. (Try|Send it) again\.?$/, "") || ts.find((t) => t.err)?.err || fmtSize(size);
     E.i.style.transform = `scaleX(${open ? .5 : size ? clamp(got / size, 0, 1) : run.length ? 0 : 1})`; E.i.style.background = !run.length && bad.length ? "var(--bad)" : "";
-    E.x.setAttribute("aria-label", run.length ? "Stop" : "Close");
+    E.x.setAttribute("aria-label", run.length ? "Stop" : "Close"); E.r.hidden = !!run.length || !bad.length;
     E.ul.hidden = !this.wide; if (this.wide) E.ul.replaceChildren(...ts.slice(-60).reverse().map((t) => el("li", { class: t.st }, icon(t.up ? "upload" : "download", "sm"), el("span", { text: t.name, title: t.err || "" }), el("em", { text: t.st === "ok" ? "Done" : t.st === "bad" ? t.err : t.st === "wait" ? "Waiting" : t.size ? Math.floor(t.got / t.size * 100) + "%" : fmtSize(t.got) }))));
   },
 };

@@ -17,6 +17,18 @@ func fsAs(f func() error) error { return asUser(f) }
 
 func fsHidden(i os.FileInfo) bool { return strings.HasPrefix(i.Name(), ".") }
 
+func fsFar(os.FileInfo) bool { return false }
+
+func fsLeads(i os.FileInfo) bool { return i.Mode()&os.ModeSymlink != 0 }
+
+func fsFree(dir string) (free uint64, ok bool) {
+	var st syscall.Statfs_t
+	if syscall.Statfs(dir, &st) != nil {
+		return 0, false
+	}
+	return st.Bavail * uint64(st.Bsize), true
+}
+
 func fsArrived(string) {}
 
 func fsDownloads() string { return filepath.Join(person().Home, "Downloads") }

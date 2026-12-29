@@ -273,6 +273,7 @@ func main() {
 	for i := 0; i < 15; i++ {
 		key(58)
 		time.Sleep(150 * time.Millisecond)
+		wait(2*time.Second, caps) // a busy test machine takes longer now and then
 		a := caps()
 		k.Send([]byte{8, 1, 0})
 		time.Sleep(150 * time.Millisecond)

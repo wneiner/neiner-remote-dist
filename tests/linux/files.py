@@ -75,7 +75,9 @@ with sync_playwright() as p:
     g.evaluate("w=>Drive.go(w)",W); until(g,"Drive.shown.length>5&&Drive.shown.length<100"); g.click('#dfind'); g.fill('#dq','hay needle'); ok('search finds it further down',until(g,"Drive.shown.length===1&&Drive.shown[0].n==='needle in hay.png'"),names()); g.evaluate("View.open(Drive.shown[0])"); ok('   and opens it',until(g,"View.pic()?.naturalWidth===1200")); g.evaluate("View.close();Drive.endFind()")
     # get
     g.evaluate("w=>Drive.go(w)",W); until(g,"Drive.shown.some(e=>e.n==='big.dat')")
+    t=time.time()
     with g.expect_download(timeout=60000) as d: g.evaluate("Drive.get([Drive.shown.find(e=>e.n==='big.dat')])")
+    print(f'   {30/(time.time()-t):.0f} MB/s')
     ok('30 MB arrive whole',sha(d.value.path())==sha(W+'/big.dat')); g.wait_for_timeout(200); shot(g,'got')
     with g.expect_download(timeout=60000) as d: g.evaluate("Drive.get([Drive.shown.find(e=>e.n==='Photos')])")
     z=zipfile.ZipFile(d.value.path()); ok('a folder comes as one zip',z.testzip() is None and 'Photos/deeper/needle in hay.png' in z.namelist() and z.read('Photos/IMG_3.jpg')==open(W+'/Photos/IMG_3.jpg','rb').read(),z.namelist()); ok('   named after it',d.value.suggested_filename=='Photos.zip',d.value.suggested_filename)
@@ -92,6 +94,34 @@ with sync_playwright() as p:
     g.wait_for_timeout(700); g.set_input_files('#dfiles',[src+'/up.dat']); hit=until(g,"DX.all.at(-1).got>1.2e7",20); shot(g,'sending'); proc.kill(); proc.wait(); g.wait_for_timeout(500); part=[x for x in os.listdir(W+'/empty') if x.endswith('.nr-part')]; have=part and os.path.getsize(W+'/empty/'+part[0]); start(); ok('an upload survives a restart of the app there',hit and have and wait(lambda:os.path.exists(W+'/empty/up.dat') and sha(W+'/empty/up.dat')==sha(src+'/up.dat'),60),(hit,have,os.listdir(W+'/empty'),g.evaluate("DX.all.at(-1).err")))
     ok('   and leaves nothing behind',wait(lambda:not [x for x in os.listdir(W+'/empty') if x.endswith('.nr-part')]),os.listdir(W+'/empty'))
     os.rename(src+'/up.dat',src+'/stop.dat'); g.set_input_files('#dfiles',[src+'/stop.dat']); until(g,"DX.all.at(-1).got>4e6"); g.click('#dx .dxh .ibtn'); ok('stopping one takes it away again',wait(lambda:not [x for x in os.listdir(W+'/empty') if 'stop' in x]),os.listdir(W+'/empty'))
+    # what goes wrong on the way
+    A=W+'/audit'; os.makedirs(A+'/many'); os.makedirs(A+'/real/in'); open(A+'/real/in/x.txt','w').write('x'); os.symlink(A+'/real',A+'/link')
+    for i in range(300): open(f'{A}/many/s{i}.txt','w').write(str(i))
+    open(A+'/chg.dat','wb').write(os.urandom(70<<20)); subprocess.run(['chown','-R','-h',f'{uid}:{uid}',A])
+    g.evaluate("p=>Drive.go(p)",A); until(g,"Drive.shown.some(e=>e.n==='chg.dat')")
+    with g.expect_download(timeout=30000) as d: g.evaluate("Drive.get([Drive.shown.find(e=>e.n==='link')])")
+    z=zipfile.ZipFile(d.value.path()); ok('a link to a folder brings what is in it','link/in/x.txt' in z.namelist(),z.namelist())
+    drop="Drive.link.pc.close();Drive.link.pc.onconnectionstatechange?.()"
+    g.evaluate("Drive.get([Drive.shown.find(e=>e.n==='chg.dat')])"); hit=until(g,"DX.all.at(-1).got>3e6",20); g.evaluate(drop); open(A+'/chg.dat','ab').write(b'more'); ok('a file that changed in between says so, and does not hang',until(g,"DX.all.at(-1).st==='bad'&&/changed/.test(DX.all.at(-1).err)",30),g.evaluate("[DX.all.at(-1).st,DX.all.at(-1).err,DX.all.at(-1).got]"))
+    with g.expect_download(timeout=60000) as d: g.click('#dx button.btn:has-text("Try again")')
+    ok('   and Try again gets the new one whole',sha(d.value.path())==sha(A+'/chg.dat'))
+    os.chmod(A+'/chg.dat',0); g.evaluate("Drive.get([Drive.shown.find(e=>e.n==='chg.dat')])"); ok('a file that may not be read says so',until(g,"DX.all.at(-1).st==='bad'",10),g.evaluate("DX.all.at(-1).err")); g.evaluate("DX.clear()")
+    g.evaluate("p=>Drive.go(p)",W+'/Photos'); until(g,"document.querySelectorAll('.drow img').length>0"); g.evaluate("for(const u of Drive.thumbs.values())typeof u==='string'&&URL.revokeObjectURL(u);Drive.thumbs.clear();Drive.go(Drive.path,{keep:true})"); g.wait_for_timeout(30); g.evaluate(drop); ok('small pictures come back after a dropped connection',until(g,"[...document.querySelectorAll('.drow.pic')].filter(b=>/jpe?g|png/i.test(b.entry.n)&&!/broken/.test(b.entry.n)).slice(0,3).every(b=>b.querySelector('img'))",15))
+    g.evaluate("(()=>{const m=$('dmain'),b=document.querySelector('.drow.pic');Drive.thumbs.clear();b.querySelector('img')?.remove();Drive.busy=4;Drive.see(b,true);Drive.see(b,false);Drive.see(b,true);Drive.busy=0;Drive.queue(async()=>{});window.B=b})()"); ok('   and one that left and came back at once',until(g,"!!B.querySelector('img')",6))
+    g.evaluate("View.open(Drive.shown.find(e=>/jpe?g/i.test(e.n)&&e.s>7e5)||Drive.shown.find(e=>!e.d))"); g.evaluate("View.clear();View.show()"); g.evaluate(drop); ok('   and so does the large one',until(g,"View.pic()?.naturalWidth>100",15),g.inner_text('#dvstage')); g.evaluate("View.close()")
+    src2=tempfile.mkdtemp(); 
+    for i in range(200): open(f'{src2}/n{i}.txt','w').write(str(i))
+    g.evaluate("p=>Drive.go(p)",W+'/empty'); until(g,"Drive.path.endsWith('/empty')"); t=time.time(); g.set_input_files('#dfiles',[f'{src2}/n{i}.txt' for i in range(200)]); ok('200 small files at once',wait(lambda:len([x for x in os.listdir(W+'/empty') if x.startswith('n')])==200,30) and until(g,"!DX.busyAny()")); print(f'   in {time.time()-t:.1f} s'); ok('   each with its own content',all(open(f'{W}/empty/n{i}.txt').read()==str(i) for i in range(200)))
+    for i in range(200): os.remove(f'{W}/empty/n{i}.txt')
+    # sent again from a new connection while the old one isn't known to be dead yet
+    r=g.evaluate("""async(dir)=>{const f=new File([new Uint8Array(9e6).fill(7)],'two.dat',{lastModified:5e11}),A=Drive.link,B=new FsLink(Drive.h);await B.ready();const id=++A.n;await A.ask('put',{dir,name:f.name,size:f.size,mod:f.lastModified},{id});
+      const m=new Uint8Array(4+50000).fill(7);new DataView(m.buffer).setUint32(0,id,true);A.dc.send(m);await sleep(200);DX.put(Drive.h,B,dir,f,f.name);const t=DX.all.at(-1);while(t.st==='run'||t.st==='wait')await sleep(50);A.dc.send(m);const late=await A.ask('fin',{},{id}).then(()=>'ok',e=>e.message);B.close();return [t.st,t.err,late]}""",W+'/empty'); ok('a newer connection goes on with a file, the older one spoils nothing',r[0]=='ok' and open(W+'/empty/two.dat','rb').read()==b'\x07'*9000000 and not [x for x in os.listdir(W+'/empty') if x.endswith('.nr-part')],(r,os.listdir(W+'/empty')))
+    r=g.evaluate("dir=>Drive.link.ask('put',{dir,name:'huge.bin',size:9e15,mod:1}).then(()=>'taken',e=>e.message)",W+'/empty'); ok('a file with no room for it is refused at once','room' in r and not os.path.exists(W+'/empty/huge.bin') and not [x for x in os.listdir(W+'/empty') if 'huge' in x],r)
+    # nonsense
+    r=g.evaluate(r"""async()=>{const L=Drive.link,ops=['places','ls','find','read','view','zip','put','fin','mkdir','ren','del','stop','x',''],bad=['','/','..','/nope','\u0000','a'.repeat(5000),'/proc/self/mem','/dev/zero','/dev/tty','//','C:\\',null,5,{},[]],R=a=>a[Math.random()*a.length|0];
+      for(let i=0;i<600;i++){L.dc.send(JSON.stringify({id:R([i+1e6,i+1e6,0,-1,'a',2**31]),op:R(ops.filter(o=>o!=='del')),path:R(bad),paths:R([[],['/nope'],['/dev/zero'],5]),name:R(bad),dir:R(['/nope','\u0000','/dev']),q:R(bad),off:R([0,-1,2**52,'x']),len:R([0,-5,2**52]),size:R([0,-1,2**52]),px:R([0,-1,1e9])}));if(i%7===0)L.dc.send(crypto.getRandomValues(new Uint8Array(R([1,3,4,5,60000]))));if(i%40===0)await sleep(60)}
+      for(const x of ['','{','[]','null','{"id":1}'])L.dc.send(x);await sleep(1500);return (await L.ask('places')).places.length}"""); ok('nonsense is survived',r>0 and proc.poll() is None,(r,proc.poll()))
+    g.evaluate("p=>Drive.go(p)",W+'/empty'); until(g,"Drive.path.endsWith('/empty')")
     # change
     g.evaluate("Drive.go(Drive.path,{keep:true})"); until(g,"Drive.shown.length>=4"); g.evaluate("void Drive.mkdir()"); g.wait_for_timeout(200); g.fill('#txtInput','New/one'); g.click('#txtOk'); ok('a new folder, with a name that is allowed',wait(lambda:os.path.isdir(W+'/empty/one') or os.path.isdir(W+'/empty/New_one')),os.listdir(W+'/empty'))
     until(g,"Drive.shown.some(e=>e.d)"); g.evaluate("void Drive.rename(Drive.shown.find(e=>e.n==='zero'))"); g.wait_for_timeout(200); g.fill('#txtInput','one.txt'); g.click('#txtOk'); ok('rename',wait(lambda:os.path.exists(W+'/empty/one.txt'))); until(g,"Drive.shown.some(e=>e.n==='one.txt')")

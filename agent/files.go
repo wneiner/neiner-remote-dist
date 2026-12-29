@@ -548,10 +548,15 @@ func (fc *FileChannel) stream(name string, size int64, f io.Reader, id int64, ca
 	}
 	fc.sendJSON(map[string]any{"meta": name, "size": size, "id": id})
 	buf := make([]byte, 60*1024)
+	pace := &fsPace{rtt: fsRTT(fc.dc)} // the picture and the mouse share this line
 	for {
-		n, err := f.Read(buf)
+		k := len(buf)
+		if pace.limit() < 512<<10 {
+			k /= 4
+		}
+		n, err := f.Read(buf[:k])
 		if n > 0 {
-			for still, was := time.Now(), fc.dc.BufferedAmount(); fc.dc.BufferedAmount() > 4<<20; {
+			for still, was := time.Now(), fc.dc.BufferedAmount(); fc.dc.BufferedAmount() > 0 && fc.dc.BufferedAmount()+uint64(n) > pace.limit(); {
 				if now := fc.dc.BufferedAmount(); now < was { // slow, but it moves
 					still, was = time.Now(), now
 				}
@@ -561,7 +566,7 @@ func (fc *FileChannel) stream(name string, size int64, f io.Reader, id int64, ca
 					return
 				case <-cancel:
 					return
-				case <-time.After(time.Second):
+				case <-time.After(8 * time.Millisecond):
 					if time.Since(still) > 20*time.Second {
 						fc.fail(id, "The download stalled. Please try again")
 						return
@@ -578,6 +583,7 @@ func (fc *FileChannel) stream(name string, size int64, f io.Reader, id int64, ca
 			if e := fc.dc.Send(buf[:n]); e != nil {
 				return
 			}
+			pace.next(uint64(n), fc.dc.BufferedAmount())
 		}
 		if err == io.EOF {
 			break

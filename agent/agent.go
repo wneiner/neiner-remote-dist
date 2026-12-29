@@ -1173,7 +1173,7 @@ type Peer struct {
 	sharpOn    atomic.Bool
 	richOn     atomic.Bool // takes pictures and files off the clipboard
 	ocrBusy    atomic.Bool
-	typing     atomic.Bool
+	typing     atomic.Int64    // the newest question, 0 when none is open
 	clipBuf    strings.Builder // parts of a long clipboard text; ctl messages come one at a time
 	sid        string
 	pc         *webrtc.PeerConnection
@@ -1729,10 +1729,15 @@ func (p *Peer) onCtl(b []byte) {
 			go func() { p.sendCtl(map[string]any{"t": "clipset", "ok": s.clip.SetNow(text)}) }() // the viewer waits with V until it's there
 		}
 	case "typing?": // a tap on a phone: does it want a keyboard now
-		if p.typing.CompareAndSwap(false, true) {
+		if p.typing.Swap(int64(m.ID)) == 0 {
 			go func() {
-				defer p.typing.Store(false)
-				p.sendCtl(map[string]any{"t": "typing", "on": s.inj.editing(), "n": m.ID})
+				for { // another tap while Windows was thinking: that one counts
+					n := p.typing.Load()
+					p.sendCtl(map[string]any{"t": "typing", "on": s.inj.editing(), "n": n})
+					if p.typing.CompareAndSwap(n, 0) {
+						return
+					}
+				}
 			}()
 		}
 	case "keyframe":
