@@ -3221,7 +3221,7 @@ function placeRemoteCursor() {
 const cam = { s: 1, x: 0, y: 0, ease: 0, raf: 0, t: 0 };
 const calm = matchMedia("(prefers-reduced-motion:reduce)");
 function camPaint() { stage.style.transform = cam.s === 1 && !cam.x && !cam.y ? "" : `translate3d(${cam.x}px,${cam.y}px,0) scale(${cam.s})`; }
-function camSet() { cancelAnimationFrame(cam.raf); cam.raf = 0; cam.ease = 0; cam.s = zoom.s; cam.x = zoom.x; cam.y = zoom.y; stage.style.willChange = ""; camPaint(); }
+function camSet() { cancelAnimationFrame(cam.raf); cam.raf = 0; cam.ease = 0; cam.s = zoom.s; cam.x = zoom.x; cam.y = zoom.y; clearTimeout(cam.rest); cam.rest = setTimeout(() => { if (!cam.raf) stage.style.willChange = ""; }, 400); camPaint(); } // drawn sharp again once it has come to rest, not between two movements
 function camStep(t) {
   const dt = clamp(t - cam.t, 1, 50), k = 1 - Math.exp(-dt / (cam.ease || 60)); cam.t = t;
   cam.s += (zoom.s - cam.s) * k; cam.x += (zoom.x - cam.x) * k; cam.y += (zoom.y - cam.y) * k;
