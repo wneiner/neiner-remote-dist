@@ -12,10 +12,15 @@ OUT=${OUT:-/var/lib/neiner-remote-release/$V}
 case "${1:-}" in
 build)
   mkdir -p "$OUT/src"; tar c --exclude=.git --exclude=node_modules --exclude=live . | tar x -C "$OUT/src"
-  docker run --rm -v "$OUT/src:/w" -w /w golang:1.24-bookworm bash -c '
-    set -e; apt-get update -q >/dev/null; apt-get install -yq --no-install-recommends gcc-mingw-w64-x86-64-win32 g++-mingw-w64-x86-64-win32 nasm >/dev/null
-    git config --global --add safe.directory "*"
-    (cd agent && ./res.sh && GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ go build -buildvcs=false -trimpath -ldflags "-s -w -extldflags \"-static\"" -o ../neiner-remote.exe .)
+  docker build -q -t neiner-remote-build:1 - <<'D' # the same system the releases up to 0.6.1 were built on
+FROM golang:1.24-bookworm AS go
+FROM ubuntu:24.04
+COPY --from=go /usr/local/go /usr/local/go
+ENV PATH=/usr/local/go/bin:/usr/bin:/bin GOFLAGS=-buildvcs=false
+RUN apt-get update -q && apt-get install -yq --no-install-recommends ca-certificates git curl make build-essential file nasm gcc-mingw-w64-x86-64-win32 g++-mingw-w64-x86-64-win32 && git config --global --add safe.directory '*'
+D
+  docker run --rm -v "$OUT/src:/w" -w /w neiner-remote-build:1 bash -c '
+    set -e; (cd agent && ./res.sh && GOOS=windows GOARCH=amd64 CGO_ENABLED=1 CC=x86_64-w64-mingw32-gcc CXX=x86_64-w64-mingw32-g++ go build -trimpath -ldflags "-s -w -extldflags \"-static\"" -o ../neiner-remote.exe .)
     bash linux/build.sh /w/neiner-remote-linux-amd64; ./neiner-remote-linux-amd64 trial'
   mv "$OUT/src/neiner-remote.exe" "$OUT/src/neiner-remote-linux-amd64" "$OUT/"; rm -rf "$OUT/src"; ls -la "$OUT";;
 publish)

@@ -1,5 +1,5 @@
 // neiner//remote server: the dashboard page, sign-in, and the go-between that introduces a browser
-// to a PC. Pushed to main, GitHub Actions deploys it; don't edit it in the Cloudflare dashboard.
+// to a PC. Its source is the Forgejo project neiner-remote; don't edit it in the Cloudflare dashboard.
 // Bindings (Settings -> Variables and Secrets / Bindings):
 //   DB              D1 database binding (required)
 //   HUB             Durable Object namespace for the class Hub below: one open line per PC
@@ -16,7 +16,8 @@
 const CLIENT_HTML = __CLIENT_HTML__;
 const TERM_JS = __TERM_JS__; // worker/term.js, for the page's terminal. A new version of it needs a new address below and in the page.
 
-const RELEASE = "https://github.com/wneiner/neiner-remote-dist/releases/latest/download";
+const RELEASE = ""; // only for tests: where the apps come from while KV has none
+const upstream = (name) => RELEASE ? fetch(RELEASE + name, { redirect: "follow", cf: { cacheTtl: 0 } }) : new Response(null, { status: 503 });
 // Public half of the update signing key: PCs only install updates signed with the private half.
 const UPDATE_PUBKEY = "w7ujVPDvRr888rFh1VXG0oj1d9tTVn9a4sKx2IiQt7s=";
 const enc = new TextEncoder();
@@ -142,9 +143,8 @@ async function ensureSchema(db) {
     db.prepare("CREATE INDEX IF NOT EXISTS sess_start ON sess (start)"),
     db.prepare("CREATE TABLE IF NOT EXISTS watch (host TEXT PRIMARY KEY, created INTEGER NOT NULL)"),
   ]);
-  // manifest_url: when set, the signed manifest is fetched from there (e.g. a
-  // GitHub release's latest/download/manifest.json) instead of the D1 columns,
-  // so a CI pipeline can publish releases with no dashboard step.
+  // manifest_url: when set, the signed manifest is fetched from there instead of
+  // the D1 columns. Only used while KV has no apps.
   try { await db.prepare("ALTER TABLE release ADD COLUMN manifest_url TEXT").run(); } catch { /* exists */ }
   // alias: a console-set display name that survives the host re-registering its
   // own name on every poll. Added by migration so existing databases get it.
@@ -564,7 +564,7 @@ async function newCode(env, db, name) {
   return dashed(code);
 }
 async function installer(code, env) {
-  const app = await appFor(env, "win"), file = app && (await appFile(env, app)); let up; if (file) up = { ok: true, body: file, headers: new Headers({ "content-length": String(app.size) }) }; else try { up = await fetch(RELEASE + "/neiner-remote.exe", { redirect: "follow" }); } catch { up = { ok: false, status: "no answer" }; }
+  const app = await appFor(env, "win"), file = app && (await appFile(env, app)); let up; if (file) up = { ok: true, body: file, headers: new Headers({ "content-length": String(app.size) }) }; else try { up = await upstream("/neiner-remote.exe"); } catch { up = { ok: false, status: "no answer" }; }
   if (!up.ok || !up.body) return new Response("Couldn't get the installer (" + up.status + "). Try again in a minute.", { status: 502 });
   return new Response(up.body, { headers: { "content-type": "application/octet-stream", "x-setup-code": code, "content-disposition": `attachment; filename="neiner-remote-setup-${code}.exe"`, "cache-control": "no-store", "x-robots-tag": "noindex" } });
 }
@@ -679,7 +679,7 @@ async function route(req, env, ctx) {
     if (p === "/dl/neiner-remote-linux-amd64" && req.method === "GET") {
       const app = await appFor(env, "linux"), f = app && (await appFile(env, app)), head = { "content-type": "application/octet-stream", "cache-control": "no-store" };
       if (f) return new Response(f, { headers: { ...head, "content-length": String(app.size) } });
-      const up = await fetch(RELEASE + "/neiner-remote-linux-amd64", { redirect: "follow", cf: { cacheTtl: 0 } }); return up.ok ? new Response(up.body, { headers: head }) : new Response("upstream " + up.status, { status: 502 });
+      const up = await upstream("/neiner-remote-linux-amd64"); return up.ok ? new Response(up.body, { headers: head }) : new Response("upstream " + up.status, { status: 502 });
     }
     if (p === "/dl/publish" && req.method === "POST") return publishApp(req, env, url);
     if (p.startsWith("/l/") && env.DB && req.method === "GET") { await ensureSchema(env.DB); return linuxSetup(req, env, env.DB, p); }
@@ -912,7 +912,7 @@ async function route(req, env, ctx) {
           const up = await fetch(r.manifest_url, { redirect: "follow", signal: AbortSignal.timeout(4000), cf: { cacheTtl: 300, cacheEverything: true } });
           const v = up.ok && (await up.json()).version;
           if (/^\d{1,4}(\.\d{1,4}){1,3}$/.test(v || "") && v !== r.version) { r.version = v; ctx.waitUntil(db.prepare("UPDATE release SET version = ? WHERE id = 1").bind(v).run().catch(() => {})); }
-        } catch { /* GitHub is slow or down: the last known version will do */ }
+        } catch { /* it is slow or down: the last known version will do */ }
         return json({ release: r ? { version: r.version, bin_url: r.bin_url, updated: r.updated } : null });
       }
       if (p === "/api/release" && req.method === "POST") {
@@ -1024,9 +1024,7 @@ async function route(req, env, ctx) {
         await put(db, "client:" + body.sid, { t: "signal", data: body.data });
         return json({ ok: true });
       }
-      // Signed self-update. The signed manifest lives in D1 (published from the
-      // dashboard); the binary lives wherever bin_url points, a GitHub release,
-      // which this Worker proxies. The agent verifies the Ed25519
+      // Signed self-update. The apps lie in KV, see "the apps" above. D1's release row is what came before that. The agent verifies the Ed25519
       // signature and the SHA-256 before installing, so the store is untrusted:
       // a tampered binary or a swapped URL is caught by the hash check. Falls
       // back to the AGENT R2 bucket if no D1 release is published.
@@ -1047,7 +1045,7 @@ async function route(req, env, ctx) {
         const app = await appFor(env, url.searchParams.get("os") === "linux" ? "linux" : "win", av || "");
         if (app) return json({ version: app.version, sha256: app.sha256, sig: app.sig });
         if (url.searchParams.get("os") === "linux") { // signed on its own, with "linux/" in front of the version
-          const up = await fetch(RELEASE + "/manifest-linux.json", { redirect: "follow", cf: { cacheTtl: 0 } });
+          const up = await upstream("/manifest-linux.json");
           return up.ok ? new Response(up.body, { headers: { "content-type": "application/json", "cache-control": "no-store" } }) : json({ error: "no release" }, 404);
         }
         const r = await db.prepare("SELECT version, sha256, sig, manifest_url FROM release WHERE id = 1").first();
@@ -1064,7 +1062,7 @@ async function route(req, env, ctx) {
         const app = await appFor(env, url.searchParams.get("os") === "linux" ? "linux" : "win", req.headers.get("x-agent-version") || ""), f = app && (await appFile(env, app));
         if (f) return new Response(f, { headers: { "content-type": "application/octet-stream", "content-length": String(app.size), "cache-control": "no-store" } });
         if (url.searchParams.get("os") === "linux") {
-          const up = await fetch(RELEASE + "/neiner-remote-linux-amd64", { redirect: "follow", cf: { cacheTtl: 0 } });
+          const up = await upstream("/neiner-remote-linux-amd64");
           return up.ok ? new Response(up.body, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } }) : new Response("upstream " + up.status, { status: 502 });
         }
         const r = await db.prepare("SELECT bin_url FROM release WHERE id = 1").first();

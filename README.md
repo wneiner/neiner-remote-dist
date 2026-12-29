@@ -2,10 +2,11 @@
 
 Browser-based remote desktop (self-hosted Chrome Remote Desktop alternative).
 
-Releases are automatic: bump `version` in `agent/main.go`, `linux/main.go` and `worker/client.html` and push to `main`.
-GitHub Actions builds the Windows agent and the Linux app, signs the update manifests, publishes a
-release, and the worker serves `releases/latest/download/` so every installed PC
-updates itself.
+The source is the Forgejo project `neiner-remote` on neiner's server. Until December 29, 2026 it was on GitHub.
+
+To release: raise `version` in `agent/main.go`, `linux/main.go` and `worker/client.html`, then on the server `tools/release.sh build`,
+try it on a real Windows PC, and `tools/release.sh publish`. That signs both apps and puts them into the Worker's KV store, and every
+installed PC updates itself from there. PCs that still know only the key from before 0.6.1 get 0.6.1 first (`win-old`, `linux-old`).
 
 Before a new version takes over it is started once (`agent/trial.go`). If it doesn't run on a PC, that PC keeps the
 version it has and the dashboard says why. If it runs but never checks in, the watchdog (`agent/selfheal.go`) puts the
@@ -30,7 +31,7 @@ Not there yet on Linux: sound, copying text off that screen, pictures and files 
 
 ## Tests
 
-Push to a `test/...` branch before `main`. These run there:
+The files in `.github/workflows` say how each of these is run. GitHub lent the Windows, Mac and Ubuntu machines for them:
 
 - `web-tests`: `tests/web/run.sh`, the server and the page under attack in a real Chrome, with a pretend
   PC (`fakepc.py`) and a pretend phone
