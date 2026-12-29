@@ -28,7 +28,7 @@ subprocess.run(['chown','-R',f'{uid}',W]); open('/root/only-root.txt','w').write
 os.makedirs(W+'/locked'); os.chmod(W+'/locked',0o700) # root's
 seed.seed(); proc=None
 def start():
-    global proc; proc=subprocess.Popen([BIN,'agent'],env={**os.environ,'NR_DATA':D})
+    global proc; proc=subprocess.Popen([BIN,'agent'],env={**os.environ,'NR_DATA':D},stderr=open(D+'/err','a'))
 def shot(g,n):
     if SHOTS: g.screenshot(path=f'{SHOTS}/{n}.png')
 with sync_playwright() as p:
@@ -38,7 +38,7 @@ with sync_playwright() as p:
     json.dump(dict(server='http://localhost:8791',key=k['key'],name=k['name'],id=ident,user=USER),open(D+'/config.json','w')); start()
     H=f"allHosts.find(h=>h.id==='{ident}')"; ok('the PC is there',until(g,f"(loadHosts(),{H}?.online)",20)); shot(g,'tile')
     g.click('.host:has-text("rackbox") [aria-label^="Files on"]'); ok('files open from the tile',until(g,"Drive.on&&document.querySelectorAll('.dplace').length>0",15),g.evaluate("[$('dmain').innerText,Drive.link.hist,Drive.link.pc?.iceConnectionState,Drive.link.pc?.signalingState,Drive.link.dc?.readyState]"))
-    if not g.evaluate("Drive.link.up"): print(subprocess.run(f'tail -40 {D}/agent.log',shell=True,capture_output=True,text=True).stdout); done()
+    if not g.evaluate("Drive.link.up"): print(subprocess.run(f'tail -40 {D}/agent.log',shell=True,capture_output=True,text=True).stdout); proc.send_signal(3); time.sleep(1); print(open(D+'/err').read()[-14000:]); done()
     ok('   nobody counts as watching the screen',g.evaluate("!inSession")); ok('   with the drive and its room',g.evaluate("/free of/.test($('dmain').innerText)")); shot(g,'places')
     row=lambda n: f'#dmain .drow:has(.dn:text-is("{n}"))'
     names=lambda: g.evaluate("[...$('dmain').querySelectorAll('.drow')].map(r=>r.entry.n)")
