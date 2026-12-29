@@ -26,18 +26,18 @@ for i in range(3200): open(f'{W}/many/file {i}.txt','w').close()
 if shutil.which('ffmpeg'): subprocess.run(['ffmpeg','-loglevel','error','-y','-f','lavfi','-i','testsrc2=s=640x360:d=20','-f','lavfi','-i','sine=d=20','-c:v','libvpx','-b:v','1500k','-c:a','libopus','-shortest',W+'/film.webm'])
 subprocess.run(['chown','-R',f'{uid}',W]); open('/root/only-root.txt','w').write('no'); os.chmod('/root',0o700)
 os.makedirs(W+'/locked'); os.chmod(W+'/locked',0o700) # root's
-seed.seed(); proc=None
+NAME='box '+os.urandom(3).hex(); seed.seed(); proc=None
 def start():
     global proc; proc=subprocess.Popen([BIN,'agent'],env={**os.environ,'NR_DATA':D},stderr=open(D+'/err','a'))
 def shot(g,n):
     if SHOTS: g.screenshot(path=f'{SHOTS}/{n}.png')
 with sync_playwright() as p:
     g=page(p,*((412,860) if TOUCH else (1200,860)),touch=TOUCH,accept_downloads=True); login(g)
-    code=g.evaluate("async()=>(await api('/api/installer/link',{name:'rackbox'})).linux").split('/l/')[1].split(' ')[0]; ident='0f0f0f0f-aaaa-bbbb-cccc-'+os.urandom(6).hex()
+    code=g.evaluate("async()=>(await api('/api/installer/link',{name:'"+NAME+"'})).linux").split('/l/')[1].split(' ')[0]; ident='0f0f0f0f-aaaa-bbbb-cccc-'+os.urandom(6).hex()
     k=json.load(u.urlopen(u.Request('http://localhost:8790/api/enroll',json.dumps(dict(code=code,id=ident)).encode(),{'content-type':'application/json'})))
     json.dump(dict(server='http://localhost:8791',key=k['key'],name=k['name'],id=ident,user=USER),open(D+'/config.json','w')); start()
     H=f"allHosts.find(h=>h.id==='{ident}')"; ok('the PC is there',until(g,f"(loadHosts(),{H}?.online)",20)); shot(g,'tile')
-    g.click('.host:has-text("rackbox") [aria-label^="Files on"]'); ok('files open from the tile',until(g,"Drive.on&&document.querySelectorAll('.dplace').length>0",15),g.evaluate("[$('dmain').innerText,Drive.link.hist,Drive.link.pc?.iceConnectionState,Drive.link.pc?.signalingState,Drive.link.dc?.readyState]"))
+    g.click('.host:has-text("'+NAME+'") [aria-label^="Files on"]'); ok('files open from the tile',until(g,"Drive.on&&document.querySelectorAll('.dplace').length>0",15),g.evaluate("[$('dmain').innerText,Drive.link.hist,Drive.link.pc?.iceConnectionState,Drive.link.pc?.signalingState,Drive.link.dc?.readyState]"))
     if not g.evaluate("Drive.link.up"): print(subprocess.run(f'tail -40 {D}/agent.log',shell=True,capture_output=True,text=True).stdout); proc.send_signal(3); time.sleep(1); print(open(D+'/err').read()[-14000:]); done()
     ok('   nobody counts as watching the screen',g.evaluate("!inSession")); ok('   with the drive and its room',g.evaluate("/free of/.test($('dmain').innerText)")); shot(g,'places')
     row=lambda n: f'#dmain .drow:has(.dn:text-is("{n}"))'

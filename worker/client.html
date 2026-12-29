@@ -4325,7 +4325,7 @@ class FsLink {
     const gen = (this.gen = (this.gen || 0) + 1), live = () => gen === this.gen && !this.dead, h = this.h;
     this.drop(); this.on("wait"); this.note("connect " + this.tries);
     let sid, sidTok; const send = (data) => api("/api/client/send", { host: h.id, sid, sidTok, data }).catch(() => {});
-    const again = (why, final) => { if (!live()) return; this.note("again: " + why); this.gen++; this.drop(); if (sid) api("/api/client/send", { host: h.id, sid, sidTok, bye: true }).catch(() => {}); if (final || this.tries >= 9) return this.end(why); this.t = setTimeout(() => this.connect(), Math.min(12000, 400 * 2 ** this.tries++)); };
+    const again = (why, final) => { if (!live()) return; this.note("again: " + why); this.gen++; this.drop(); if (sid) api("/api/client/send", { host: h.id, sid, sidTok, bye: true }).catch(() => {}); if (final || this.tries >= (this.was ? 9 : 1)) return this.end(why); this.t = setTimeout(() => this.connect(), Math.min(12000, 400 * 2 ** this.tries++)); };
     try {
       if (this.tries > 1) iceGot = null;
       const [ice, c] = await Promise.all([getIce(), api("/api/client/connect", { host: h.id, opts: { files: true, late: true, again: this.was || undefined } })]);
@@ -4346,13 +4346,13 @@ class FsLink {
           dc.onmessage = (e) => { if (live()) safely("files", () => this.take(e.data)); };
         }
       };
-      const end = now() + 25000; let offer = false;
+      let end = now() + 10000, offer = false;
       while (live() && !this.up) {
-        if (now() > end) return again(`${h.name} didn't answer.`);
+        if (now() > end) return again(offer ? `Couldn't find a network path to ${h.name}.` : `${h.name} didn't answer. It may be asleep, turned off, or offline.`);
         const r = await api("/api/client/poll", { sid, sidTok });
         if (!live()) return;
         for (const { data: d } of r.msgs || []) {
-          this.note("got " + d?.type); if (d?.type === "offer") { offer = true; await pc.setRemoteDescription(d); lateCands(pc); await pc.setLocalDescription(await pc.createAnswer()); send({ type: "answer", sdp: pc.localDescription.sdp }).then(answered); }
+          this.note("got " + d?.type); if (d?.type === "offer") { offer = true; end = now() + 20000; await pc.setRemoteDescription(d); lateCands(pc); await pc.setLocalDescription(await pc.createAnswer()); send({ type: "answer", sdp: pc.localDescription.sdp }).then(answered); }
           else if (d?.type === "cand") lateCand(pc, d);
           else if (d?.type === "error") return again(d.msg, d.final);
         }
