@@ -24,6 +24,27 @@ jobs:
         with: { name: linux-app, path: neiner-remote }
       - uses: actions/upload-artifact@v4
         with: { name: linux-versions, path: versions }
+  lines: # the real app with a made-up screen, over good and awful lines
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { browser: [chrome, firefox] }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24', cache-dependency-path: linux/go.sum }
+      - run: command -v nasm || { sudo apt-get update -q && sudo apt-get install -yq nasm; }
+      - run: |
+          pip install -q playwright pillow --break-system-packages || pip install -q playwright pillow; python3 -m playwright install --with-deps ${{ matrix.browser == 'firefox' && 'firefox' || 'chromium' }} | tail -1
+          bash tests/lab/build.sh /tmp/lab-app
+          (cd tests/web; npm install --no-audit --no-fund --silent; nohup node srv.mjs >/tmp/srv.log 2>&1 &)
+          for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:8790/ && break; sleep .5; done
+          NR_BIN=/tmp/lab-app python3 -u tests/lab/lines.py
+        env: { BROWSER: "${{ matrix.browser }}" }
   update:
     needs: build
     strategy:

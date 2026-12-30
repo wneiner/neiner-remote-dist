@@ -1,0 +1,53 @@
+# The real app and a real browser over all kinds of lines, from good to awful: what arrives, what stands still, and how it comes
+# back when the line dies. NR_BIN is what build.sh made. The server is ../web/srv.mjs. BROWSER=firefox for the other one.
+import sys,os,subprocess,time,json,tempfile,statistics; sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),'../web'))
+from qa import *
+import urllib.request as u
+BIN=os.environ['NR_BIN']; LOG='/tmp/lab_rate.log'; DEAD='/tmp/lab_dead'
+#      name                                             line                    screen      least fps, most % standing still, least kbit/s the speed control may end at
+LINES=[('a good one','5,0,100000,3000,1',(1920,1080),18,5,8000),
+       ('a relay far away: 144 ms, 1% lost','72,0.01,20000,400,0',(1920,1080),18,12,5000),
+       ('a small screen over it','72,0.01,20000,400,0',(1024,768),30,8,5000),
+       ('5 Mbit/s, 3% lost, uneven','40,0.03,5000,120,8',(1920,1080),16,15,950),
+       ('2 Mbit/s, 3% lost','40,0.03,2000,120,8',(1920,1080),13,25,450),
+       ('1.5 Mbit/s','40,0,1500,200,5',(1920,1080),13,25,450),
+       ('a router that holds everything back for seconds','20,0,4000,3000,2',(1920,1080),16,10,1500)]
+for f in (DEAD,'/tmp/lab_mode'):
+    if os.path.exists(f): os.remove(f)
+seed.seed()
+with sync_playwright() as p:
+    g=page(p,1200,860); login(g)
+    r=g.evaluate("async()=>api('/api/installer/link',{name:'lab'})"); code=r['linux'].split('/l/')[1].split(' ')[0]; ident='0f0f0f0f-aaaa-bbbb-cccc-'+os.urandom(6).hex()
+    k=json.load(u.urlopen(u.Request('http://localhost:8790/api/enroll',json.dumps(dict(code=code,id=ident)).encode(),{'content-type':'application/json'}))); D=tempfile.mkdtemp(prefix='nr-'); H=f"allHosts.find(h=>h.id==='{ident}')"
+    json.dump(dict(server='http://localhost:8791',key=k['key'],name=k['name'],id=ident,user='tester'),open(D+'/config.json','w')); proc=None
+    def app(line,scr):
+        global proc
+        if proc: g.evaluate("disconnect()"); proc.terminate(); proc.wait(10)
+        L=open(D+'/out.log','a'); proc=subprocess.Popen([BIN,'agent'],env={**os.environ,'NR_DATA':D,'LAB':line,'LABW':str(scr[0]),'LABH':str(scr[1])},stdout=L,stderr=L); t0=time.time()
+        until(g,f"(loadHosts(),{H}?.online&&{H}.last_seen!==window.seen0)",25000); g.evaluate(f"()=>{{window.seen0={H}.last_seen}}"); g.wait_for_timeout(1500); t=time.time(); g.evaluate(f"startSession({H})"); c=until(g,"S.connected&&(WC.stat.painted>0||!S.vstream&&video.videoWidth>0)",25000); g.evaluate("closeAllDialogs()"); return c,time.time()-t
+    g.evaluate("()=>{window.seenAt=[];let l=-1;const f=()=>{if(S.vstream&&WC.stat.painted!==l){l=WC.stat.painted;seenAt.push(performance.now())}requestAnimationFrame(f)};f();window.seenN=0;const v=()=>{seenAt.push(performance.now());seenN++;video.requestVideoFrameCallback(v)};video.requestVideoFrameCallback?.(v)}")
+    only=os.environ.get('ONLY')
+    for name,line,scr,fps,still,least in LINES:
+        if only and only not in name: continue
+        c,t=app(line,scr); g.wait_for_timeout(4000); g.evaluate("seenAt=[]"); a=[]
+        for i in range(12): g.wait_for_timeout(1000); a.append(g.evaluate("[S.hstats?.fps||0,S.hstats?.kbps||0,S.hstats?.target||0]"))
+        at=g.evaluate("seenAt"); gaps=[y-x for x,y in zip(at,at[1:])]; seen=len(at)/12; stood=sum(x for x in gaps if x>150)/120+max(0,(12-(at[-1]-at[0])/1000) if len(at)>1 else 12)*8
+        L=open(LOG).read().split('\n') if os.path.exists(LOG) else []; keys=sum(' KEY ' in l for l in L); aim=a[-1][2]
+        print(f"   {name}: there after {t:.1f} s; {seen:.0f} of {statistics.mean(x[0] for x in a):.0f} pictures a second, stood still {stood:.0f}%, longest {max(gaps or [0]):.0f} ms; {statistics.mean(x[1] for x in a):.0f} kbit/s, aim {aim:.0f}; {keys} whole pictures, {g.evaluate('S.forceTrack')} {g.evaluate('Log.cur?.mends||0')}")
+        ok(name+': the picture moves',c and seen>=fps and stood<=still,(seen,fps,stood,still)); ok('   the speed control finds what the line can do',aim>=least,(aim,least)); ok('   no storm of whole pictures',keys<=5,keys)
+    if not only or only=='dead':
+        app('40,0.01,20000,400,3',(1024,768)); g.wait_for_timeout(3000); g.evaluate("()=>{window.pc0=S.pc}")
+        for d in (0.7,1.5,3,6,12):
+            open(DEAD,'w').close(); time.sleep(d); n=g.evaluate("WC.stat.painted"); os.remove(DEAD); t=time.time(); b=until(g,f"S.connected&&WC.stat.painted>{n}+3",25000); t=time.time()-t; same=g.evaluate("S.pc===pc0"); g.evaluate("()=>{pc0=S.pc}")
+            print(f'   dead for {d} s: back {t:.1f} s after it lives again, same session: {same}'); ok(f'nothing gets through for {d} s: back soon, in the same session',b and t<4 and same,(t,same)); g.wait_for_timeout(8000)
+    # the other way the picture can come: as a video, which is what Firefox on a phone gets
+    if not only or only=='video':
+        g.evaluate("()=>{Prefs.set('decoder','video')}")
+        for name,line,scr,fps,still in (('as a video, far away, 1% lost','72,0.01,20000,400,0',(1024,768),20,15),('as a video, 5 Mbit/s, 3% lost, uneven','40,0.03,5000,120,8',(1024,768),12,30),('as a video, a router that holds everything back','20,0,3000,3000,2',(1920,1080),10,30)):
+            c,t=app(line,scr); g.wait_for_timeout(6000); g.evaluate("seenAt=[]"); a=[]
+            for i in range(12): g.wait_for_timeout(1000); a.append(g.evaluate("[S.hstats?.fps||0,S.hstats?.kbps||0,S.hstats?.target||0]"))
+            at=g.evaluate("seenAt"); gaps=[y-x for x,y in zip(at,at[1:])]; stood=sum(x for x in gaps if x>150)/120
+            print(f"   {name}: there after {t:.1f} s; {len(at)/12:.0f} of {statistics.mean(x[0] for x in a):.0f} a second, stood still {stood:.0f}%, longest {max(gaps or [0]):.0f} ms; {statistics.mean(x[1] for x in a):.0f} kbit/s, aim {a[-1][2]:.0f}, video {not g.evaluate('!!S.vstream')}, rtt {g.evaluate('Math.round(S.stats.rtt||0)')}, buffer {g.evaluate('Math.round(S.stats.jb||0)')} ms")
+            ok(name,c and len(at)/12>=fps and stood<=still and not g.evaluate('!!S.vstream'),(len(at)/12,stood,g.evaluate('!!S.vstream')))
+    ok('no script errors',not errs(g),errs(g)); proc.terminate(); proc.wait(10); L=open(D+'/out.log').read(); ok('no crash','panic' not in L and 'fatal error' not in L,L[-1500:])
+done()
