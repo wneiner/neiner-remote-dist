@@ -78,6 +78,7 @@ static struct State {
     void* gdiBits = nullptr;
     std::vector<uint8_t> gdiLast;                    // the last picture that way, to see whether anything changed
     LONGLONG lastGrabHns = 0, grabCost = 0;
+    int gdiCur = 0;                                  // the pointer shape that was taken over from the grabber
     bool cpu = false;                                // no GPU video support: convert on the CPU
     std::vector<uint8_t> cpuNv12;
     bool secure = false;                             // opened on a desktop other than Default
@@ -153,8 +154,56 @@ static struct Grab {
     BOOL ok = FALSE;
     DWORD err = 0;
     int cx = 0, cy = 0, cvis = 0;
+    HCURSOR cur = nullptr;                           // the pointer whose shape is in rgba
+    std::vector<uint8_t> rgba; int cw = 0, ch = 0, hx = 0, hy = 0, serial = 0;
     char desk[64] = {0};
 } G;
+
+// A PC without a mouse says its pointer is hidden. Whoever looks from afar needs it anyway.
+static int cursor_visible(bool says) { return says || !GetSystemMetrics(SM_MOUSEPRESENT) ? 1 : 0; }
+
+// bitmap32 reads a bitmap as 32-bit rows from the top.
+static bool bitmap32(HDC dc, HBITMAP b, std::vector<uint32_t>& px, int& w, int& h) {
+    BITMAP m{};
+    if (!b || !GetObject(b, sizeof m, &m) || m.bmWidth <= 0 || m.bmHeight <= 0 || m.bmWidth > 256 || m.bmHeight > 512) return false;
+    w = m.bmWidth; h = m.bmHeight; px.assign((size_t)w * h, 0);
+    BITMAPINFO bi{}; bi.bmiHeader.biSize = sizeof bi.bmiHeader; bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+    return GetDIBits(dc, b, 0, h, px.data(), &bi, DIB_RGB_COLORS) == h;
+}
+
+// read_cursor gets the shape of the pointer from Windows itself: BitBlt has no pointer in it, and duplication, which
+// brings the shape along, isn't running then.
+static void read_cursor(HDC dc, HCURSOR c) {
+    HICON own = CopyIcon(c); if (!own) return;       // its program may throw it away meanwhile
+    ICONINFO ii{};
+    if (GetIconInfo(own, &ii)) {
+        std::vector<uint32_t> mask, col; int w = 0, h = 0, cw = 0, chh = 0;
+        bool m = bitmap32(dc, ii.hbmMask, mask, w, h), k = bitmap32(dc, ii.hbmColor, col, cw, chh);
+        if (!k) h /= 2;                              // black and white: two masks on top of each other
+        if (m && w > 0 && h > 0 && h <= 256 && (!k || (cw == w && chh == h))) {
+            bool alpha = false;
+            if (k) for (uint32_t v : col) if (v >> 24) { alpha = true; break; }
+            std::vector<uint8_t> out((size_t)w * h * 4, 0);
+            for (int i = 0; i < w * h; i++) {
+                uint8_t* d = &out[(size_t)i * 4]; bool see = (mask[i] & 0xffffff) != 0;
+                if (!k) {
+                    bool x = (mask[(size_t)i + (size_t)w * h] & 0xffffff) != 0;
+                    if (see && !x) continue;         // transparent
+                    d[0] = d[1] = d[2] = !see && x ? 255 : 0; d[3] = 255;
+                } else {
+                    uint32_t v = col[i];
+                    if (alpha ? !(v >> 24) : see && !(v & 0xffffff)) continue;
+                    d[0] = (uint8_t)(v >> 16); d[1] = (uint8_t)(v >> 8); d[2] = (uint8_t)v; d[3] = alpha ? (uint8_t)(v >> 24) : 255;
+                }
+            }
+            G.rgba.swap(out); G.cw = w; G.ch = h; G.hx = (int)ii.xHotspot; G.hy = (int)ii.yHotspot; G.serial++;
+        }
+        if (ii.hbmMask) DeleteObject(ii.hbmMask);
+        if (ii.hbmColor) DeleteObject(ii.hbmColor);
+    }
+    DestroyIcon(own);
+}
 
 // Which method to use on the secure desktop: flips when a method only shows black.
 static std::atomic<int> g_secGdi{0};
@@ -243,7 +292,8 @@ static DWORD WINAPI grab_thread(LPVOID) {
                 G.ok = BitBlt(mem, 0, 0, G.w, G.h, scr, G.left, G.top, SRCCOPY | CAPTUREBLT);
                 if (!G.ok) G.err = GetLastError();
                 CURSORINFO ci{}; ci.cbSize = sizeof ci;
-                G.cvis = GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) ? 1 : 0;
+                G.cvis = cursor_visible(GetCursorInfo(&ci) && ci.flags != 0); // 2: put away because of a touch
+                if (ci.hCursor && ci.hCursor != G.cur) { G.cur = ci.hCursor; read_cursor(scr, ci.hCursor); }
                 G.cx = ci.ptScreenPos.x; G.cy = ci.ptScreenPos.y;
                 SelectObject(mem, o);
                 DeleteDC(mem);
@@ -885,7 +935,7 @@ static void update_cursor(const DXGI_OUTDUPL_FRAME_INFO& fi) {
     if (fi.LastMouseUpdateTime.QuadPart != 0) {
         S.cur.x = fi.PointerPosition.Position.x;
         S.cur.y = fi.PointerPosition.Position.y;
-        S.cur.visible = fi.PointerPosition.Visible ? 1 : 0;
+        S.cur.visible = cursor_visible(fi.PointerPosition.Visible != 0);
     }
     if (fi.PointerShapeBufferSize == 0) return;
     if (S.shapeBuf.size() < fi.PointerShapeBufferSize) S.shapeBuf.resize(fi.PointerShapeBufferSize);
@@ -948,7 +998,7 @@ static void release_video() {
     SafeRelease(S.vdev);
     if (S.dup) { S.dup->ReleaseFrame(); SafeRelease(S.dup); }
     if (S.gdiBmp) { DeleteObject(S.gdiBmp); S.gdiBmp = nullptr; S.gdiBits = nullptr; }
-    S.gdi = false; S.openDesk[0] = 0; S.gdiLast.clear(); S.lastGrabHns = S.grabCost = 0;
+    S.gdi = false; S.openDesk[0] = 0; S.gdiLast.clear(); S.lastGrabHns = S.grabCost = 0; S.gdiCur = 0;
     SafeRelease(S.ctx);
     SafeRelease(S.dev);
     S.queue.clear();
@@ -1072,6 +1122,9 @@ static int gdi_tick() {
     }
     {
         std::lock_guard<std::mutex> lk(S.curMu);     // BitBlt has no pointer, so report it like DXGI does
+        if (S.gdiCur != G.serial && !G.rgba.empty()) {
+            S.gdiCur = G.serial; S.curRGBA = G.rgba; S.cur.w = G.cw; S.cur.h = G.ch; S.cur.hot_x = G.hx; S.cur.hot_y = G.hy; S.cur.shape_serial++;
+        }
         S.cur.x = G.cx - S.left - S.cur.hot_x; S.cur.y = G.cy - S.top - S.cur.hot_y; S.cur.visible = G.cvis;
     }
     if (black_check(visible_pct((const uint8_t*)S.gdiBits, S.texW, S.texH, S.texW * 4))) return -2;

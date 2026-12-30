@@ -63,6 +63,19 @@ func TestRealMuteScreen(t *testing.T) {
 		if n < 5 || first > 4*time.Second || !strings.HasPrefix(native.Status(), "gdi") {
 			t.Error("the picture stays away")
 		}
+		if c := native.GetCursor(true); c.Serial == 0 || c.W < 8 || c.H < 8 || len(c.RGBA) != c.W*c.H*4 || c.Visible == 0 {
+			t.Errorf("the pointer without the fast way: %dx%d, %d bytes, number %d, visible %d", c.W, c.H, len(c.RGBA), c.Serial, c.Visible)
+		} else {
+			n := 0
+			for i := 3; i < len(c.RGBA); i += 4 {
+				if c.RGBA[i] > 0 {
+					n++
+				}
+			}
+			if t.Logf("the pointer: %dx%d, tip at %d,%d, %d dots", c.W, c.H, c.HotX, c.HotY, n); n < 20 || n > c.W*c.H*9/10 {
+				t.Error("that's no pointer")
+			}
+		}
 		// only the text cursor blinks on a test machine: that needs no full speed, and a new viewer still gets one at once
 		run(3*time.Second, func(int) bool { return false })
 		if n, _ = run(4*time.Second, func(int) bool { return false }); n < 2 || n > 45 {

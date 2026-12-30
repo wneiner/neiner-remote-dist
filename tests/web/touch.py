@@ -18,6 +18,18 @@ with sync_playwright() as p:
     g.evaluate("setRemote([0,0])"); [ (t('touchStart',(300,600)),[t('touchMove',(300-k*25,600-k*40)) for k in range(1,8)],t('touchEnd')) for _ in range(3)]; ok('the zoomed picture follows the pointer into the corner',g.evaluate("(()=>{const{cr}=layout();const x=(cr.x+remotePos.x*cr.w)*zoom.s+zoom.x,y=(cr.y+remotePos.y*cr.h)*zoom.s+zoom.y;return x>=0&&x<=innerWidth&&y>=0&&y<=innerHeight})()"),g.evaluate("[remotePos,zoom]")); got()
     t('touchStart',(150,400),(250,400)); t('touchEnd'); t('touchStart',(150,400),(250,400)); t('touchEnd'); g.wait_for_timeout(400); r=btn(got()); ok('two-finger double tap: zoom back, no right click',g.evaluate("zoom.s")==1 and not r,(g.evaluate("zoom.s"),r))
     t('touchStart',(120,400),(200,400),(280,400)); t('touchEnd'); g.wait_for_timeout(100); ok('three-finger tap: toolbar',g.evaluate("S.barOpen")); t('touchStart',(200,700)); t('touchEnd'); ok('a tap beside it closes it and isn\'t a click',not g.evaluate("S.barOpen") and not btn(got()))
+    # the pointer under a finger: there whatever the PC says about it, calm, and not too fast
+    g.evaluate("()=>{resetZoom();S.shape=null;S.sizedShape=null;remotePos.v=0;setRemote([32768,32768]);S.lastPointer='touch'}"); got()
+    def swipe(n,dx,gap): t('touchStart',(60,600)); [t('touchMove',(60+dx*k,600)) for k in range(1,n+1)]
+    g.evaluate("window.at=[];window.p0=placeRemoteCursor;placeRemoteCursor=()=>{p0();at.push(remotePos.x*layout().cr.w)}")
+    swipe(8,20,0); ok('a PC that sends no pointer, and calls it hidden: a finger still has one',not g.evaluate("rcur.hidden") and g.evaluate("rcur.src.startsWith('data:image/svg')&&rcur.naturalWidth>0")); t('touchEnd'); g.wait_for_timeout(300)
+    r=g.evaluate("({at,cw:layout().cr.w,on:Pad.on})"); a=r['at']; far=max(a)-a[0]; hop=max(b-c for b,c in zip(a[1:],a)); ok('   a swipe of 160 goes about twice as far, not five times',100<far<400,far); ok('   it glides: no hop of more than a third of the way, and never back',hop<far/3+8 and all(b-c>-.01 for b,c in zip(a[1:],a)),(hop,far)); ok('   and comes to rest',not r['on'])
+    m=[x for x in g.evaluate("rx.input.map(b=>Array.from(b instanceof ArrayBuffer?new Uint8Array(b):b))") if x[0]==1]; got(); ok('   the PC gets the same way',abs((m[-1][1]+m[-1][2]*256)/65535-g.evaluate("remotePos.x"))<.001 and len(m)>5,len(m))
+    t('touchStart',(60,600)); t('touchMove',(100,600)); t('touchMove',(140,600)); t('touchEnd'); t('touchStart',(60,600)); t('touchEnd'); b=btn(got()); ok('   a tap right after it clicks where the pointer was going',g.evaluate("!Pad.on") and bool(b),b)
+    fars=[]
+    for v in (.6,1,1.7): g.evaluate("v=>{Prefs.set('padSpeed',v);setRemote([9000,32768]);window.at=[]}",v); swipe(6,8,0); t('touchEnd'); g.wait_for_timeout(300); fars.append(g.evaluate("(remotePos.x-9000/65535)*layout().cr.w"))
+    ok('   slow, normal and fast are that',fars[0]<fars[1]*.8 and fars[2]>fars[1]*1.3,fars); g.evaluate("()=>{Prefs.set('padSpeed',1);placeRemoteCursor=p0;remotePos.v=1}")
+    g.wait_for_timeout(100); g.evaluate("remotePos.v=0;S.shape={url:ARROW.url,w:14,h:21,hx:1,hy:1,css:'default'};S.lastPadMove=now()-3000;placeRemoteCursor()"); ok('   a program that hides the pointer gets its way once the finger rests',g.evaluate("rcur.hidden")); g.evaluate("remotePos.v=1;S.shape=null;S.sizedShape=null")
     # direct tap lands where the finger is, whatever the scale, also after turning the phone
     g.evaluate("Prefs.set('touch','direct')")
     for w,h in [(390,844),(844,390)]:

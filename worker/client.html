@@ -1000,6 +1000,8 @@ const SETTINGS = {
   audio: { label: "Sound from their PC", def: true, tip: "Play their PC's sound on this device" },
   touch: { label: "Touch mode", def: "trackpad", opts: [["trackpad", "Trackpad"], ["direct", "Direct tap"]], when: () => hasTouch,
     tip: "Trackpad: drag to move the pointer, tap to click. Direct tap: tap exactly where you want to click" },
+  padSpeed: { label: "Pointer speed", def: 1, opts: [[.6, "Slow"], [1, "Normal"], [1.7, "Fast"]], when: () => hasTouch,
+    tip: "How far the pointer goes when you drag with a finger in trackpad mode. A quick swipe always goes further than a slow one" },
   tabSide: { label: "Tab on the", def: "right", opts: [["right", "Right"], ["left", "Left"]], when: () => touchOnly,
     tip: "Which side of the screen the tab sits on. You can also hold it and drag it across" },
   autoKb: { label: "Keyboard in text boxes", def: true, when: () => touchOnly,
@@ -2618,7 +2620,7 @@ function teardown(bye) {
   wcReset(); setSurface(false);
   video.srcObject = null; video.muted = true;
   S.connected = false; S.info = S.hstats = S.sent = S.statsLast = S.ctlRtt = null; S.stats = {}; S.awaitEcho = S.tickAt = S.pongAt = 0; S.switching = false; S.viewers = 0;
-  S.shape = S.sizedShape = S.lastSent = null; S.cursorScale = 0; video.style.cursor = ""; vcanvas.style.cursor = ""; rcur.hidden = true; rcur.removeAttribute("src");
+  Pad.stop(); S.shape = S.sizedShape = S.lastSent = null; S.cursorScale = 0; video.style.cursor = ""; vcanvas.style.cursor = ""; rcur.hidden = true; rcur.removeAttribute("src");
   Object.assign(remotePos, { x: 0.5, y: 0.5, v: 1, known: false });
   S.wheel.x = S.wheel.y = S.rel.x = S.rel.y = 0;
   resetTouch(); resetZoom();
@@ -3210,7 +3212,7 @@ function setCursorShape(m) {
       if (CursorCache.size >= 64) CursorCache.delete(CursorCache.keys().next().value);
       CursorCache.set(m.id, c);
     }
-    S.shape = c; rcur.src = c.url;
+    S.shape = c;
     applyCursor(); placeRemoteCursor();
   } catch { /* ignore a malformed cursor shape */ }
 }
@@ -3229,9 +3231,11 @@ function onHostInput(buf) {
   placeRemoteCursor();
 }
 const padMode = () => S.lastPointer === "touch" && Prefs.get("touch") === "trackpad";
+// Under a finger there has to be a pointer, whatever the PC says: one without a mouse calls it hidden, and some send no shape.
+const ARROW = { url: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="14" height="21" viewBox="0 0 14 21"><path d="M1 1v16l4-3.6 2.6 6 2.6-1.1-2.6-5.8H13z" fill="#fff" stroke="#000" stroke-width="1.2" stroke-linejoin="round"/></svg>'), w: 14, h: 21, hx: 1, hy: 1 };
 function placeRemoteCursor() {
-  const sh = S.shape, pad = padMode();
-  let show = !!sh && remotePos.known && !!remotePos.v && !S.game && inSession;
+  const pad = padMode(), sh = S.shape || (pad ? ARROW : null);
+  let show = !!sh && remotePos.known && (!!remotePos.v || pad && (!S.shape || now() - S.lastPadMove < 2500)) && !S.game && inSession;
   if (show && !pad) {
     // mouse users: only when the person at the PC moved it away from where we left it
     const { cr } = layout(), ls = S.lastSent;
@@ -3241,7 +3245,7 @@ function placeRemoteCursor() {
   if (!show) return;
   const { cr } = layout(), src = S.info?.w || mediaW() || cr.w;
   const sc = Math.max(cr.w / src, pad ? 0.9 : 0.6);
-  if (S.cursorScale !== sc || S.sizedShape !== sh) { rcur.style.width = sh.w * sc + "px"; S.cursorScale = sc; S.sizedShape = sh; }
+  if (S.cursorScale !== sc || S.sizedShape !== sh) { if (S.sizedShape !== sh) rcur.src = sh.url; rcur.style.width = sh.w * sc + "px"; S.cursorScale = sc; S.sizedShape = sh; }
   const x = cr.x + remotePos.x * cr.w - sh.hx * sc, y = cr.y + remotePos.y * cr.h - sh.hy * sc;
   rcur.style.transform = `translate(${x}px,${y}px)`;
 }
@@ -3771,8 +3775,20 @@ function fling(vx, vy) {
   };
   T.fling = requestAnimationFrame(step);
 }
-let padRaf = 0;
-function padMoved() { padRaf ||= requestAnimationFrame(() => { padRaf = 0; if (!inSession) return; followCursor(); placeRemoteCursor(); }); }
+// Fingers tremble and report in steps. The pointer glides after them, about two pictures behind, here and on the PC alike.
+const Pad = {
+  on: false, x: 0, y: 0, t: 0, raf: 0,
+  go() { this.raf ||= requestAnimationFrame(() => { this.raf = 0; if (this.on && inSession) this.step(); }); },
+  step() {
+    const t = now(), k = calm.matches ? 1 : 1 - Math.exp(-clamp(t - this.t, 1, 50) / 26), { cr } = layout(); this.t = t;
+    const x = remotePos.x + (this.x - remotePos.x) * k, y = remotePos.y + (this.y - remotePos.y) * k;
+    if (Math.abs(this.x - x) * cr.w < .4 && Math.abs(this.y - y) * cr.h < .4) { this.settle(); return; }
+    this.put(x, y); this.go();
+  },
+  put(x, y) { remotePos.x = x; remotePos.y = y; S.lastPadMove = now(); if (active()) sendAbs(Math.round(x * 65535), Math.round(y * 65535)); followCursor(); placeRemoteCursor(); },
+  settle() { if (!this.on) return; this.on = false; cancelAnimationFrame(this.raf); this.raf = 0; if (inSession) this.put(this.x, this.y); }, // a click counts where it was going
+  stop() { this.on = false; cancelAnimationFrame(this.raf); this.raf = 0; },
+};
 // Letting go of a zoomed picture while it moves: it runs on a little and comes to rest.
 function coast(vx, vy) {
   let last = now(); const step = () => {
@@ -3782,9 +3798,9 @@ function coast(vx, vy) {
   T.fling = requestAnimationFrame(step);
 }
 const midOf = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-function setRemote(n) { remotePos.x = n[0] / 65535; remotePos.y = n[1] / 65535; remotePos.known = true; S.lastPadMove = now(); }
+function setRemote(n) { Pad.stop(); remotePos.x = n[0] / 65535; remotePos.y = n[1] / 65535; remotePos.known = true; S.lastPadMove = now(); }
 // Where the pointer is shown here goes along with a click: a move can get lost on a busy line, a click can't.
-const padPos = () => remotePos.known ? [Math.round(remotePos.x * 65535), Math.round(remotePos.y * 65535)] : null;
+const padPos = () => (Pad.settle(), remotePos.known) ? [Math.round(remotePos.x * 65535), Math.round(remotePos.y * 65535)] : null;
 function rightClick() { const p = padPos(); sendButton(2, true, p); sendButton(2, false, p); }
 session.addEventListener("touchstart", (e) => {
   if (e.target.closest(".ui,dialog")) return;
@@ -3808,8 +3824,8 @@ session.addEventListener("touchstart", (e) => {
     }, 400);
   } else if (n === 2) {
     clearTimeout(T.holdT);
-    if (T.dragging) { sendButton(0, false); T.dragging = false; }
-    const [a, b] = T.pts.values();
+    if (T.dragging) { sendButton(0, false, padPos()); T.dragging = false; }
+    Pad.settle(); const [a, b] = T.pts.values();
     T.mode = "two"; T.moved = T.pinching = T.scrolling = false; T.start2 = now(); T.sx = T.sy = 0;
     T.pinch0 = Math.hypot(a.x - b.x, a.y - b.y) || 1; T.s0 = zoom.s; T.mid0 = T.lastMid = midOf(a, b);
   } else if (n === 3) { clearTimeout(T.holdT); T.mode = "three"; T.start3 = now(); T.moved = false; }
@@ -3828,15 +3844,15 @@ session.addEventListener("touchmove", (e) => {
     if (!T.moved && Math.hypot(p.x - p.x0, p.y - p.y0) > 8) { T.moved = true; clearTimeout(T.holdT); }
     if (!T.moved && !T.dragging) return;
     if (Prefs.get("touch") === "direct") { if (T.noTap) return; const n = toNorm(p.x, p.y); sendAbs(...n); setRemote(n); return; }
-    const { cr } = layout(), dx = p.x - p.px, dy = p.y - p.py, sp = 1.6 / zoom.s;
+    const { cr } = layout(), dx = p.x - p.px, dy = p.y - p.py, sp = Prefs.get("padSpeed") / zoom.s;
     // By speed, not by distance: the same on a 60 and a 120 Hz screen. Slow is precise, fast crosses the screen.
     T.v += (Math.hypot(dx, dy) / p.dt - T.v) * .4;
-    const acc = .55 + Math.min(2.45, T.v / .42);
-    remotePos.x = clamp(remotePos.x + dx * sp * acc / cr.w, 0, 1);
-    remotePos.y = clamp(remotePos.y + dy * sp * acc / cr.h, 0, 1);
+    const acc = .7 + Math.min(1.7, T.v / .8);
+    if (!Pad.on) { Pad.on = true; Pad.x = remotePos.x; Pad.y = remotePos.y; Pad.t = now() - 16; }
+    Pad.x = clamp(Pad.x + dx * sp * acc / cr.w, 0, 1);
+    Pad.y = clamp(Pad.y + dy * sp * acc / cr.h, 0, 1);
     remotePos.known = true; S.lastPadMove = now();
-    sendAbs(Math.round(remotePos.x * 65535), Math.round(remotePos.y * 65535));
-    padMoved();
+    Pad.go();
   } else if (T.mode === "two" && T.pts.size === 2) {
     const [a, b] = T.pts.values(), dist = Math.hypot(a.x - b.x, a.y - b.y), m = midOf(a, b);
     if (!T.pinching && !T.scrolling && Math.abs(dist - T.pinch0) > 30) { T.pinching = T.moved = true; }
@@ -3866,7 +3882,7 @@ function touchEnd(e) {
   if (T.pts.size) return;
   const t = now(), mode = T.mode, ignore = T.ignore || T.noTap, scrolled = T.scrolling, pinched = T.pinching;
   T.mode = null; T.ignore = T.noTap = T.pinching = T.scrolling = false; S.eatUntilUp = false;
-  if (T.dragging) { T.dragging = false; sendButton(0, false); return; }
+  if (T.dragging) { T.dragging = false; sendButton(0, false, padPos()); return; }
   if (pinched && zoom.s > 1.01 && e.type !== "touchcancel" && active() && t - T.scrollT < 60 && Math.hypot(T.sx, T.sy) > .15 && !calm.matches) { coast(T.sx, T.sy); return; }
   if (scrolled && e.type !== "touchcancel" && active() && t - T.scrollT < 90 && Math.hypot(T.sx, T.sy) > .2) { fling(T.sx, T.sy); return; }
   if (ignore || e.type === "touchcancel" || !active()) return; // the system took the touch away: that was no tap
