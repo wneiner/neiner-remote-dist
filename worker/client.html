@@ -1445,7 +1445,7 @@ const byeOf = (h) => !h?.online && typeof h?.info?.bye === "string" && Object.ha
 const NOWORD = "It may be asleep or off, without internet, or something there stopped the app (antivirus can).";
 function offlineReason(name) {
   const h = allHosts.find((x) => (x.name || x.id) === name), b = byeOf(h);
-  return b === "sleep" || b === "off" ? `${name} is ${b === "off" ? "turned off" : "asleep"}. It shows up as online a few seconds after it's back.` : b ? `${name}: ${BYE[b]}. Its tile says what to do.` : `${name} can't be reached. ${NOWORD}`;
+  return b === "sleep" || b === "off" ? `${name} is ${b === "off" ? "turned off" : "asleep"}. It shows up as online a few seconds after it's back.` : b === "stopped" ? `${name}: ${BYE[b]}.${isLinux(h) ? "" : " It normally starts again by itself within two minutes."}` : b ? `${name}: ${BYE[b]}. Its tile says what to do.` : `${name} can't be reached. ${NOWORD}`;
 }
 async function loadHosts() {
   clearTimeout(loadHosts.t);

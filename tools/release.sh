@@ -34,6 +34,8 @@ publish)
     curl -sS -X POST "$URL/dl/publish?app=$1" -H "x-manifest: $man" -H "x-size: $size" -H "x-time: $at" -H "x-sig: $(sign "$(printf 'neiner-remote-publish\n%s\n%s\n%s\n%s' "$1" "$man" "$size" "$at")")" -H 'content-type: application/octet-stream' --data-binary "@$2" | tee "$T/r"; echo; grep -q '"ok":true' "$T/r"
   }
   one win "$OUT/neiner-remote.exe" "$V"; one linux "$OUT/neiner-remote-linux-amd64" "linux/$V"
+  # Cloudflare may still have shown the second upload the list from before the first one: then the first one got lost. Once more, a minute later.
+  grep -qF "\"win\":\"$V\"" "$T/r" || { echo "the Windows app got lost, once more in a minute"; sleep 70; one win "$OUT/neiner-remote.exe" "$V"; grep -qF "\"linux\":\"linux/$V\"" "$T/r"; }
   if [ "${2:-}" = old ]; then one win-old "$OUT/neiner-remote.exe" "$V" "$(tr -d '\n' < "$OUT/manifest.json")"; one linux-old "$OUT/neiner-remote-linux-amd64" "linux/$V" "$(tr -d '\n' < "$OUT/manifest-linux.json")"; fi;;
 *) sed -n 2,7p "$0"; exit 1;;
 esac

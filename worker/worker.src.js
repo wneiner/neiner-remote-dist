@@ -49,7 +49,7 @@ async function publishApp(req, env, url) {
   await env.FILES.put("apps", JSON.stringify(all));
   const keep = new Set(Object.values(all).flatMap((a) => ["bin " + a.sha256, "bin " + a.last])); // the one before stays for downloads that are under way
   for (const k of (await env.FILES.list({ prefix: "bin " })).keys) if (!keep.has(k.name)) await env.FILES.delete(k.name);
-  return json({ ok: true, version: m.version });
+  return json({ ok: true, version: m.version, apps: Object.fromEntries(Object.entries(all).map(([k, a]) => [k, a.version])) });
 }
 // ---------------------------------------------------------------- the page as an app
 const ICONS = {
@@ -695,6 +695,10 @@ async function route(req, env, ctx) {
     let body = {};
     try { body = JSON.parse(raw || "{}"); } catch { /* treated as empty */ }
     if (!body || typeof body !== "object") body = {};
+    for (const k in body) { // {"toString":1} and the like can't be turned into text: that is a bad request, not a crash
+      const v = body[k];
+      if (v && typeof v === "object" && typeof v.toString !== "function") return json({ error: "bad request" }, 400);
+    }
 
     // ---- browser
     if (p === "/api/login" && req.method === "POST") {

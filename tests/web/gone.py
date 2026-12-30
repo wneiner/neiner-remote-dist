@@ -9,6 +9,7 @@ with sync_playwright() as p:
         ok('says why, when the PC said so',[T('g%d'%i).split(',')[0] for i in range(5)]==['Asleep','Turned off','neiner//remote was stopped there','Windows Defender removed neiner//remote there','neiner//remote is gone from that PC'],[T('g%d'%i) for i in range(5)])
         ok('and guesses nothing when it did not',all(T('g%d'%i).startswith('No contact, last seen') for i in (5,6,7,8)),[T('g%d'%i) for i in (5,6,7,8)])
         ok('no page says a PC is turned off that only went quiet','turned off' not in g.evaluate("offlineReason('Gone 5')") and 'antivirus' in g.evaluate("offlineReason('Gone 5')"))
+        ok('a tile is only named where it has the answer',all(('Its tile says' in g.evaluate("offlineReason('Gone %d')"%i))==(g.locator("[data-fid='gone:g%d']"%i).count()==1) for i in range(9)) and 'by itself within' in g.evaluate("offlineReason('Gone 2')"))
         g.click("[data-fid='gone:g3']"); g.wait_for_timeout(200); t=g.inner_text('#ask'); ok('what to do about Defender','Add-MpPreference -ExclusionPath "$env:ProgramFiles\\NeinerRemote"' in t and 'administrator' in t,t)
         b=g.locator('#ask').bounding_box(); ok('   fits the screen',b['x']>=0 and b['x']+b['width']<=w and b['y']>=0 and b['y']+b['height']<=h,b); g.screenshot(path=f'/tmp/qa/gone{w}.png')
         g.evaluate("navigator.clipboard.writeText=async(t)=>{window.CP=t}"); g.click('#askYes'); ok('   the command can be copied',until(g,"window.CP==='Add-MpPreference -ExclusionPath \"$env:ProgramFiles\\\\NeinerRemote\"'"),g.evaluate("window.CP"))

@@ -66,7 +66,7 @@ func TestRealMuteScreen(t *testing.T) {
 		// nothing moves on a test machine: one picture a second is enough then, and a new viewer still gets one at once
 		run(3*time.Second, func(int) bool { return false })
 		if n, _ = run(4*time.Second, func(int) bool { return false }); n < 2 || n > 45 {
-			t.Errorf("a screen where nothing moves: %d pictures in 4 s", n)
+			t.Errorf("a screen where nothing moves: %d pictures in 4 s, %s", n, native.Status())
 		} else {
 			t.Logf("nothing moves: %d pictures in 4 s", n)
 		}

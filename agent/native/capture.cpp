@@ -1080,6 +1080,11 @@ static int gdi_tick() {
     // Nothing moved for two seconds: one picture a second keeps the line alive and costs next to nothing.
     size_t bytes = (size_t)S.texW * S.texH * 4;
     if (S.gdiLast.size() != bytes || memcmp(S.gdiLast.data(), S.gdiBits, bytes)) {
+        if (g_playMute.load() && S.gdiLast.size() == bytes) { // the test on a real PC wants to know what moved
+            const uint32_t *a = (const uint32_t*)S.gdiLast.data(), *b = (const uint32_t*)S.gdiBits; int n = 0, x0 = S.texW, y0 = S.texH, x1 = 0, y1 = 0; uint32_t was = 0, is = 0;
+            for (int y = 0; y < S.texH; y++) for (int x = 0; x < S.texW; x++, a++, b++) if (*a != *b) { if (!n++) { was = *a; is = *b; } if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
+            set_stat("gdi on %s, moved: %d dots in %d,%d-%d,%d (%08x to %08x), %d ms a picture", S.openDesk, n, x0, y0, x1, y1, was, is, (int)(S.grabCost / 10000));
+        }
         S.gdiLast.assign((const uint8_t*)S.gdiBits, (const uint8_t*)S.gdiBits + bytes);
         S.lastNewFrameHns = t;
     } else if (t - S.lastNewFrameHns > 20000000LL && t - S.lastEncHns < 10000000LL && !g_forceKey.load()) {
