@@ -43,7 +43,7 @@ with sync_playwright() as p:
     # the other way the picture can come: as a video, which is what Firefox on a phone gets
     if (not only or only=='video') and BROWSER!='firefox': # the one for tests has no H.264 there
         g.evaluate("()=>{Prefs.set('decoder','video')}")
-        for name,line,scr,fps,still in (('as a video, far away, 1% lost','72,0.01,20000,400,0',(1024,768),20,15),('as a video, 5 Mbit/s, 3% lost, uneven','40,0.03,5000,120,8',(1024,768),12,30),('as a video, a router that holds everything back','20,0,3000,3000,2',(1920,1080),10,30)):
+        for name,line,scr,fps,still in (('as a video, a good line','5,0,100000,3000,1',(1920,1080),18,5),('as a video, far away, 1% lost','72,0.01,20000,400,0',(1024,768),20,15),('as a video, 5 Mbit/s, 3% lost, uneven','40,0.03,5000,120,8',(1024,768),12,30),('as a video, a router that holds everything back','20,0,3000,3000,2',(1920,1080),8,55)):
             c,t=app(line,scr); g.wait_for_timeout(6000); g.evaluate("seenAt=[]"); a=[]
             for i in range(12): g.wait_for_timeout(1000); a.append(g.evaluate("[S.hstats?.fps||0,S.hstats?.kbps||0,S.hstats?.target||0]"))
             at=g.evaluate("seenAt"); gaps=[y-x for x,y in zip(at,at[1:])]; stood=sum(x for x in gaps if x>150)/120

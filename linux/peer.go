@@ -109,7 +109,7 @@ func (p *Peer) sendRate(now time.Time, ceiling float64) float64 {
 		}
 		r = p.rate.update(now, dt, p.wcSent, int(p.vs.BufferedAmount()), p.rttMs, ceiling)
 	} else {
-		r = p.rate.updateRTP(now, dt, p.wcSent+int(p.tw.extra.Swap(0)), float64(p.loss.Load())/256, p.jam.roundTrip(now, p.rttNow, p.rttMs), p.rttMs, ceiling)
+		r = p.rate.updateRTP(now, dt, p.wcSent+int(p.tw.extra.Swap(0)), float64(p.loss.Load())/256, p.jam.roundTrip(now, p.rttNow, p.rttMs, p.tw.lossy(now)), p.rttMs, ceiling)
 	}
 	p.wcSent = 0
 	p.s.lastRate.Store(int64(r))
@@ -133,7 +133,7 @@ func (s *Streamer) jammed(now time.Time) bool {
 			continue
 		}
 		p.jam.look(now, p.ctl.BufferedAmount() > 0, func() { p.ctl.SendText(`{"t":"q"}`) })
-		bad = bad || p.rate.holdRTP(p.jam.roundTrip(now, p.rttNow, p.rttMs), p.rttMs)
+		bad = bad || p.rate.holdRTP(p.jam.roundTrip(now, p.rttNow, p.rttMs, p.tw.lossy(now)), p.rttMs)
 	}
 	return bad && now.Sub(s.lastVideoWrite) < rateHoldRTP*time.Millisecond
 }

@@ -47,7 +47,7 @@ func TestRateKeepsWeakLine(t *testing.T) {
 		for time.Since(start) < 20*time.Second {
 			now := time.Now()
 			j.look(now, l.dc.BufferedAmount() > 0, func() { l.dc.SendText(`{"id":0,"op":"q"}`) })
-			rt := j.roundTrip(now, rttNow, base)
+			rt := j.roundTrip(now, rttNow, base, false)
 			if now.Sub(lastStat) > time.Second {
 				lastStat = now
 				if st, ok := l.a.SCTP().Transport().ICETransport().GetSelectedCandidatePairStats(); ok && st.CurrentRoundTripTime > 0 {

@@ -101,3 +101,8 @@ func (t *twice) look(now time.Time, loss, kbps float64) float64 {
 	}
 	return 1
 }
+
+// lossy: packets got lost lately.
+func (t *twice) lossy(now time.Time) bool {
+	return now.Before(t.until) || now.Sub(t.seen) < 30*time.Second
+}

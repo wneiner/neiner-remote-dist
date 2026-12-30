@@ -214,12 +214,17 @@ func (j *jamProbe) look(now time.Time, pending bool, send func()) {
 
 // roundTrip corrects the round trip that is known when the probe says there is a jam. Below that it says nothing:
 // browsers take up to 200 ms to confirm something small.
-func (j *jamProbe) roundTrip(now time.Time, rttMs, baseMs float64) float64 {
+// On a line that loses packets the probe gets lost as well, and only goes out once more after a while: that is no jam.
+func (j *jamProbe) roundTrip(now time.Time, rttMs, baseMs float64, lossy bool) float64 {
+	least := float64(rateJamMs)
+	if lossy {
+		least += 400 + baseMs
+	}
 	took := j.last
 	if !j.sentAt.IsZero() {
 		took = max(took, float64(now.Sub(j.sentAt).Microseconds())/1000)
 	}
-	if over := took - max(j.base, baseMs); took > 0 && over > rateJamMs {
+	if over := took - max(j.base, baseMs); took > 0 && over > least {
 		return max(rttMs, baseMs+over)
 	}
 	return rttMs

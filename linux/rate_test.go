@@ -19,7 +19,7 @@ func playRTP(r *rateControl, line func(t int) float64, base float64, secs int) (
 	kbps := r.updateRTP(at(0), 250*time.Millisecond, 0, 0, base, base, 20000)
 	for t := 0.0; t < float64(secs)*1000; t += dt {
 		c := line(int(t))
-		if now := j.roundTrip(at(t), rtt, base); !r.holdRTP(now, base) || t-held >= rateHoldRTP { // else the next picture waits
+		if now := j.roundTrip(at(t), rtt, base, false); !r.holdRTP(now, base) || t-held >= rateHoldRTP { // else the next picture waits
 			held = t
 			q += kbps * dt / 8
 			sent += kbps * dt / 8
@@ -44,7 +44,7 @@ func playRTP(r *rateControl, line func(t int) float64, base float64, secs int) (
 		}
 		j.look(at(t), probe.back >= 0, func() { probe = packet{t, t + late + base + 100} })
 		if int(t)%250 == 0 && t > 0 {
-			kbps = r.updateRTP(at(t), 250*time.Millisecond, int(sent), 0, j.roundTrip(at(t), rtt, base), base, 20000)
+			kbps = r.updateRTP(at(t), 250*time.Millisecond, int(sent), 0, j.roundTrip(at(t), rtt, base, false), base, 20000)
 			sent = 0
 		}
 	}

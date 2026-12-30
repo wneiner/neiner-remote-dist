@@ -2388,7 +2388,7 @@ const S = {
   info: null, hstats: null, connected: false, retries: 0, sent: null, awaitEcho: 0, switching: false, viewers: 0,
   game: false, kbOpen: false, barOpen: false, pinned: !touchOnly && Store.get("pinned", false), // on a phone it would only be in the way
   blocked: false, hostClip: "", clipParts: "", theirs: null, sentSig: "", hereSig: "", clipNoticed: false, clipWriteNoticed: false,
-  tick: 0, tickAt: 0, statsLast: null, stats: {}, ctlRtt: null, pongAt: 0, discT: 0, blipT: 0, connT: 0, tuckT: 0, hintT: 0,
+  tick: 0, tickAt: 0, statsLast: null, stats: {}, ctlRtt: null, pongAt: 0, discT: 0, blipT: 0, connT: 0, lastKeyAt: -1e9, shapeTill: 0, typedAway: false, tuckT: 0, hintT: 0,
   eatUntilUp: false, btnDown: new Set(), wheel: { x: 0, y: 0 }, rel: { x: 0, y: 0 },
   shape: null, cursorScale: 0, sizedShape: null, lastLocalMove: 0, lastPadMove: 0, lastSent: null,
   lastPointer: touchOnly ? "touch" : "mouse", popSelf: false, afterBack: null,
@@ -2422,7 +2422,9 @@ function overlayFail(msg) { Log.ev("fail", msg); teardown(true); overlay(msg, { 
 $("ovRetry").addEventListener("click", () => { S.retries = 0; S.upAt = 0; S.wasUp = false; connect(); });
 $("ovBack").addEventListener("click", () => disconnect());
 
-function signal(sid, data) { return api("/api/client/send", { host: S.host.id, sid, sidTok: S.sidTok, data }).catch(() => {}); }
+// A phone that changes from Wi-Fi to mobile breaks off whatever request is out. That's over in a moment, so it's asked again.
+const again = async (alive, f) => { try { return await f(); } catch (e) { if (e.code !== "net" || !alive()) throw e; await sleep(600); if (!alive()) throw e; return f(); } };
+function signal(sid, data) { const to = { host: S.host.id, sid, sidTok: S.sidTok, data }, gen = S.gen; return again(() => gen === S.gen, () => api("/api/client/send", to)).catch(() => {}); }
 
 // The ways to reach a PC are the same for hours: fetched once while the list is on screen, so Connect doesn't wait for them.
 let iceGot = null, iceEnd = 0;
@@ -2457,7 +2459,7 @@ async function connectNow() {
   let iceServers, sid, sidTok;
   if (S.retries > 1) iceGot = null; // it keeps failing: maybe the list is what's wrong
   try {
-    const [ice, c] = await Promise.all([getIce(), api("/api/client/connect", { host: S.host.id, opts: { ...streamSettings(), late: true, again: S.wasUp || undefined } })]);
+    const [ice, c] = await Promise.all([again(alive, getIce), again(alive, () => api("/api/client/connect", { host: S.host.id, opts: { ...streamSettings(), late: true, again: S.wasUp || undefined } }))]);
     iceServers = ice.iceServers || []; sid = c.sid; sidTok = c.sidTok;
   } catch (e) {
     if (!alive() || e.code === "auth") return;
@@ -2481,14 +2483,16 @@ async function connectNow() {
 
   const ac = new AbortController(); S.pollAbort = ac;
   const deadline = Date.now() + 10000;
-  let offer = null;
+  let offer = null, missed = 0;
   try {
     while (!offer && alive()) {
       const left = deadline - Date.now();
       if (left <= 0) break;
       const t = setTimeout(() => ac.abort(), left);
       let res;
-      try { res = await api("/api/client/poll", { sid, sidTok }, ac.signal); } finally { clearTimeout(t); }
+      try { res = await api("/api/client/poll", { sid, sidTok }, ac.signal); }
+      catch (e) { if (e.code !== "net" || !alive() || ++missed > 3) throw e; await sleep(400); continue; }
+      finally { clearTimeout(t); }
       for (const m of res.msgs || []) {
         if (m.data?.type === "offer") offer = m.data;
         else if (m.data?.type === "cand") lateCand(pc, m.data);
@@ -2932,7 +2936,7 @@ function wcGap() {
     WC.gapT = 0;
     if (!WC.haveKey || !WC.ready.size) return;
     const e = WC.pend.get(WC.expect); // the missing one is a big one and still coming in: nothing gets there sooner
-    if (WC.expect === want && !(e && now() - e.last < 700 && now() - WC.gapAt < 6000)) wcBreak(); else wcGap(); // another gap behind the first
+    if (WC.expect === want && !(e && now() - e.last < 250 && now() - WC.gapAt < 6000)) wcBreak(); else wcGap(); // another gap behind the first
   }, clamp((S.stats.rtt || 60) * 3.5 + 100, 150, 1200));
 }
 // One part missing in a group, and its spare part is there: the missing one is what is left after taking the others off.
@@ -3312,7 +3316,7 @@ function setCursorShape(m) {
   } catch { /* ignore a malformed cursor shape */ }
 }
 function applyCursor() {
-  const v = S.game ? "none" : !S.shape ? "default" : remotePos.v ? S.shape.css : "none";
+  const v = S.game ? "none" : !S.shape ? "default" : remotePos.v || now() < S.shapeTill ? S.shape.css : "none";
   if (MEDIA.style.cursor !== v) MEDIA.style.cursor = v;
 }
 function onHostInput(buf) {
@@ -3323,6 +3327,8 @@ function onHostInput(buf) {
   const vis = d.getUint8(5), wasV = remotePos.v;
   remotePos.v = vis;
   if (!(padMode() && now() - S.lastPadMove < 400)) { remotePos.x = d.getUint16(1, true) / 65535; remotePos.y = d.getUint16(3, true) / 65535; remotePos.known = true; }
+  if (vis) S.shapeTill = 0;
+  if (wasV && !vis) S.typedAway = now() - S.lastKeyAt < 1500 + (S.stats.rtt || 0);
   let turn = false; // the shape comes along by name: no waiting for the sure way when a packet got lost
   if (buf.byteLength >= 14) { const c = CursorCache.get(hex8(d, 6)); if (c && c !== S.shape) { S.shape = c; turn = true; } }
   if (wasV !== vis || turn) applyCursor();
@@ -3461,7 +3467,7 @@ function sendRel(dx, dy) {
 }
 function sendButton(btn, down, pos) { sendKeys(pack(3, "BBBHH", btn, down ? 1 : 0, pos ? 1 : 0, pos ? pos[0] : 0, pos ? pos[1] : 0)); }
 function sendWheel(dy, dx) { sendKeys(pack(4, "hh", dy, dx)); }
-function sendKey(sc, down) { sendKeys(pack(5, "BH", down ? 1 : 0, sc)); }
+function sendKey(sc, down) { S.lastKeyAt = now(); sendKeys(pack(5, "BH", down ? 1 : 0, sc)); }
 function sendText(t) { // the PC takes at most 8 KB at a time
   const cs = [...t];
   for (let i = 0; i < cs.length; i += 1500) { const u = new TextEncoder().encode(cs.slice(i, i + 1500).join("")), b = new Uint8Array(u.length + 1); b[0] = 6; b.set(u, 1); sendKeys(b.buffer); }
@@ -3796,6 +3802,8 @@ surfOn("pointermove", (e) => {
   }
   if (S.game) return;
   S.lastLocalMove = now();
+  // Windows hides the pointer while somebody types and shows it with the next move. Far away that would be a moment without any.
+  if (S.typedAway) { S.typedAway = false; if (!remotePos.v) { S.shapeTill = now() + 400 + 2 * (S.stats.rtt || 60); applyCursor(); setTimeout(applyCursor, S.shapeTill - now() + 20); } }
   if (!rcur.hidden) rcur.hidden = true;
   const [x, y] = toNorm(e.clientX, e.clientY);
   sendAbs(x, y);
