@@ -293,7 +293,9 @@ static DWORD WINAPI grab_thread(LPVOID) {
                 if (!G.ok) G.err = GetLastError();
                 CURSORINFO ci{}; ci.cbSize = sizeof ci;
                 G.cvis = cursor_visible(GetCursorInfo(&ci) && ci.flags != 0); // 2: put away because of a touch
-                if (ci.hCursor && ci.hCursor != G.cur) { G.cur = ci.hCursor; read_cursor(scr, ci.hCursor); }
+                // Without a mouse there is no shape either: then it is the arrow.
+                HCURSOR hc = ci.hCursor || GetSystemMetrics(SM_MOUSEPRESENT) ? ci.hCursor : LoadCursor(nullptr, IDC_ARROW);
+                if (hc && hc != G.cur) { G.cur = hc; read_cursor(scr, hc); }
                 G.cx = ci.ptScreenPos.x; G.cy = ci.ptScreenPos.y;
                 SelectObject(mem, o);
                 DeleteDC(mem);
