@@ -82,8 +82,9 @@ func (p *Peer) sendRate(now time.Time, ceiling float64) float64 {
 	if now.Sub(p.rttAt) > time.Second {
 		p.rttAt = now
 		if st, ok := p.pc.SCTP().Transport().ICETransport().GetSelectedCandidatePairStats(); ok && st.CurrentRoundTripTime > 0 {
+			first := p.rttNow == 0
 			p.rttNow = st.CurrentRoundTripTime * 1000
-			if p.rttNow < p.rttMs {
+			if first || p.rttNow < p.rttMs {
 				p.rttMs = p.rttNow // the shortest one is the road itself, without queues
 			} else {
 				p.rttMs += (p.rttNow - p.rttMs) * 0.02
@@ -99,15 +100,44 @@ func (p *Peer) sendRate(now time.Time, ceiling float64) float64 {
 	if p.wc {
 		r = p.rate.update(now, dt, p.wcSent, int(p.vs.BufferedAmount()), p.rttMs, ceiling)
 	} else {
-		r = p.rate.updateRTP(now, dt, p.wcSent, float64(p.loss.Load())/256, p.rttNow, p.rttMs, ceiling)
+		r = p.rate.updateRTP(now, dt, p.wcSent, float64(p.loss.Load())/256, p.jam.roundTrip(now, p.rttNow, p.rttMs), p.rttMs, ceiling)
 	}
 	p.wcSent = 0
+	p.s.lastRate.Store(int64(r))
+	p.s.lastRateAt.Store(now.UnixNano())
 	return r
+}
+
+// jammed looks after the viewers on the "Compatible" path: is one of their lines so full that the next picture had
+// better wait? Video thread only.
+func (s *Streamer) jammed(now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	bad := false
+	for _, p := range s.peers {
+		if p.wc || p.ctl == nil || !p.ready.Load() || p.closed.Load() {
+			continue
+		}
+		p.jam.look(now, p.ctl.BufferedAmount() > 0, func() { p.ctl.SendText(`{"t":"q"}`) })
+		bad = bad || p.rate.holdRTP(p.jam.roundTrip(now, p.rttNow, p.rttMs), p.rttMs)
+	}
+	return bad && now.Sub(s.lastVideoWrite) < rateHoldRTP*time.Millisecond
+}
+
+// firstRate: a viewer whose line just broke off starts below what it had then. Starting at full speed again would
+// break a weak line off again, over and over.
+func (s *Streamer) firstRate(opts Settings) float64 {
+	last := float64(s.lastRate.Load())
+	if !opts.Again || last == 0 || time.Since(time.Unix(0, s.lastRateAt.Load())) > 2*time.Minute {
+		return 0
+	}
+	return max(last*0.7, rateFloorRTP)
 }
 
 // ============================================================ peers
 
 type Peer struct {
+	jam        jamProbe
 	rate       rateControl // speed of the "Fast" path; video thread only
 	rateAt     time.Time
 	rttMs      float64 // of the road itself
@@ -256,6 +286,9 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 	})
 	if n.Perf == "ultra" { // a wired LAN: start near the limit instead of feeling the way up
 		p.rate.kbps = float64(n.Kbps) * 0.9
+	}
+	if k := s.firstRate(opts); k > 0 {
+		p.rate.kbps = k
 	}
 
 	if opts.Files { // somebody looks through the files: no picture, no input

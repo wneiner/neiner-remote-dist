@@ -31,6 +31,10 @@ type line struct {
 }
 
 func newLine(t *testing.T, mbit float64, rtt time.Duration, loss float64) *line {
+	return newLineWith(t, mbit, rtt, loss, .12, nil) // room for 120 ms, like a router at home
+}
+
+func newLineWith(t *testing.T, mbit float64, rtt time.Duration, loss, room float64, prep func(*line)) *line {
 	lf := logging.NewDefaultLoggerFactory()
 	lf.DefaultLogLevel = logging.LogLevelDisabled
 	wan, err := vnet.NewRouter(&vnet.RouterConfig{CIDR: "10.0.0.0/24", QueueSize: 1 << 16, MinDelay: rtt / 2, LoggerFactory: lf})
@@ -46,7 +50,7 @@ func newLine(t *testing.T, mbit float64, rtt time.Duration, loss float64) *line 
 		if err != nil {
 			t.Fatal(err)
 		}
-		q, err := vnet.NewQueue(n, vnet.NewTBFQueue(int(mbit*1e6), 64<<10, int64(max(64<<10, mbit*1e6/8*.12)))) // room for 120 ms, like a router at home
+		q, err := vnet.NewQueue(n, vnet.NewTBFQueue(int(mbit*1e6), 64<<10, int64(max(64<<10, mbit*1e6/8*room))))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,6 +76,9 @@ func newLine(t *testing.T, mbit float64, rtt time.Duration, loss float64) *line 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { l.a.Close(); l.b.Close(); wan.Stop() })
+	if prep != nil {
+		prep(l)
+	}
 	l.b.OnDataChannel(ServeFS)
 	l.dc, _ = l.a.CreateDataChannel("fs", nil)
 	open := make(chan struct{})

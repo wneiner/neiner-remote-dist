@@ -254,14 +254,15 @@ type Streamer struct {
 		id  int64
 		png []byte
 	}
-	banner  *Banner
-	showMu  sync.Mutex   // the count on screen is always the last one
-	stopped atomic.Int64 // when the person at the PC ended it, unix nanoseconds
-	viewers atomic.Int32
-	name    string
-	frames  atomic.Int64
-	bytes   atomic.Int64
-	target  atomic.Int64
+	banner               *Banner
+	showMu               sync.Mutex   // the count on screen is always the last one
+	stopped              atomic.Int64 // when the person at the PC ended it, unix nanoseconds
+	viewers              atomic.Int32
+	name                 string
+	lastRate, lastRateAt atomic.Int64 // kbps of the last viewer, and when
+	frames               atomic.Int64
+	bytes                atomic.Int64
+	target               atomic.Int64
 
 	lastShape  []byte // last {t:"shape"} JSON, re-sent to new viewers (mu)
 	lastCurPkt []byte // last 0x81 cursor packet (mu)
@@ -674,6 +675,15 @@ func (s *Streamer) captureOnce(stop chan struct{}, retrySince *time.Time) {
 	if startKbps > rateStartKbps {
 		startKbps = rateStartKbps
 	}
+	s.mu.Lock()
+	for _, p := range s.peers { // the first picture is the biggest: not faster than the weakest line is known to be
+		if k := int(p.rate.kbps); k > 0 {
+			startKbps = min(startKbps, k)
+		} else if !p.wc {
+			startKbps = min(startKbps, rateStartRTP)
+		}
+	}
+	s.mu.Unlock()
 	info, err := native.Open(st.Monitor, st.FPS, startKbps, st.MaxW, st.MaxH)
 	if err != nil {
 		if errors.Is(err, native.ErrRetry) {
@@ -767,6 +777,26 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 	applied := startKbps
 	held := time.Now()
 	s.target.Store(int64(startKbps))
+	// congestion control: lowest estimate among viewers, capped by the user's ceiling. Goes on while a picture waits.
+	pace := func(now time.Time) {
+		if now.Sub(lastBR) <= 250*time.Millisecond {
+			return
+		}
+		lastBR = now
+		s.mu.Lock()
+		ceiling := s.settings.Kbps
+		target := ceiling
+		for _, p := range s.peers {
+			target = min(target, int(p.sendRate(now, float64(ceiling))))
+		}
+		s.mu.Unlock()
+		target = min(max(target, rateFloorRTP), ceiling)
+		if applied == 0 || abs(target-applied)*20 > applied {
+			native.SetBitrate(target)
+			applied = target
+			s.target.Store(int64(target))
+		}
+	}
 	for {
 		select {
 		case <-stop:
@@ -777,7 +807,8 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 		}
 		// A viewer whose line is backed up gets the next picture a moment later rather than a
 		// queue of stale ones: fewer frames, each of them sharp and current.
-		if s.wcBacklog() > rateHoldMs && time.Since(held) < 400*time.Millisecond {
+		if s.jammed(time.Now()) || s.wcBacklog() > rateHoldMs && time.Since(held) < 400*time.Millisecond {
+			pace(time.Now())
 			time.Sleep(3 * time.Millisecond)
 			continue
 		}
@@ -840,30 +871,7 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 			s.broadcastInput(b)
 		}
 
-		// congestion control: lowest estimate among viewers, capped by the user's ceiling
-		if now.Sub(lastBR) > 250*time.Millisecond {
-			lastBR = now
-			s.mu.Lock()
-			ceiling := s.settings.Kbps
-			target := ceiling
-			for _, p := range s.peers {
-				if e := int(p.sendRate(now, float64(ceiling))); e < target {
-					target = e
-				}
-			}
-			s.mu.Unlock()
-			if target < 400 {
-				target = 400
-			}
-			if target > ceiling {
-				target = ceiling
-			}
-			if applied == 0 || abs(target-applied)*20 > applied {
-				native.SetBitrate(target)
-				applied = target
-				s.target.Store(int64(target))
-			}
-		}
+		pace(now)
 		if now.Sub(lastStats) >= time.Second {
 			el := now.Sub(lastStats).Seconds()
 			lastStats = now
@@ -1136,8 +1144,9 @@ func (p *Peer) sendRate(now time.Time, ceiling float64) float64 {
 	if now.Sub(p.rttAt) > time.Second {
 		p.rttAt = now
 		if st, ok := p.pc.SCTP().Transport().ICETransport().GetSelectedCandidatePairStats(); ok && st.CurrentRoundTripTime > 0 {
+			first := p.rttNow == 0
 			p.rttNow = st.CurrentRoundTripTime * 1000
-			if p.rttNow < p.rttMs {
+			if first || p.rttNow < p.rttMs {
 				p.rttMs = p.rttNow // the shortest one is the road itself, without queues
 			} else {
 				p.rttMs += (p.rttNow - p.rttMs) * 0.02
@@ -1153,15 +1162,44 @@ func (p *Peer) sendRate(now time.Time, ceiling float64) float64 {
 	if p.wc {
 		r = p.rate.update(now, dt, p.wcSent, int(p.vs.BufferedAmount()), p.rttMs, ceiling)
 	} else {
-		r = p.rate.updateRTP(now, dt, p.wcSent, float64(p.loss.Load())/256, p.rttNow, p.rttMs, ceiling)
+		r = p.rate.updateRTP(now, dt, p.wcSent, float64(p.loss.Load())/256, p.jam.roundTrip(now, p.rttNow, p.rttMs), p.rttMs, ceiling)
 	}
 	p.wcSent = 0
+	p.s.lastRate.Store(int64(r))
+	p.s.lastRateAt.Store(now.UnixNano())
 	return r
+}
+
+// jammed looks after the viewers on the "Compatible" path: is one of their lines so full that the next picture had
+// better wait? Video thread only.
+func (s *Streamer) jammed(now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	bad := false
+	for _, p := range s.peers {
+		if p.wc || p.ctl == nil || !p.ready.Load() || p.closed.Load() {
+			continue
+		}
+		p.jam.look(now, p.ctl.BufferedAmount() > 0, func() { p.ctl.SendText(`{"t":"q"}`) })
+		bad = bad || p.rate.holdRTP(p.jam.roundTrip(now, p.rttNow, p.rttMs), p.rttMs)
+	}
+	return bad && now.Sub(s.lastVideoWrite) < rateHoldRTP*time.Millisecond
+}
+
+// firstRate: a viewer whose line just broke off starts below what it had then. Starting at full speed again would
+// break a weak line off again, over and over.
+func (s *Streamer) firstRate(opts Settings) float64 {
+	last := float64(s.lastRate.Load())
+	if !opts.Again || last == 0 || time.Since(time.Unix(0, s.lastRateAt.Load())) > 2*time.Minute {
+		return 0
+	}
+	return max(last*0.7, rateFloorRTP)
 }
 
 // ============================================================ peers
 
 type Peer struct {
+	jam        jamProbe
 	rate       rateControl // speed of the "Fast" path; video thread only
 	rateAt     time.Time
 	rttMs      float64 // of the road itself
@@ -1315,6 +1353,9 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 	})
 	if n.Perf == "ultra" { // a wired LAN: start near the limit instead of feeling the way up
 		p.rate.kbps = float64(n.Kbps) * 0.9
+	}
+	if k := s.firstRate(opts); k > 0 {
+		p.rate.kbps = k
 	}
 
 	if opts.Files { // somebody looks through the files: no picture, no input

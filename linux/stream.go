@@ -228,22 +228,23 @@ func (s *Streamer) wcBacklog() float64 {
 // ============================================================ streamer
 
 type Streamer struct {
-	mu       sync.Mutex
-	video    *webrtc.TrackLocalStaticSample
-	peers    map[string]*Peer
-	filers   map[string]*Peer // who only looks through the files
-	settings Settings
-	stopV    chan struct{}
-	doneV    chan struct{}
-	reopen   chan struct{}
-	inj      *Injector
-	viewers  atomic.Int32
-	name     string
-	helper   string
-	frames   atomic.Int64
-	bytes    atomic.Int64
-	target   atomic.Int64
-	clipIn   func(string) bool
+	mu                   sync.Mutex
+	video                *webrtc.TrackLocalStaticSample
+	peers                map[string]*Peer
+	filers               map[string]*Peer // who only looks through the files
+	settings             Settings
+	stopV                chan struct{}
+	doneV                chan struct{}
+	reopen               chan struct{}
+	inj                  *Injector
+	lastRate, lastRateAt atomic.Int64 // kbps of the last viewer, and when
+	viewers              atomic.Int32
+	name                 string
+	helper               string
+	frames               atomic.Int64
+	bytes                atomic.Int64
+	target               atomic.Int64
+	clipIn               func(string) bool
 
 	info       native.Info
 	outW, outH int
@@ -572,7 +573,7 @@ func (s *Streamer) capture(stop chan struct{}) error {
 			changedN++
 			refine = 6 // the picture gets a few more rounds, until it is sharp
 		}
-		held := s.wcBacklog() > rateHoldMs && !wantKey.Load()
+		held := s.jammed(now) || s.wcBacklog() > rateHoldMs && !wantKey.Load()
 		soft := refine > 0 && !changed && now.Sub(lastRef) > 60*time.Millisecond
 		if (changed || first || soft || wantKey.Load()) && held {
 			refine = 6 // it goes out as soon as the line is free
@@ -644,7 +645,7 @@ func (s *Streamer) capture(stop chan struct{}) error {
 				target = min(target, int(p.sendRate(now, float64(ceiling))))
 			}
 			s.mu.Unlock()
-			target = min(max(target, 400), ceiling)
+			target = min(max(target, rateFloorRTP), ceiling)
 			if abs(target-applied)*20 > applied {
 				native.EncBitrate(target)
 				applied = target
