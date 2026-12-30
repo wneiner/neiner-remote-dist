@@ -45,7 +45,12 @@ func (m *lineMeter) put(now time.Time, n int) {
 func (m *lineMeter) look(now time.Time, buffered int) {
 	done := m.sent - int64(buffered)
 	k := 0
-	for ; k < len(m.marks) && m.marks[k].end <= done; k++ {
+	for ; k < len(m.marks); k++ {
+		// A lone last packet is confirmed up to 200 ms late, on purpose: every second one goes at once. All but that one
+		// is as good as all.
+		if m.marks[k].big && m.marks[k].end-1300 > done || !m.marks[k].big && m.marks[k].end > done {
+			break
+		}
 		if !m.marks[k].big {
 			continue
 		}

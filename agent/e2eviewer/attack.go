@@ -53,6 +53,7 @@ type attack struct {
 	blocked bool
 
 	watching int
+	target   float64
 	infos    int
 	shape    map[string]any
 	shapes   string // every size seen
@@ -95,6 +96,10 @@ func (a *attack) onCtl(b []byte) {
 		var r richMsg
 		json.Unmarshal(b, &r)
 		a.rich <- r
+	case "hstats":
+		var h struct{ Target float64 }
+		json.Unmarshal(b, &h)
+		a.target = h.Target
 	case "clip":
 		a.clipMax = max(a.clipMax, len(b))
 		a.clipBuf.WriteString(m.Text)
@@ -119,7 +124,7 @@ func second() {
 	var frames, key atomic.Int64
 	pc.OnDataChannel(func(d *webrtc.DataChannel) {
 		d.OnMessage(func(m webrtc.DataChannelMessage) {
-			if d.Label() == "vstream" && len(m.Data) > 16 {
+			if d.Label() == "vstream" && len(m.Data) > 16 && m.Data[2] == 0 && m.Data[3] == 0 { // the first part of a picture
 				frames.Add(1)
 				key.Add(int64(m.Data[1] & 1))
 			}
@@ -391,6 +396,10 @@ func (a *attack) run(ctl, keys, inp *webrtc.DataChannel, frames func() int64, de
 	} else {
 		say("no small disk to fill up: %v", err)
 	}
+
+	aim := 0.0
+	wait(15*time.Second, func() bool { a.mu.Lock(); defer a.mu.Unlock(); aim = a.target; return aim > 10000 }) // files went over the same line just now
+	check(aim > 10000, fmt.Sprintf("on a perfect line it doesn't slow itself down: %.0f kbps", aim))
 
 	// ---- somebody else connects too, then disappears without a word
 	f0 := frames()

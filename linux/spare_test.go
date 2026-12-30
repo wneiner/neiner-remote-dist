@@ -106,6 +106,30 @@ func TestLineMeter(t *testing.T) {
 	if r.kbps < 19000 {
 		t.Errorf("a nearly still screen slows down to %.0f kbps", r.kbps)
 	}
+	// a calm desktop: ten pictures a second of five packets, and the odd last one is confirmed 200 ms late
+	r, buf = &rateControl{}, 0
+	for ms := 0; ms < 60000; ms += 5 {
+		now := start.Add(time.Duration(ms) * time.Millisecond)
+		switch ms % 300 {
+		case 0:
+			r.line.put(now, 6000)
+			buf += 6000
+		case 5:
+			buf = 1200
+			if ms%2100 < 300 { // now and then an even number of packets
+				buf = 0
+			}
+		case 205:
+			buf = 0
+		}
+		r.line.look(now, buf)
+		if ms%250 == 0 {
+			r.update(now, 250*time.Millisecond, 6000, buf, 1, 20000)
+		}
+	}
+	if r.kbps < 19000 {
+		t.Errorf("a calm desktop slows down to %.0f kbps", r.kbps)
+	}
 	if k := play(5, 4000); k > 7000 || k < 2500 {
 		t.Errorf("5 Mbps line: %.0f kbps", k)
 	}
