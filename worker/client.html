@@ -982,11 +982,12 @@ const HostPref = {
 })();
 
 // ================================================================ settings model (shared by "Stream defaults" and the session panel)
+const NATIVE = 100000; // "as big as their screen is"
 const SETTINGS = {
   fps: { label: "Frame rate", def: 60, opts: [[30, "30 fps"], [60, "60 fps"], [120, "120 fps"], [144, "144 fps"]],
     tip: "Frames per second the PC sends. 60 suits most work; 120/144 only if both screens support it" },
-  res: { label: "Max resolution", def: isPhone ? 1920 : 0, opts: [[0, "Native"], [3840, "2160p (4K)"], [2560, "1440p"], [1920, "1080p"], [1280, "720p"]],
-    tip: "Largest picture the PC sends. Lower it on slow links" },
+  res: { label: "Max resolution", def: 0, opts: [[0, "Auto"], [NATIVE, "Native"], [3840, "2160p (4K)"], [2560, "1440p"], [1920, "1080p"], [1280, "720p"]],
+    tip: "Largest picture the PC sends. Auto sends as much as this window can show, so a 4K screen stays smooth, and still parts get their exact pixels anyway" },
   kbps: { label: "Bitrate limit", def: 20000, opts: [[5000, "5 Mbps"], [10000, "10 Mbps"], [20000, "20 Mbps"], [40000, "40 Mbps"], [80000, "80 Mbps (wired)"]],
     tip: "Upper limit for video data. The stream adapts below this automatically. 20 Mbps is plenty on Wi-Fi, 80 only on wired LAN" },
   perf: { label: "Latency mode", def: "", opts: [["", "Balanced"], ["ultra", "Ultra (wired LAN)"]],
@@ -1050,14 +1051,33 @@ const EFFECTS = {
   audio: () => { applyAudio(); sendSettings(); },
   perf: () => { if (S.connected) notify("Latency mode applies the next time you connect.", { ms: 4000 }); },
   decoder: () => { S.forceTrack = false; if (S.connected) notify("Decoder change applies the next time you connect.", { ms: 4000 }); },
-  fit: () => applyFit(),
+  fit: () => { applyFit(); fitStream(); },
   crisp: () => { sharpClear(); ctl({ cmd: "sharp", on: !!Prefs.get("crisp") }); },
   touch: () => { invalidate(); applyZoom(); placeRemoteCursor(); }, tabSide: () => placeEdge(),
 };
+// As many pixels as this window can show, in steps, and never less than 1080p. On a line that can't carry a bigger one
+// it is 1080p as well (S.thin, see thinLine).
+function autoRes(m) {
+  if (!m || Math.max(m.w, m.h) <= 1920 || Prefs.get("fit") === "none") return 0;
+  const W = stage.clientWidth || innerWidth, H = stage.clientHeight || innerHeight, k = Math.min(W / m.w, H / m.h) * (window.devicePixelRatio || 1);
+  const need = Math.max(m.w, m.h) * (Prefs.get("fit") === "fill" ? Math.max(W / m.w, H / m.h) * (window.devicePixelRatio || 1) : k) * .97;
+  const step = [1920, 2560, 3840].find((x) => S.thin && x === 1920 || x >= need);
+  return step && step < Math.max(m.w, m.h) ? step : 0;
+}
+let sizeT = 0;
+function fitStream() { // the window changed: after it settled, ask for another size if that makes a difference
+  clearTimeout(sizeT); sizeT = setTimeout(() => {
+    if (!inSession || !S.connected || !S.sent || document.hidden) return; const w = streamSettings(); if (w.maxw + "x" + w.maxh !== S.askedFor) sendSettings();
+  }, 1200);
+}
+function thinLine(target) { // kbps the PC aims for. Less than 12 Mbps is little for more than 1080p
+  if (S.thin || Math.max(vcanvas.width || 0, video.videoWidth || 0) <= 1920 || !(target > 0)) return;
+  S.thinN = target < 12000 ? (S.thinN || 0) + 1 : 0; if (S.thinN >= 4) { S.thin = true; fitStream(); }
+}
 // The one place maxw/maxh are derived: a box with the selected monitor's aspect.
 function streamSettings() {
-  const hp = HostPref.get(S.host.id), monitor = hp.monitor ?? 0, res = Prefs.get("res");
-  const mons = S.info?.monitors || hp.mons || [], m = mons.find((x) => x.i === monitor);
+  const hp = HostPref.get(S.host.id), monitor = hp.monitor ?? 0;
+  const mons = S.info?.monitors || hp.mons || [], m = mons.find((x) => x.i === monitor), res = Prefs.get("res") === NATIVE ? 0 : Prefs.get("res") || autoRes(m);
   let maxw = 0, maxh = 0;
   if (res) {
     if (m && m.w > 0 && m.h > 0) {
@@ -2306,6 +2326,7 @@ const Log = {
     if (st.route && st.route !== c.route) { if (c.route) this.ev("info", `Route changed from ${ROUTE_NAME[c.route]} to ${ROUTE_NAME[st.route]}`); c.route = st.route; }
     if (st.w) c.pic = `${st.w}×${st.h}`; c.dec = st.wc ? "fast" : "video player"; c.agent = S.info?.version || c.agent;
     c.fps = Math.max(c.fps || 0, Math.round(st.fps));
+    const hs = S.hstats; if (hs && hs.fps >= 0) { c.sent = Math.max(c.sent || 0, Math.round(hs.fps)); if (hs.target > 0) c.aim = Math.round(hs.target / 100) / 10; if (hs.fps >= 10) { c.busy = (c.busy || 0) + 1; if (st.fps < hs.fps * .6) c.jerky = (c.jerky || 0) + 1; } }
     if (st.rtt != null) { this.sum[0] += st.rtt; this.sum[1]++; c.rtt = Math.round(this.sum[0] / this.sum[1]); c.rttMax = Math.max(c.rttMax || 0, st.rtt); }
     this.bad = st.rtt > 300 || st.loss > 20 ? this.bad + 1 : 0;
     if (this.bad >= 4 && now() - this.badAt > 120000) { this.badAt = now(); this.ev("slow", st.rtt > 300 ? `The line was slow: ${st.rtt} ms each way and back` : `The line was losing data: ${Math.round(st.loss)} packets a second`); }
@@ -2335,7 +2356,7 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) Log.a
 const LOG_WORD = { up: "", info: "", drop: "Drop", fail: "Failed", warn: "Notice", slow: "Slow", bug: "Error" };
 const span = (ms) => { const m = Math.round(ms / 60000); return ms < 60000 ? Math.max(1, Math.round(ms / 1000)) + " s" : m < 60 ? m + " min" : `${Math.floor(m / 60)} h ${m % 60} min`; };
 const logTime = (t) => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const logFacts = (c) => [c.dev, c.route && ROUTE_NAME[c.route], c.rtt != null && `${c.rtt} ms on average, ${c.rttMax} at worst`, c.fps != null && `up to ${c.fps} fps`, c.pic, c.dec && c.dec + " decoder", c.agent && `PC app ${c.agent}`, c.v && `page ${c.v}`].filter(Boolean).join(" · ");
+const logFacts = (c) => [c.dev, c.route && ROUTE_NAME[c.route], c.rtt != null && `${c.rtt} ms on average, ${c.rttMax} at worst`, c.fps != null && `up to ${c.fps} fps`, c.sent && `the PC sent up to ${c.sent}`, c.jerky > 2 && `jerky for ${c.jerky} of ${c.busy} busy seconds`, c.aim && `aiming for ${c.aim} Mbps`, c.pic, c.dec && c.dec + " decoder", c.agent && `PC app ${c.agent}`, c.v && `page ${c.v}`].filter(Boolean).join(" · ");
 const logLines = (c) => [...(Array.isArray(c.ev) ? c.ev : []).map((e) => ({ at: c.start + (+e.t || 0), k: String(e.k), m: String(e.m) + (e.n > 1 ? ` (${e.n} times)` : "") })), ...(c.why ? [{ at: c.last, k: "info", m: "Ended: " + c.why }] : [])];
 const logText = (list) => list.map((c) => `${new Date(c.start).toLocaleString()}  ${c.name}  ${span(c.last - c.start)}  ${c.issues || 0} issues\n  ${logFacts(c)}\n` + logLines(c).map((e) => `  ${new Date(e.at).toLocaleTimeString()}  ${LOG_WORD[e.k] ? LOG_WORD[e.k] + ": " : ""}${e.m}`).join("\n")).join("\n\n");
 async function showLog(box, host) {
@@ -2375,7 +2396,7 @@ const zoom = { s: 1, x: 0, y: 0 };
 
 function startSession(h) {
   S.host = { id: h.id, name: h.name || h.id };
-  Log.begin(S.host); resumeId = null; closeAllDialogs(); S.answered = ""; S.retries = 0; S.wasUp = false; S.upAt = S.clipFrom = 0; S.forceTrack = false; // a fresh session may try the fast decoder again
+  Log.begin(S.host); resumeId = null; closeAllDialogs(); S.answered = ""; S.retries = 0; S.wasUp = false; S.upAt = S.clipFrom = 0; S.thin = false; S.thinN = 0; S.forceTrack = false; // a fresh session may try the fast decoder again
   if (!PANE) pushEntry({ nr: 1 }, "#host=" + encodeURIComponent(h.id));
   $("fTitle").textContent = `Files on ${S.host.name}`;
   show("session");
@@ -2707,7 +2728,7 @@ function applyAudio() {
 // unreliable data channel; we decode each one the instant it is complete and
 // paint it to the canvas, skipping the <video> element's buffering entirely.
 // Anything that can't start or errors falls back to the classic track path.
-const WC_MAXQ = 4; // decoder backlog (frames) above which we resync instead of piling on latency
+const WC_MAXQ = 4; // decoder backlog (frames) that is too much when it stays. After a hiccup of the line a whole bunch arrives at once: that's fine
 const WC = {
   dec: null, ctx: null, codec: "",
   pend: new Map(),   // seq -> { count, got, parts[], key, micros, bytes, t }  (chunk reassembly)
@@ -2719,7 +2740,13 @@ const WC = {
   stat: { painted: 0, bytes: 0, dropped: 0, lat: 0, latN: 0 },
   statT: 0, lastPainted: 0, lastBytes: 0,
   lastDrops: 0, overwhelm: 0, resW: 0, resH: 0,
+  overT: 0, gapAt: 0, lostN: 0, partN: 0, saidT: 0, // losses on the line, as the PC wants to know them
 };
+// The PC sends spare parts along once it knows that this line loses some (see spare.go).
+function wcLost(n, of) {
+  WC.lostN += n; WC.partN += of; const t = now(); if (!WC.lostN || t - WC.saidT < 2000) return;
+  WC.saidT = t; ctl({ cmd: "lost", ts: Math.min(300, 1000 * WC.lostN / Math.max(WC.partN, 200)) }); WC.lostN = WC.partN = 0;
+}
 function wcSupported() { return typeof VideoDecoder !== "undefined" && typeof EncodedVideoChunk !== "undefined" && window.isSecureContext; }
 function wcWanted() { return Prefs.get("decoder") !== "video" && !S.forceTrack && wcSupported(); }
 function wcReset() {
@@ -2733,6 +2760,7 @@ function wcReset() {
   WC.stat = { painted: 0, bytes: 0, dropped: 0, lat: 0, latN: 0 };
   WC.statT = 0; WC.lastPainted = 0; WC.lastBytes = 0;
   WC.lastDrops = 0; WC.overwhelm = 0; WC.resW = 0; WC.resH = 0; WC.lastKeyReq = 0;
+  WC.overT = WC.gapAt = WC.lostN = WC.partN = WC.saidT = 0;
 }
 // Rebuild just the decoder (keep the channel/session) so the next keyframe
 // reconfigures for a new resolution, e.g. after a monitor or Max-resolution change.
@@ -2813,7 +2841,9 @@ function wcDecodeNow(key, micros, au) {
   // Backpressure: if the decoder is falling behind, don't pile on and let lag
   // grow. Dropping a delta breaks the reference chain, so resync on a fresh
   // keyframe instead. A keyframe always goes through (it resets the chain).
-  if (!key && WC.dec && WC.dec.decodeQueueSize > WC_MAXQ) {
+  const q = WC.dec ? WC.dec.decodeQueueSize : 0; if (q <= WC_MAXQ) WC.overT = 0; else WC.overT ||= now();
+  if (!key && (q > 90 || WC.overT && now() - WC.overT > 500)) {
+    WC.overT = 0;
     WC.stat.dropped++;
     WC.haveKey = false; WC.ready.clear(); WC.pend.clear(); WC.arr.clear(); wcRequestKey();
     return false;
@@ -2840,10 +2870,14 @@ function wcReady(seq, key, micros, au) {
   }
   if (key && seq !== WC.expect) { WC.expect = seq; WC.ready.clear(); } // resync (e.g. stream reopened)
   if (seq < WC.expect) return;
-  if (seq === WC.expect) { if (wcDecodeNow(key, micros, au)) { WC.expect = seq + 1; wcPump(); } return; }
+  if (seq === WC.expect) {
+    if (WC.gapAt) { if (now() - WC.gapAt > 25) wcLost(1, 0); WC.gapAt = 0; } // it had to be sent again, or came by a detour
+    if (wcDecodeNow(key, micros, au)) { WC.expect = seq + 1; wcPump(); } return;
+  }
+  WC.gapAt ||= now();
   WC.ready.set(seq, { key, micros, au });       // ahead of a gap: hold briefly
   if (WC.ready.size > 60) { WC.haveKey = false; WC.ready.clear(); WC.pend.clear(); wcRequestKey(); return; }
-  // The missing piece is being sent again; only give up on it after about two round trips.
+  // The missing piece is being sent again; only give up on it after about three round trips: a whole new picture takes longer than that.
   wcGap();
 }
 function wcGap() {
@@ -2853,7 +2887,17 @@ function wcGap() {
     WC.gapT = 0;
     if (!WC.haveKey || !WC.ready.size) return;
     if (WC.expect === want) { WC.haveKey = false; WC.ready.clear(); WC.pend.clear(); wcRequestKey(); } else wcGap(); // another gap behind the first
-  }, clamp((S.stats.rtt || 60) * 2.5 + 60, 120, 380));
+  }, clamp((S.stats.rtt || 60) * 3.5 + 100, 150, 1200));
+}
+// One part missing in a group, and its spare part is there: the missing one is what is left after taking the others off.
+function wcMend(e, j) {
+  const sp = e.parts[e.count + j]; if (!sp || sp.length < 2) return;
+  let miss = -1; for (let i = j; i < e.count; i += e.spare) if (!e.parts[i]) { if (miss >= 0) return; miss = i; }
+  if (miss < 0) return;
+  const b = new Uint8Array(sp.length - 2); b.set(sp.subarray(2)); let len = sp[0] | sp[1] << 8;
+  for (let i = j; i < e.count; i += e.spare) if (i !== miss) { const p = e.parts[i]; len ^= p.length; for (let k = 0; k < p.length; k++) b[k] ^= p[k]; }
+  if (len > b.length) return;
+  e.parts[miss] = b.subarray(0, len); e.got++; e.bytes += len; e.late++;
 }
 function wcOnChunk(buf) {
   if (!(buf instanceof ArrayBuffer) || buf.byteLength < 16) return;
@@ -2861,23 +2905,26 @@ function wcOnChunk(buf) {
   if (d.getUint8(0) !== 1) return;
   const flags = d.getUint8(1), idx = d.getUint16(2, true), count = d.getUint16(4, true);
   const seq = d.getUint32(8, true), micros = d.getUint32(12, true), key = (flags & 1) !== 0;
-  if (count === 0 || count > 1024 || idx >= count) return; // clamp attacker-controlled chunk count
+  const spare = flags & 2 ? d.getUint16(6, true) : 0;
+  if (count === 0 || count > 16384 || spare > count || idx >= count + spare) return; // clamp attacker-controlled counts
   WC.first ||= now();
-  if (WC.haveKey && seq < WC.expect) return;    // already past this frame
+  if (WC.haveKey && (seq < WC.expect || WC.ready.has(seq))) return; // already past this frame, or it is whole
   let e = WC.pend.get(seq);
-  if (!e) { e = { count, got: 0, parts: new Array(count), key, micros, bytes: 0, t: now() }; WC.pend.set(seq, e); }
-  if (e.parts[idx]) return;
+  if (!e) { e = { count, spare, got: 0, late: 0, parts: new Array(count + spare), key, micros, bytes: 0, t: now() }; WC.pend.set(seq, e); }
+  if (e.count !== count || e.spare !== spare || e.parts[idx]) return;
   const part = new Uint8Array(buf, 16);
-  e.parts[idx] = part; e.got++; e.bytes += part.length; WC.stat.bytes += part.length;
-  if (e.got === e.count) {
+  WC.stat.bytes += part.length; e.parts[idx] = part; if (idx < count) { e.got++; e.bytes += part.length; }
+  if (spare) wcMend(e, idx < count ? idx % spare : idx - count);
+  if (e.got === count) {
     const au = new Uint8Array(e.bytes); let o = 0;
-    for (const p of e.parts) { au.set(p, o); o += p.length; }
+    for (let i = 0; i < count; i++) { au.set(e.parts[i], o); o += e.parts[i].length; }
     WC.pend.delete(seq);
+    if (spare) wcLost(e.late, count);
     wcReady(seq, e.key, e.micros, au);
   }
-  if (WC.pend.size > 8) {                        // drop stale partial frames
+  if (WC.pend.size > 8) {                        // drop stale partial frames; wcGap decides when to ask for a new picture
     const t = now();
-    for (const [s, en] of WC.pend) if (t - en.t > 400) { WC.pend.delete(s); if (WC.haveKey) wcRequestKey(); }
+    for (const [s, en] of WC.pend) if (t - en.t > 1500) WC.pend.delete(s);
   }
   while (WC.pend.size > 256) WC.pend.delete(WC.pend.keys().next().value); // hard cap against bursts
 }
@@ -2936,7 +2983,7 @@ function onCtl(m) {
     case "clipset": S.clipSaid?.(m.ok !== false); break;
     case "clippic": case "clipfiles": Paste.theirs(m); break;
     case "shape": setCursorShape(m); break;
-    case "hstats": S.hstats = m; break;
+    case "hstats": S.hstats = m; thinLine(m.target); break;
     case "pong": S.pongAt = now(); if (typeof m.ts === "number") S.ctlRtt = Math.max(0, now() - m.ts); break;
     case "log": LOGS[m.which === "service" ? "service" : "agent"] = String(m.data ?? ""); renderLogs(); break;
     case "chat": if (Chat.id) pollChat(); else notify(`${S.host?.name || "They"} sent a chat message. It's under Share.`, { ms: 6000 }); break;
@@ -5372,7 +5419,7 @@ function enterSessionUI() {
   else { S.barOpen = true; bar.classList.remove("closed"); session.classList.remove("bar-closed"); if (!S.pinned) scheduleTuck(); }
   invalidate(); syncEdge(); applyAudio(); applyFit();
 }
-addEventListener("resize", () => { Edge.b = null; invalidate(); applyZoom(); placeRemoteCursor(); updateKbOffset(); placeEdge(); if (touchOnly && S.barOpen) placeBar(); Tip.hide(); });
+addEventListener("resize", () => { Edge.b = null; fitStream(); invalidate(); applyZoom(); placeRemoteCursor(); updateKbOffset(); placeEdge(); if (touchOnly && S.barOpen) placeBar(); Tip.hide(); });
 
 // ================================================================ boot
 function init() {

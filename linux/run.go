@@ -228,6 +228,8 @@ func (p *Peer) onCtl(b []byte) {
 		}
 	case "typing?":
 		go func() { p.sendCtl(map[string]any{"t": "typing", "on": p.s.typingHere(), "n": m.ID}) }()
+	case "lost":
+		p.lossSeen(m.TS)
 	case "keyframe":
 		requestKeyframe()
 	case "getlog":

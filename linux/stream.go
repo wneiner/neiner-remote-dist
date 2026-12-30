@@ -167,38 +167,51 @@ func (s *Streamer) sendWC(au []byte, ts time.Time) {
 	s.vseq++
 	micros := uint32(ts.Sub(s.vstart).Microseconds())
 
-	total := len(payload)
-	count := (total + wcChunk - 1) / wcChunk
-	if count == 0 {
-		count = 1
-	}
 	flags := byte(0)
 	if key {
 		flags = 1
 	}
+	var whole, small, spare [][]byte // cut once, whoever watches
 	for _, p := range targets {
 		if p.vs.BufferedAmount() > wcBufCap {
 			continue // this peer is backed up; drop the frame, it will resync on the next keyframe
 		}
-		for idx := 0; idx < count; idx++ {
-			off := idx * wcChunk
-			endp := off + wcChunk
-			if endp > total {
-				endp = total
+		parts, extra, fl := whole, [][]byte(nil), flags
+		if lost, on := p.losing(ts); on {
+			if small == nil {
+				small = cut(payload, sparePart)
+				spare = spareParts(small, spareCount(len(small), lost))
 			}
-			msg := make([]byte, wcHdr+(endp-off))
+			parts, extra, fl = small, spare, flags|2
+		} else if whole == nil {
+			whole = cut(payload, wcChunk)
+			parts = whole
+		}
+		n := 0
+		for idx := 0; idx < len(parts)+len(extra); idx++ {
+			var body []byte
+			if idx < len(parts) {
+				body = parts[idx]
+			} else {
+				body = extra[idx-len(parts)]
+			}
+			msg := make([]byte, wcHdr+len(body))
 			msg[0] = 1 // version
-			msg[1] = flags
+			msg[1] = fl
 			binary.LittleEndian.PutUint16(msg[2:], uint16(idx))
-			binary.LittleEndian.PutUint16(msg[4:], uint16(count))
-			// msg[6:8] reserved
+			binary.LittleEndian.PutUint16(msg[4:], uint16(len(parts)))
+			binary.LittleEndian.PutUint16(msg[6:], uint16(len(extra))) // spare parts, see spare.go
 			binary.LittleEndian.PutUint32(msg[8:], seq)
 			binary.LittleEndian.PutUint32(msg[12:], micros)
-			copy(msg[wcHdr:], payload[off:endp])
+			copy(msg[wcHdr:], body)
 			if err := p.vs.Send(msg); err != nil {
 				break
 			}
-			p.wcSent += len(msg)
+			n += len(msg)
+		}
+		p.wcSent += n
+		if n > 0 {
+			p.rate.line.put(time.Now(), n)
 		}
 	}
 }
@@ -219,7 +232,9 @@ func (s *Streamer) wcBacklog() float64 {
 	worst := 0.0
 	for _, p := range s.wcTargets {
 		if p.rate.kbps > 0 && !p.closed.Load() {
-			worst = max(worst, p.rate.queueMs(int(p.vs.BufferedAmount()), p.rttMs))
+			now := time.Now()
+			p.rate.line.look(now, int(p.vs.BufferedAmount()))
+			worst = max(worst, p.rate.line.waiting(now, p.rttMs))
 		}
 	}
 	return worst

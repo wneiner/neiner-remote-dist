@@ -4,7 +4,7 @@ import "time"
 
 // rateControl decides how much video to send to a viewer on the "Fast" path, where frames travel
 // over a data channel and the usual bandwidth estimator sees nothing (Firefox reports nothing at
-// all). It watches how long our own bytes sit unacknowledged: more than the round trip means a
+// all). It watches how long our own bytes take to be confirmed (lineMeter): longer than the road needs means a
 // queue is building, so slow down to what really gets through; otherwise speed up.
 type rateControl struct {
 	kbps    float64
@@ -12,6 +12,65 @@ type rateControl struct {
 	lastBuf int
 	drained float64 // kbps that got through lately, smoothed
 	wall    float64 // the rate that last built a queue: approach it gently
+	line    lineMeter
+}
+
+// lineMeter measures the queue in front of a viewer on the "Fast" path by the clock: when was it sent, when was it
+// confirmed. (Dividing what is on its way by the rate we aim for says nothing: one big picture of a 4K screen looked
+// like a jam, the rate was cut, the next one looked worse, and a perfectly good line ended at the slowest rate.)
+type lineMeter struct {
+	sent  int64
+	marks []lineMark
+	base  float64 // ms something takes without a queue
+	least float64 // ms the quickest one took since the last look at the rate, -1: none came back
+}
+
+type lineMark struct {
+	end int64
+	at  time.Time
+	big bool // more than two packets: small things are confirmed late on purpose
+}
+
+func (m *lineMeter) put(now time.Time, n int) {
+	m.sent += int64(n)
+	if k := len(m.marks); k > 0 && m.marks[k-1].at.Equal(now) { // the same picture, in parts
+		m.marks[k-1].end, m.marks[k-1].big = m.sent, true
+		return
+	}
+	m.marks = append(m.marks, lineMark{m.sent, now, n > 3000})
+}
+
+// look is called often, with what isn't confirmed yet.
+func (m *lineMeter) look(now time.Time, buffered int) {
+	done := m.sent - int64(buffered)
+	k := 0
+	for ; k < len(m.marks) && m.marks[k].end <= done; k++ {
+		if !m.marks[k].big {
+			continue
+		}
+		took := float64(now.Sub(m.marks[k].at).Microseconds()) / 1000
+		if m.base == 0 || took < m.base {
+			m.base = took
+		} else {
+			m.base += (took - m.base) * 0.0005 // the road may have become longer
+		}
+		if m.least < 0 || took < m.least {
+			m.least = took
+		}
+	}
+	m.marks = append(m.marks[:0], m.marks[k:]...)
+}
+
+// waiting is how much longer than usual the oldest unconfirmed picture is on its way, in ms.
+func (m *lineMeter) waiting(now time.Time, rttMs float64) float64 {
+	if len(m.marks) == 0 {
+		return 0
+	}
+	usual := m.base
+	if usual == 0 {
+		usual = rttMs + 100 // nothing came back yet
+	}
+	return float64(now.Sub(m.marks[0].at).Microseconds())/1000 - usual
 }
 
 const (
@@ -25,23 +84,30 @@ const (
 	rateHoldMs    = 140  // past this, let the next frame wait instead of joining the queue
 )
 
-// queueMs is how long buffered bytes take to get out, beyond the round trip they always need.
-func (r *rateControl) queueMs(buffered int, rttMs float64) float64 {
-	return float64(buffered)*8/max(r.kbps, 1) - rttMs
-}
-
 // update takes the bytes handed to the channel and the bytes now unacknowledged, every dt.
 func (r *rateControl) update(now time.Time, dt time.Duration, sent, buffered int, rttMs, ceiling float64) float64 {
 	if r.kbps == 0 {
 		r.kbps = min(rateStartKbps, ceiling)
 	}
+	r.line.look(now, buffered)
+	over := r.line.waiting(now, rttMs)
+	if r.line.least >= 0 {
+		over = r.line.least - r.line.base // even the quickest one was late
+	}
+	r.line.least = -1
 	ms := max(float64(dt.Milliseconds()), 1)
 	out := float64(sent+r.lastBuf-buffered) * 8 / ms
 	r.lastBuf = buffered
 	if out > 0 {
 		r.drained += (out - r.drained) * 0.4
 	}
-	r.step(now, r.queueMs(buffered, rttMs) > rateSlackMs, max(r.drained*0.95, r.kbps*0.5), rttMs, float64(sent)*8/ms)
+	// Asking for less than what gets through anyway helps nobody: a big, busy screen can't be made any smaller, and
+	// once the scrolling stops the picture would stay ugly. Pictures wait then (see rateHoldMs) instead.
+	if over > rateSlackMs && r.kbps < r.drained*0.7 {
+		over = 0
+		sent = 0
+	}
+	r.step(now, over > rateSlackMs, max(r.drained*0.95, r.kbps*0.5), rttMs, float64(sent)*8/ms)
 	r.kbps = min(max(r.kbps, rateFloorKbps), ceiling)
 	return r.kbps
 }

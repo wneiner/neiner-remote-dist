@@ -137,31 +137,32 @@ func (s *Streamer) firstRate(opts Settings) float64 {
 // ============================================================ peers
 
 type Peer struct {
-	jam        jamProbe
-	rate       rateControl // speed of the "Fast" path; video thread only
-	rateAt     time.Time
-	rttMs      float64 // of the road itself
-	rttNow     float64
-	loss       atomic.Uint32 // share of packets lost lately, in 1/256 ("Compatible" path)
-	rttAt      time.Time
-	wcSent     int             // bytes since the last rate update
-	clipBuf    strings.Builder // parts of a long clipboard text; ctl messages come one at a time
-	sid        string
-	pc         *webrtc.PeerConnection
-	ctl, inp   *webrtc.DataChannel
-	born       time.Time
-	late       bool                // the viewer takes addresses that come after the offer
-	vs         *webrtc.DataChannel // WebCodecs video stream (nil unless opts.vmode == "wc")
-	wc         bool
-	s          *Streamer
-	ready      atomic.Bool // ctl channel open
-	wantAudio  atomic.Bool
-	connected  atomic.Bool
-	closed     atomic.Bool
-	restarting atomic.Bool  // an ICE restart is in flight
-	lastPing   atomic.Int64 // unix nanos of the last ctl ping
-	once       sync.Once
-	connTimer  *time.Timer
+	jam            jamProbe
+	lostPm, lostAt atomic.Int64 // what the page reports, see spare.go
+	rate           rateControl  // speed of the "Fast" path; video thread only
+	rateAt         time.Time
+	rttMs          float64 // of the road itself
+	rttNow         float64
+	loss           atomic.Uint32 // share of packets lost lately, in 1/256 ("Compatible" path)
+	rttAt          time.Time
+	wcSent         int             // bytes since the last rate update
+	clipBuf        strings.Builder // parts of a long clipboard text; ctl messages come one at a time
+	sid            string
+	pc             *webrtc.PeerConnection
+	ctl, inp       *webrtc.DataChannel
+	born           time.Time
+	late           bool                // the viewer takes addresses that come after the offer
+	vs             *webrtc.DataChannel // WebCodecs video stream (nil unless opts.vmode == "wc")
+	wc             bool
+	s              *Streamer
+	ready          atomic.Bool // ctl channel open
+	wantAudio      atomic.Bool
+	connected      atomic.Bool
+	closed         atomic.Bool
+	restarting     atomic.Bool  // an ICE restart is in flight
+	lastPing       atomic.Int64 // unix nanos of the last ctl ping
+	once           sync.Once
+	connTimer      *time.Timer
 
 	sigMu        sync.Mutex
 	remoteSet    bool
@@ -324,7 +325,7 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 		// WebCodecs path: raw H.264 access units chunked over an unordered channel. A lost
 		// packet is sent again for up to 300 ms, because losing a frame costs far more: the
 		// viewer then needs a whole new picture, which is slow and blocky.
-		life := uint16(300)
+		life := uint16(700) // ms; over a relay sending it again takes a while
 		p.vs, err = pc.CreateDataChannel("vstream", &webrtc.DataChannelInit{Ordered: &unordered, MaxPacketLifeTime: &life})
 		if err != nil || p.vs == nil {
 			p.Close("setup failed")
