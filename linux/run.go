@@ -80,7 +80,11 @@ func runAgent() {
 	go watchHealth(cfg)
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, os.Interrupt, syscall.SIGTERM)
-	go func() { <-ch; shutdown("neiner//remote on that machine is restarting") }()
+	go func() {
+		<-ch
+		sayBye(cfg)
+		shutdown("neiner//remote on that machine is restarting")
+	}()
 
 	var mu sync.Mutex
 	peers := map[string]*Peer{}

@@ -98,6 +98,7 @@ func watchdogScript(server string) string {
 		"$rb = " + q(updateRolledBackPath()),
 		"$ticks = " + q(filepath.Join(dataDir, "nr-update-ticks")),
 		"$server = " + q(server),
+		"$cfg = " + q(configPath),
 		"$log = " + q(filepath.Join(dataDir, "watchdog.log")),
 		"function L($m) { Add-Content -Path $log -Value ((Get-Date -Format s) + ' ' + $m) }",
 		"if (-not (Test-Path $exe) -and (Test-Path $old)) { L 'exe missing, restoring .old'; Copy-Item $old $exe -Force }",
@@ -125,6 +126,16 @@ func watchdogScript(server string) string {
 		"}",
 		"$s = Get-Service $svc",
 		"if ($s -and $s.Status -ne 'Running' -and $s.Status -ne 'StartPending') { L ('service ' + $s.Status + ', starting'); Start-Service $svc }",
+		// Windows Defender can take the app and its service away. Nothing is put back against its will, but the dashboard
+		// has to know, or this looks like a PC that is turned off.
+		"$told = " + q(filepath.Join(dataDir, "nr-gone-told")),
+		"if ($s) { Remove-Item $told -Force }",
+		"elseif ((Test-Path $cfg) -and (-not (Test-Path $told) -or (Get-Item $told).LastWriteTime -lt (Get-Date).AddHours(-6))) {",
+		"  $c = Get-Content $cfg -Raw | ConvertFrom-Json",
+		"  $av = @(Get-MpThreatDetection | Where-Object { \"$($_.Resources)\" -match 'neiner-remote' }).Count",
+		"  $why = if ($av) { 'defender' } else { 'gone' }",
+		"  try { [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; $null = Invoke-RestMethod -TimeoutSec 20 -Method Post -Uri ($c.server.TrimEnd('/') + '/api/host/bye') -Headers @{ Authorization = 'Bearer ' + $c.key } -ContentType 'application/json' -Body (@{ id = $c.id; why = $why } | ConvertTo-Json); Set-Content $told $why; L ('service is gone (' + $why + '), told the dashboard') } catch { }",
+		"}",
 		"if (Test-Path $log) { $l = Get-Content $log -Tail 200; Set-Content $log $l }",
 		"",
 	}, "\r\n")

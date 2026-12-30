@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -338,6 +339,10 @@ func talkToServer(sig *Signal, cfg *Config, st *Streamer, handle func(hostMsgs))
 				markOffline()
 			}
 			wait := min(time.Second<<min(fails-1, 6), 15*time.Second)
+			if strings.Contains(err.Error(), "HTTP 401") && takeNewKey(cfg) { // setup ran again and gave this machine another one
+				fails, lineFails, nextLine = 0, 0, time.Time{}
+				continue
+			}
 			if strings.Contains(err.Error(), "HTTP 401") && fails > 5 {
 				wait = 2 * time.Minute // removed from the dashboard, or the key was retired
 			}
@@ -355,6 +360,29 @@ func talkToServer(sig *Signal, cfg *Config, st *Streamer, handle func(hostMsgs))
 		onRecord()
 		online()
 		handle(resp)
+	}
+}
+
+// takeNewKey picks up the key in the settings if it isn't the one in use: setup got a new one and couldn't go on.
+func takeNewKey(cfg *Config) bool {
+	disk, err := loadConfig()
+	if err != nil || disk.Key == "" || disk.Key == cfg.key() || disk.ID != "" && disk.ID != cfg.ID {
+		return false
+	}
+	cfg.setKey(disk.Key)
+	log.Printf("own key: took the new one from the settings")
+	return true
+}
+
+// sayBye tells the dashboard why this machine is about to be gone, so it doesn't have to guess.
+func sayBye(cfg *Config) {
+	why := "stopped"
+	if out, _ := exec.Command("systemctl", "is-system-running").Output(); strings.TrimSpace(string(out)) == "stopping" {
+		why = "off"
+	}
+	sig := &Signal{cfg: cfg, client: &http.Client{Timeout: 2 * time.Second}}
+	if err := sig.post("/api/host/bye", map[string]any{"id": cfg.ID, "why": why}, nil); err != nil {
+		log.Printf("bye (%s): %v", why, err)
 	}
 }
 

@@ -400,7 +400,7 @@ dialog.sheet.wide{width:min(620px,calc(100vw - var(--s6)))}
 dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 .dhead{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);margin-bottom:var(--s3)}
 .dtitle{font-size:var(--fs-18);font-weight:600}
-.dmsg{font-size:var(--fs-15);line-height:1.5}
+.dmsg{font-size:var(--fs-15);line-height:1.5}#askMsg{white-space:pre-line;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
 .dbtns{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s5)}
 @media (max-width:479px){.dbtns .btn{flex:1 1 auto}}
 .fld{display:flex;flex-direction:column;gap:var(--s2);margin-top:var(--s4)}
@@ -880,7 +880,7 @@ body:has(#drive[open]) #toast{bottom:calc(152px + var(--sab));top:auto}
 
 <script>
 "use strict";
-const VERSION = "0.6.2", NONCE = document.currentScript.nonce;
+const VERSION = "0.6.3", NONCE = document.currentScript.nonce;
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1439,7 +1439,14 @@ function ago(ms) {
 const lately = (ms) => ms < 60000 ? "just now" : ago(ms);
 const isLinux = (h) => (h?.info ?? h)?.os === "linux";
 const hostAge = (h) => typeof h.age === "number" ? h.age : h.last_seen ? Date.now() - h.last_seen : null;
-const offlineReason = (name) => `${name} is offline (asleep or turned off). It shows up as online a few seconds after the PC wakes up.`;
+// Why a PC is gone: what it said itself (from 0.6.3 on), and nothing made up when it said nothing.
+const BYE = { sleep: "Asleep", off: "Turned off", stopped: "neiner//remote was stopped there", defender: "Windows Defender removed neiner//remote there", gone: "neiner//remote is gone from that PC" };
+const byeOf = (h) => !h?.online && typeof h?.info?.bye === "string" && Object.hasOwn(BYE, h.info.bye) ? h.info.bye : "";
+const NOWORD = "It may be asleep or off, without internet, or something there stopped the app (antivirus can).";
+function offlineReason(name) {
+  const h = allHosts.find((x) => (x.name || x.id) === name), b = byeOf(h);
+  return b === "sleep" || b === "off" ? `${name} is ${b === "off" ? "turned off" : "asleep"}. It shows up as online a few seconds after it's back.` : b ? `${name}: ${BYE[b]}. Its tile says what to do.` : `${name} can't be reached. ${NOWORD}`;
+}
 async function loadHosts() {
   clearTimeout(loadHosts.t);
   if ($("hosts").hidden || document.hidden || !token) return;
@@ -1501,7 +1508,7 @@ const uptime = (h) => h < 48 ? Math.round(h) + " h" : Math.round(h / 24) + " day
 // One short line: who is there and what they're running.
 function hostSub(h) {
   const i = h.info || {};
-  if (!h.online) { const a = hostAge(h); return "Asleep or turned off" + (a != null ? ", last seen " + ago(a) : ""); }
+  if (!h.online) { const a = hostAge(h); return (BYE[byeOf(h)] || "No contact") + (a != null ? ", last seen " + ago(a) : ""); }
   const n = Array.isArray(i.monitors) ? i.monitors.length : +i.monitors || 1;
   if (isLinux(h)) return [String(i.distro || "Linux").replace(/ LTS$/, ""), n > 1 && `${n} displays`, i.version && "v" + i.version].filter(Boolean).join(" · ");
   const who = /Winlogon/.test(i.input || "") ? (i.user ? i.user + ", locked" : "At the sign-in screen") : i.user ? i.user + " signed in" : "Nobody signed in";
@@ -1515,6 +1522,7 @@ function hostNotes(h) {
     const { n, for: ms, too } = h.drops, since = new Date(Date.now() - ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     note(`Its connection keeps dropping, ${n} times since ${since}. ` + (too?.length ? `${too.join(" and ")} ${too.length > 1 ? "have" : "has"} the same trouble, so it's most likely the internet there.` : "Check its Wi-Fi or cable first."));
   }
+  const gone = byeOf(h); if (gone === "defender" || gone === "gone") note("It can't come back by itself.", "", el("button", { type: "button", class: "linkbtn", text: "What to do", "aria-label": `What to do about ${h.name || h.id}`, "data-fid": "gone:" + h.id, on: { click: () => goneHelp(h, gone) } }));
   if (!h.online) return out;
   if (i.version && verLt(i.version, "0.3.11")) note(i.viewers > 0 ? "Too old to update itself. You can update it when nobody is connected." : "Too old to update itself. This takes about a minute, once.", "", i.viewers > 0 ? null : el("button", { type: "button", class: "linkbtn", text: "Update now", "aria-label": `Update now: ${h.name || h.id}`, "data-fid": "upd:" + h.id, on: { click: () => Upd.ask(h) } }));
   else if (publishedVer && i.version && verLt(i.version, publishedVer) && !heldBack(i)) note(i.viewers > 0 ? "Update waiting until nobody is connected." : `Updating to v${publishedVer} on its own soon.`, "info");
@@ -1559,6 +1567,14 @@ async function findWhy(h) {
       el("div", { class: "row" }, el("button", { type: "button", class: "btn", text: "Copy", on: { click: () => navigator.clipboard.writeText(t).then(() => notify("Copied"), () => notify("Couldn't copy. Select the text instead.", { level: "warn" })) } })));
     document.body.append(d); d.showModal();
   } catch (e) { if (e.code !== "auth") notify(`${name}: ${e.message}`, { level: "error", ms: 6000 }); }
+}
+const GONE_CMD = 'Add-MpPreference -ExclusionPath "$env:ProgramFiles\\NeinerRemote"';
+async function goneHelp(h, why) {
+  const name = h.name || h.id, copy = why === "defender";
+  const ok = await ask({ yes: copy ? "Copy the command" : "OK", no: "Close", msg: copy
+    ? `Windows Defender took neiner//remote for malware on ${name} and removed it. The app is new, unsigned and controls PCs from a distance, which is what Defender looks out for.\n\nAt that PC: open PowerShell as administrator, run the command below, then set it up again with Add a PC. Defender then leaves the app's own folder alone.\n\n${GONE_CMD}`
+    : `The neiner//remote service isn't on ${name} any more. Somebody or some program removed it. Set it up again with Add a PC.` });
+  if (ok && copy) navigator.clipboard.writeText(GONE_CMD).then(() => notify("Command copied"), () => notify("Couldn't copy it. It's in the text: open it once more and select it.", { level: "warn" }));
 }
 const whyBtn = (h) => !h.online ? null : el("button", { type: "button", class: "linkbtn", text: "Find out why", "aria-label": `Find out why ${h.name || h.id} didn't update`, "data-fid": "why:" + h.id, on: { click: (e) => { const b = e.currentTarget; b.disabled = true; findWhy(h).finally(() => { b.disabled = false; }); } } });
 const seeBtn = (h) => el("button", { type: "button", class: "linkbtn", text: "See", "aria-label": `See what's wrong with ${h.name || h.id}`, "data-fid": "see:" + h.id, on: { click: () => manageHost(h, "health") } });
@@ -2204,7 +2220,7 @@ function renderResume(hosts) {
   const key = JSON.stringify([h.id, h.name, h.online]); if (!card.hidden && card.nrKey === key) return;
   card.nrKey = key;
   const name = h.name || h.id;
-  const sub = !h.online ? "Offline (asleep or turned off)" : "Your session was interrupted. Pick up where you left off.";
+  const sub = !h.online ? (BYE[byeOf(h)] || "No contact") : "Your session was interrupted. Pick up where you left off.";
   card.replaceChildren(
     el("div", { class: "meta" }, el("div", { class: "name", text: `Reconnect to ${name}` }), el("div", { class: "sub", text: sub })),
     el("div", { class: "acts" }, connectBtn(h, "Reconnect", "resume")));
@@ -2419,7 +2435,7 @@ async function connectNow() {
     iceServers = ice.iceServers || []; sid = c.sid; sidTok = c.sidTok;
   } catch (e) {
     if (!alive() || e.code === "auth") return;
-    if (e.status === 409) return fail(`${name} is offline (asleep or turned off). Ask them to move the mouse, then tap Retry.`, `Waiting for ${name} to come back online.`);
+    if (e.status === 409) return fail(offlineReason(name), `Waiting for ${name} to come back online.`);
     return fail(e.code === "net" ? NET_MSG : `Couldn't start the session. ${e.message}`);
   }
   if (!alive()) { api("/api/client/send", { host: hostId, sid, sidTok, bye: true }).catch(() => {}); return; } // left in the meantime: don't leave the PC waiting
@@ -2491,10 +2507,20 @@ function lateCand(pc, m) {
 }
 function lateCands(pc) { for (const c of pc.nrLate?.splice(0) || []) pc.addIceCandidate({ candidate: c.candidate, sdpMid: c.sdpMid || null, sdpMLineIndex: c.sdpMLineIndex ?? 0 }).catch(() => { /* of an earlier offer, or not for this browser */ }); }
 
+// Connected, and the screen stays black: say so instead of leaving somebody to wonder, and write it down.
+const Pic = {
+  watch() { clearInterval(this.t); const gen = S.gen, from = now(); let seen = from, said = 0; const mine = (this.t = setInterval(() => {
+    if (gen !== S.gen || !S.pc || mediaW()) { clearInterval(mine); if (said && gen === S.gen && mediaW()) { notifyClear(said); Log.ev("info", `The picture came after ${Math.round((now() - from) / 1000)} s`); } return; }
+    if (document.hidden || !S.connected || S.noScreen || Term.shown()) { seen = now(); return; } // nobody waits for a picture
+    const s = (now() - seen) / 1000;
+    if (s >= 4 && !said) { ctl({ cmd: "keyframe" }); said = " "; }
+    if (s >= 7 && said === " ") { said = `Connected, but no picture from ${S.host.name} yet. Its monitor may be off.`; notify(said, { level: "warn", ms: 600000, act: { text: "Find out why", fn: () => { const h = allHosts.find((x) => x.id === S.host.id) || S.host; disconnect(); manageHost(h); } } }); }
+  }, 500)); },
+};
 function onPcState(st) {
   if (st === "connected") {
     clearTimeout(S.discT); clearTimeout(S.connT); S.pollAbort?.abort(); stopReofferListen();
-    S.connected = true; S.wasUp = true; S.upAt ||= now(); Log.up(); hideOverlay(); refocus(); startTick(); scheduleTuck(); acquireWake();
+    S.connected = true; S.wasUp = true; S.upAt ||= now(); Log.up(); hideOverlay(); refocus(); startTick(); scheduleTuck(); acquireWake(); Pic.watch();
     if (S.host.id !== S.answered) { S.answered = S.host.id; api("/api/hosts/chat", { id: S.host.id, seen: true, after: 1e15 }).catch(() => {}); } // now somebody is there: a call for help is over
     if (touchOnly && !Store.get("coach", false) && $("upd").hidden) openCoach();
   } else if (st === "disconnected") {

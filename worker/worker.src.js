@@ -1012,6 +1012,15 @@ async function route(req, env, ctx) {
         if (!help) { ctx.waitUntil(tell(env, alert).catch(() => {})); return json({ ok: true }); }
         return json({ ok: true, told: await tell(env, alert).catch(() => 0) }); // the person is waiting to hear whether it got through
       }
+      // Why this PC is about to be gone, or that its app was taken away. It lies in the status until the PC reports again.
+      if (p === "/api/host/bye") {
+        const hid = String(body.id || "").slice(0, 128), why = String(body.why || "");
+        if (!hid || !["sleep", "off", "stopped", "defender", "gone"].includes(why)) return json({ error: "id and why required" }, 400);
+        const r = await db.prepare("UPDATE hosts SET info = json_set(CASE WHEN json_valid(info) THEN info ELSE '{}' END, '$.bye', ?2) WHERE id = ?1 AND (json_valid(info) = 0 OR json_extract(info, '$.bye') IS NOT ?2)").bind(hid, why).run();
+        if (r.meta?.changes && (why === "defender" || why === "gone") && (await mayTry(db, "alert " + hid, 12)))
+          ctx.waitUntil((async () => tell(env, { kind: "problem", host: hid, tag: "gone-" + hid, title: (await pcName(db, hid)) + (why === "defender" ? ": Windows Defender removed neiner//remote" : ": neiner//remote is gone from that PC"), body: "It can't come back by itself. The dashboard says what to do." }))().catch(() => {}));
+        return json({ ok: true });
+      }
       // The PC's daily checkup found something serious.
       if (p === "/api/host/alert") {
         const hid = String(body.id || "").slice(0, 128), title = String(body.title || "").trim().slice(0, 120);

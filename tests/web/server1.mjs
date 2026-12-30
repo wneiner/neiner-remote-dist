@@ -21,6 +21,13 @@ await sql("INSERT INTO hosts(id,name,info,last_seen) VALUES('bad','B','{\"versio
 c=await call('/api/hosts',{tok:T}); ok('W2 dashboard survives broken stored status',c.s===200&&!!c.j,c.s+' '+c.t.slice(0,120));
 c=await call('/api/sharedkey',{tok:T,body:{}}); ok('W2 shared key survives broken status',c.s===200,c.s);
 await sql("DELETE FROM hosts WHERE id='bad'");
+// ---- a PC that says goodbye
+{ const L=await line('byer'); hb(L,{version:'0.6.3'}); await sleep(400); L.close(); await sleep(300);
+  const bye=(why,id='byer')=>call('/api/host/bye',{tok:'hk',body:{id,why}}), look=async()=>(await call('/api/hosts',{tok:T})).j.hosts.find(x=>x.id==='byer');
+  ok('bye: a PC says that it goes to sleep',(await bye('sleep')).s===200&&(await look()).info.bye==='sleep',(await look()).info); ok('bye: only reasons there are',(await bye('<b>')).s===400&&(await bye('__proto__')).s===400&&(await look()).info.bye==='sleep');
+  ok('bye: Defender took it away',(await bye('defender')).s===200&&(await look()).info.bye==='defender'); await sql("UPDATE hosts SET info='{oops' WHERE id='byer'"); ok('bye: a broken status is no obstacle',(await bye('off')).s===200&&(await look()).info.bye==='off');
+  ok('bye: not without a key',(await call('/api/host/bye',{body:{id:'byer',why:'off'}})).s===401); ok('bye: a PC nobody knows',(await bye('off','nobody')).s===200);
+  const M=await line('byer'); hb(M,{version:'0.6.3'}); await sleep(500); ok('bye: back, and the reason is forgotten',(await look()).info.bye===undefined&&(await look()).online,(await look())); M.close(); await sql("DELETE FROM hosts WHERE id='byer'"); }
 // ---- W3 parallel guesses
 await sql("DELETE FROM authfail");
 let rs=await Promise.all(Array.from({length:60},(_,i)=>call('/api/login',{body:{password:'no'+i}})));

@@ -48,6 +48,18 @@ jobs:
       - run: ./b/agent-test.exe '-test.v' '-test.run' 'Real|Seen|Cloud'
         shell: pwsh
         env: { REAL_WINDOWS: '1' }
+  gone:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: b, path: b }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: ./tests/e2e/gone.ps1
+        shell: pwsh
   undo:
     needs: build
     if: "!contains(github.event.head_commit.message, '[quick]')"

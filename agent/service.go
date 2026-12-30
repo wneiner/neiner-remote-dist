@@ -564,7 +564,7 @@ func (s *service) Execute(args []string, req <-chan svc.ChangeRequest, status ch
 	go sasPipeServer(stop)
 	done := make(chan struct{})
 	go func() { sessionLoop(stop); close(done) }()
-	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange}
+	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange | svc.AcceptPowerEvent}
 	go ensureSelfHeal()
 	restart := restartRequests()
 	for {
@@ -587,9 +587,32 @@ func (s *service) Execute(args []string, req <-chan svc.ChangeRequest, status ch
 			status <- c.CurrentStatus
 		case svc.SessionChange:
 			// sessionLoop polls; nothing extra needed.
+		case svc.PowerEvent:
+			if c.EventType == 4 { // PBT_APMSUSPEND: about two seconds are left
+				sayBye("sleep", 1500*time.Millisecond)
+			}
 		case svc.Stop, svc.Shutdown:
 			status <- svc.Status{State: svc.StopPending}
 			close(stop)
+			why := "stopped"
+			if c.Cmd == svc.Shutdown {
+				why = "off"
+			}
+			said := make(chan struct{})
+			go func() { // after the agent's last word, or that would wipe it out
+				select {
+				case <-done:
+				case <-time.After(2 * time.Second):
+				}
+				sayBye(why, 2*time.Second)
+				close(said)
+			}()
+			defer func() {
+				select {
+				case <-said:
+				case <-time.After(3 * time.Second):
+				}
+			}()
 			select {
 			case <-done:
 			case <-time.After(5 * time.Second):
