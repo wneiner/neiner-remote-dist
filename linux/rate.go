@@ -28,7 +28,7 @@ type lineMeter struct {
 type lineMark struct {
 	end int64
 	at  time.Time
-	big bool // more than two packets: small things are confirmed late on purpose
+	big bool // more than two packets: small things are confirmed late on purpose, they say nothing about the line
 }
 
 func (m *lineMeter) put(now time.Time, n int) {
@@ -69,6 +69,9 @@ func (m *lineMeter) waiting(now time.Time, rttMs float64) float64 {
 	usual := m.base
 	if usual == 0 {
 		usual = rttMs + 100 // nothing came back yet
+	}
+	if !m.marks[0].big {
+		usual += 220 // a browser may take 200 ms to confirm a single small packet
 	}
 	return float64(now.Sub(m.marks[0].at).Microseconds())/1000 - usual
 }

@@ -80,6 +80,32 @@ func TestLineMeter(t *testing.T) {
 	if k := play(50, 35000); k < 15000 {
 		t.Errorf("a busy 4K screen on a good line ends at %.0f kbps", k)
 	}
+	// a nearly still screen: a small picture now and then, confirmed late as browsers do
+	r, start, buf := &rateControl{}, time.Unix(2000, 0), 0
+	for ms := 0; ms < 60000; ms += 5 {
+		now := start.Add(time.Duration(ms) * time.Millisecond)
+		if ms < 2000 && ms%50 == 0 { // busy at first, so that it knows the road
+			r.line.put(now, 20000)
+			buf += 20000
+		}
+		if ms < 2000 && ms%50 == 5 {
+			buf = 0
+		}
+		if ms >= 2000 && ms%240 == 0 {
+			r.line.put(now, 900)
+			buf = 900
+		}
+		if ms >= 2000 && ms%240 == 200 {
+			buf = 0
+		}
+		r.line.look(now, buf)
+		if ms%250 == 0 {
+			r.update(now, 250*time.Millisecond, 900, buf, 1, 20000)
+		}
+	}
+	if r.kbps < 19000 {
+		t.Errorf("a nearly still screen slows down to %.0f kbps", r.kbps)
+	}
 	if k := play(5, 4000); k > 7000 || k < 2500 {
 		t.Errorf("5 Mbps line: %.0f kbps", k)
 	}

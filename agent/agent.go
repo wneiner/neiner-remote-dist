@@ -1168,6 +1168,7 @@ func (p *Peer) sendRate(now time.Time, ceiling float64) float64 {
 			}
 		}
 	}
+	p.roadMs.Store(int64(p.rttMs))
 	dt := now.Sub(p.rateAt)
 	p.rateAt = now
 	if dt > time.Second {
@@ -1218,7 +1219,8 @@ type Peer struct {
 	lostPm, lostAt atomic.Int64 // what the page reports, see spare.go
 	rate           rateControl  // speed of the "Fast" path; video thread only
 	rateAt         time.Time
-	rttMs          float64 // of the road itself
+	rttMs          float64      // of the road itself
+	roadMs         atomic.Int64 // the same for other threads
 	rttNow         float64
 	loss           atomic.Uint32 // share of packets lost lately, in 1/256 ("Compatible" path)
 	rttAt          time.Time

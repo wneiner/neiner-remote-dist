@@ -25,7 +25,7 @@ import (
 
 const (
 	sharpStillMs = 300      // how long a part must hold still first
-	sharpBacklog = 96 << 10 // bytes waiting in a viewer's channel before we pause
+	sharpAheadMs = 15       // tiles may queue this long on the way to a viewer, no longer: the live picture is behind them
 	sharpMaxTile = 60 << 10 // photos: the video is good enough, and a message must stay under 64 KB
 	sharpEvery   = 25 * time.Millisecond
 )
@@ -44,6 +44,29 @@ type sharpSender struct {
 	w, h    int
 	credit  float64 // bytes we may send now (video thread adds, encoder subtracts through spent)
 	spent   atomic.Int64
+	again   []staleNote
+}
+
+// A lost "this part changed" leaves an old exact part lying on the moving picture until it was sent again. So the news
+// also goes out on the channel that doesn't wait for anything, three times in a row. Hearing it twice does no harm.
+type staleNote struct {
+	pkt  []byte
+	next time.Time
+	left int
+}
+
+func stalePackets(gen uint32, idx []int) (out [][]byte) {
+	for len(idx) > 0 {
+		n := min(len(idx), 500) // fits one packet
+		b := make([]byte, 5+2*n)
+		b[0] = 0x82
+		binary.LittleEndian.PutUint32(b[1:], gen)
+		for i, v := range idx[:n] {
+			binary.LittleEndian.PutUint16(b[5+2*i:], uint16(v))
+		}
+		out, idx = append(out, b), idx[n:]
+	}
+	return
 }
 
 func newSharpSender(s *Streamer) *sharpSender {
@@ -59,12 +82,18 @@ func (x *sharpSender) viewers() (on int, clear bool) {
 	for _, p := range x.s.peers {
 		if p.sharpOn.Load() && p.sharpCh != nil && p.sharpCh.ReadyState() == webrtc.DataChannelStateOpen {
 			on++
-			if p.sharpCh.BufferedAmount() > sharpBacklog {
+			if p.sharpCh.BufferedAmount() > x.room(p) {
 				clear = false
 			}
 		}
 	}
 	return
+}
+
+// room is how many bytes of tiles may be on the way: what the line carries in one round trip, and a little.
+func (x *sharpSender) room(p *Peer) uint64 {
+	kbps, ms := float64(x.s.target.Load())*0.6, float64(p.roadMs.Load())+sharpAheadMs
+	return uint64(min(max(kbps/8*ms, 16<<10), 512<<10))
 }
 
 // reset tells viewers the screen was reopened, possibly at another size. Video thread.
@@ -81,7 +110,25 @@ func (x *sharpSender) tick(now time.Time) {
 		x.reset(x.w, x.h)
 	}
 	if stale := native.SharpStale(); len(stale) > 0 {
-		x.s.broadcast(map[string]any{"t": "stale", "i": stale, "g": x.gen.Add(1)})
+		g := x.gen.Add(1)
+		x.s.broadcast(map[string]any{"t": "stale", "i": stale, "g": g})
+		for _, b := range stalePackets(g, stale) {
+			x.again = append(x.again, staleNote{b, now, 3})
+		}
+	}
+	if len(x.again) > 0 {
+		keep := x.again[:0]
+		for _, a := range x.again {
+			if !now.Before(a.next) {
+				x.s.broadcastInput(a.pkt)
+				a.left--
+				a.next = now.Add(12 * time.Millisecond)
+			}
+			if a.left > 0 {
+				keep = append(keep, a)
+			}
+		}
+		x.again = keep
 	}
 	dt := now.Sub(x.last)
 	if dt < sharpEvery {
@@ -96,7 +143,7 @@ func (x *sharpSender) tick(now time.Time) {
 	rate := float64(x.s.target.Load()) * 1000 / 8 * 0.6
 	x.credit += rate*min(dt.Seconds(), 0.25) - float64(x.spent.Swap(0))
 	x.credit = min(x.credit, rate/4)
-	if x.credit < 0 || !clear || len(x.jobs) == cap(x.jobs) {
+	if x.credit < 0 || !clear || len(x.jobs) == cap(x.jobs) || x.s.wcBacklog() > rateSlackMs {
 		return
 	}
 	if tiles := native.SharpNext(sharpStillMs, 16); len(tiles) > 0 {
@@ -127,7 +174,10 @@ func (x *sharpSender) encode() {
 				}
 			}
 			x.s.mu.Unlock()
-			for _, p := range to {
+			for _, p := range to { // one by one, not a whole batch at once
+				for end := time.Now().Add(time.Second); p.sharpCh.BufferedAmount() > x.room(p) && !p.closed.Load() && time.Now().Before(end); {
+					time.Sleep(2 * time.Millisecond)
+				}
 				p.sharpCh.Send(buf.Bytes())
 			}
 		}

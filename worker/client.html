@@ -3270,6 +3270,7 @@ function applyCursor() {
 function onHostInput(buf) {
   if (!(buf instanceof ArrayBuffer) || buf.byteLength < 6) return;
   const d = new DataView(buf);
+  if (d.getUint8(0) === 0x82) { const i = []; for (let o = 5; o + 1 < buf.byteLength; o += 2) i.push(d.getUint16(o, true)); sharpStale({ g: d.getUint32(1, true), i }); return; } // the quick word, see sharpStale
   if (d.getUint8(0) !== 0x81) return;
   const vis = d.getUint8(5), wasV = remotePos.v;
   remotePos.v = vis;
@@ -4212,28 +4213,34 @@ $("coach").addEventListener("close", () => Store.set("coach", true));
 // ================================================================ exact pixels
 // Parts of the screen that hold still arrive again as lossless tiles and cover the video there.
 // A change on the PC clears its tile at once; a tile read before the last change is ignored.
-const Sharp = { w: 0, h: 0, cols: 0, size: 128, min: [], have: new Set(), base: 0, ctx: null };
-function sharpClear() { const c = $("sharp"); c.width = c.height = 1; Sharp.w = 0; Sharp.min = []; Sharp.have.clear(); }
+const Sharp = { w: 0, h: 0, cols: 0, size: 128, min: [], got: [], have: new Set(), base: 0, ctx: null };
+function sharpClear() { const c = $("sharp"); c.width = c.height = 1; Sharp.w = 0; Sharp.min = []; Sharp.have.clear(); sharpShow(); }
 function sharpReset(m) {
   if (!(m.w > 0 && m.h > 0 && m.w <= 16384 && m.h <= 16384 && m.size >= 16)) return sharpClear();
   const c = $("sharp"); c.width = m.w; c.height = m.h; // also clears it
-  Object.assign(Sharp, { w: m.w, h: m.h, size: m.size, cols: Math.ceil(m.w / m.size), min: [], base: m.g, ctx: c.getContext("2d") });
-  Sharp.have.clear();
+  Object.assign(Sharp, { w: m.w, h: m.h, size: m.size, cols: Math.ceil(m.w / m.size), min: [], got: [], base: m.g, ctx: c.getContext("2d") });
+  Sharp.have.clear(); sharpShow();
 }
+// Comes up to four times: at once on the channel that may lose something, and surely on the other one. So a word that
+// is older than what is there means nothing.
 function sharpStale(m) {
-  if (!Sharp.w) return;
+  if (!Sharp.w || !(m.g > Sharp.base)) return;
   for (const i of Array.isArray(m.i) ? m.i : []) {
-    Sharp.min[i] = m.g;
+    if (!(m.g > (Sharp.min[i] || 0))) continue;
+    Sharp.min[i] = m.g; if (Sharp.got[i] >= m.g) continue; // that one was read after the change
     if (Sharp.have.delete(i)) Sharp.ctx.clearRect(i % Sharp.cols * Sharp.size, Math.floor(i / Sharp.cols) * Sharp.size, Sharp.size, Sharp.size);
   }
+  sharpShow();
 }
+// An empty layer over a 4K picture still costs the graphics card its full size, sixty times a second.
+function sharpShow() { const v = Sharp.have.size ? "" : "hidden"; if (Sharp.vis !== v) { Sharp.vis = v; $("sharp").style.visibility = v; } }
 async function sharpTile(buf) {
   if (!(buf instanceof ArrayBuffer) || buf.byteLength < 14) return;
   const d = new DataView(buf), g = d.getUint32(0, true), i = d.getUint16(4, true), base = Sharp.base;
   const old = () => !Sharp.w || base !== Sharp.base || g < Sharp.base || g < (Sharp.min[i] || 0);
   if (old()) return;
   let bmp; try { bmp = await createImageBitmap(new Blob([new Uint8Array(buf, 6)], { type: "image/png" }), { colorSpaceConversion: "none", premultiplyAlpha: "none" }); } catch { return; }
-  if (!old()) { Sharp.ctx.drawImage(bmp, i % Sharp.cols * Sharp.size, Math.floor(i / Sharp.cols) * Sharp.size); Sharp.have.add(i); }
+  if (!old()) { Sharp.ctx.drawImage(bmp, i % Sharp.cols * Sharp.size, Math.floor(i / Sharp.cols) * Sharp.size); Sharp.have.add(i); Sharp.got[i] = g; sharpShow(); }
   bmp.close();
 }
 const sharpPct = () => Sharp.w ? Math.round(Sharp.have.size / (Sharp.cols * Math.ceil(Sharp.h / Sharp.size)) * 100) : 0;
