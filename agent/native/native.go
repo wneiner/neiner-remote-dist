@@ -117,6 +117,9 @@ func DXGITest() string {
 	return <-ch
 }
 
+// PlayMute makes fast capture deliver nothing, as on a PC whose monitor is off. Only for tests.
+func PlayMute(on int) { C.nr_play_mute(C.int(on)) }
+
 // Status says which capture method is in use and whether its picture is real.
 func Status() string {
 	buf := make([]byte, 256)

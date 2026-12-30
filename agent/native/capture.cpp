@@ -80,6 +80,9 @@ static struct State {
     std::vector<uint8_t> cpuNv12;
     bool secure = false;                             // opened on a desktop other than Default
     bool nomon = false;                              // opened with no monitor attached (display asleep)
+    bool muted = false;                              // duplication delivers nothing here: GDI on the normal desktop
+    int vw = 0, vh = 0;                              // size of all screens together when that began
+    LONGLONG lastEar = 0;
     bool lookDone = false;                           // black check settled for this open
     LONGLONG openedHns = 0, lastLookHns = 0;
     char openDesk[64] = {0};                         // input desktop name at open, to detect a switch
@@ -154,6 +157,13 @@ static struct Grab {
 // Which method to use on the secure desktop: flips when a method only shows black.
 static std::atomic<int> g_secGdi{0};
 static std::atomic<int> g_secFlips{0};
+
+// A PC whose monitor is off or unplugged can still list one (1024x768 mostly). Duplicating that works without an
+// error and then never delivers a single picture. While mute is set, the normal desktop is captured with GDI too.
+static std::atomic<int> g_mute{0};
+// For the tests: swallow what duplication delivers, as such a PC does. 2 does it only until the first look back.
+static std::atomic<int> g_playMute{0};
+extern "C" void nr_play_mute(int on) { g_playMute = on; }
 static std::mutex g_statMu;
 static char g_stat[200] = {0};
 static void set_stat(const char* f, ...) {
@@ -1006,6 +1016,28 @@ static bool black_check(double pct) {
     return true;
 }
 
+// speaks_again finds out whether duplication delivers pictures by now: the first one comes at once where it works.
+static bool speaks_again() {
+    if (g_playMute.load() == 1) return false;
+    g_playMute = 0;
+    std::vector<Mon> v; enum_monitors(v);
+    bool ok = false;
+    for (Mon& m : v) {
+        if (ok || m.desc.DesktopCoordinates.left != S.left || m.desc.DesktopCoordinates.top != S.top) continue;
+        IDXGIOutput1* o1 = nullptr; IDXGIOutputDuplication* d = nullptr;
+        if (SUCCEEDED(m.output->QueryInterface(IID_PPV_ARGS(&o1)))) { if (FAILED(o1->DuplicateOutput(S.dev, &d))) d = nullptr; o1->Release(); }
+        for (int i = 0; d && !ok && i < 3; i++) {
+            DXGI_OUTDUPL_FRAME_INFO fi{}; IDXGIResource* res = nullptr;
+            HRESULT hr = d->AcquireNextFrame(40, &fi, &res);
+            if (SUCCEEDED(hr)) { ok = res && fi.LastPresentTime.QuadPart != 0; if (res) res->Release(); d->ReleaseFrame(); }
+            else if (hr != DXGI_ERROR_WAIT_TIMEOUT) break;
+        }
+        SafeRelease(d);
+    }
+    free_monitors(v);
+    return ok;
+}
+
 // gdi_tick captures the current (secure) desktop with BitBlt, uploads it into the
 // bgra texture and encodes one frame. Returns 1 if a frame was produced, 0 on a
 // transient miss, or -2 to request a reopen (e.g. the user signed in and the
@@ -1018,6 +1050,14 @@ static int gdi_tick() {
         char m[96]; snprintf(m, sizeof m, "secure grab on %s failed", in[0] ? in : "?");
         seterr(m, HRESULT_FROM_WIN32(err ? err : ERROR_GEN_FAILURE));
         return 0;
+    }
+    if (S.muted) {                                   // back to the fast way once it works, and at once when the screen changes
+        LONGLONG t = now_hns();
+        bool other = GetSystemMetrics(SM_CXVIRTUALSCREEN) != S.vw || GetSystemMetrics(SM_CYVIRTUALSCREEN) != S.vh;
+        if (other || t - S.lastEar > 300000000LL) {
+            S.lastEar = t;
+            if (other || speaks_again()) { g_mute = 0; seterr(other ? "the screen changed" : "fast capture works again", 0); return -2; }
+        }
     }
     if (S.nomon) {                                   // a monitor woke up: use it
         static LONGLONG lastMon = 0;
@@ -1054,6 +1094,8 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
     char inDesk[64]; input_desk_name(inDesk, sizeof inDesk);
     bool secure = inDesk[0] && _stricmp(inDesk, "Default") != 0;
     S.secure = secure; S.lookDone = false; S.lastLookHns = 0; S.nomon = false;
+    S.muted = !secure && g_mute.load(); S.lastEar = now_hns();
+    S.vw = GetSystemMetrics(SM_CXVIRTUALSCREEN); S.vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
     if (!secure) { g_secGdi = 0; g_secFlips = 0; }
 
     S.fps = fps < 5 ? 5 : (fps > 240 ? 240 : fps);
@@ -1110,7 +1152,7 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
     if (SUCCEEDED(S.dev->QueryInterface(IID_PPV_ARGS(&dxd)))) { dxd->SetGPUThreadPriority(7); dxd->Release(); }
 
     hr = E_ACCESSDENIED;
-    if (!S.nomon && !(secure && (!attached || g_secGdi.load()))) {
+    if (!S.nomon && !S.muted && !(secure && (!attached || g_secGdi.load()))) {
         IDXGIOutput1* o1 = nullptr;
         hr = mons[monitor].output->QueryInterface(IID_PPV_ARGS(&o1));
         if (SUCCEEDED(hr)) { hr = o1->DuplicateOutput(S.dev, &S.dup); o1->Release(); }
@@ -1234,7 +1276,7 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
         }
     }
 
-    set_stat("%s on %s%s, dup hr=0x%08lx", S.gdi ? "gdi" : "dxgi", S.openDesk, S.nomon ? " (no monitor)" : "", (unsigned long)dupHr);
+    set_stat("%s on %s%s, dup hr=0x%08lx", S.gdi ? "gdi" : "dxgi", S.openDesk, S.nomon ? " (no monitor)" : S.muted ? " (the fast way delivers nothing, is the monitor off?)" : "", (unsigned long)dupHr);
     S.open = true;
     S.lastEncHns = S.slotHns = 0;
     S.lastNewFrameHns = now_hns();
@@ -1476,6 +1518,18 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
         if (res) res->Release();
         if (SUCCEEDED(hr)) S.dup->ReleaseFrame();
         return -2;                                   // two seconds without a single frame
+    }
+    if (g_playMute.load() && !S.secure) {
+        if (res) { res->Release(); res = nullptr; }
+        if (SUCCEEDED(hr)) S.dup->ReleaseFrame();
+        hr = DXGI_ERROR_WAIT_TIMEOUT;
+    }
+    if (!S.secure && !S.dirty && S.lastNv12 < 0 && now - S.openedHns > 10000000LL && (hr == DXGI_ERROR_WAIT_TIMEOUT || (SUCCEEDED(hr) && !fi.LastPresentTime.QuadPart))) {
+        if (res) res->Release();
+        if (SUCCEEDED(hr)) S.dup->ReleaseFrame();
+        g_mute = 1;
+        seterr("fast capture delivers nothing here, going on without it", 0);
+        return -2;                                   // the first picture comes at once where it works
     }
     if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
         if (S.dirty) {

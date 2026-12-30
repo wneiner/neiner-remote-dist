@@ -1,0 +1,81 @@
+package main
+
+import (
+	"errors"
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"neinerremote/native"
+)
+
+// A PC whose monitor is off: the fast way to capture works without an error and delivers nothing. The picture has to come
+// anyway, from the other way, and the fast way has to be taken again once it delivers.
+func TestRealMuteScreen(t *testing.T) {
+	if os.Getenv("REAL_WINDOWS") == "" {
+		t.Skip("REAL_WINDOWS isn't set")
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runtime.LockOSThread() // never unlocked, see videoLoop
+		defer native.Close()
+		open := false
+		run := func(d time.Duration, enough func(n int) bool) (n int, first time.Duration) {
+			t0 := time.Now()
+			for time.Since(t0) < d && !enough(n) {
+				if !open {
+					if _, err := native.Open(0, 30, 4000, 1920, 1080); err != nil {
+						t.Logf("open: %v", err)
+						if !errors.Is(err, native.ErrRetry) {
+							return
+						}
+						time.Sleep(100 * time.Millisecond)
+						continue
+					}
+					open = true
+				}
+				p, _, err := native.Frame(20)
+				if err != nil {
+					t.Logf("%5.1f s: %v", time.Since(t0).Seconds(), err)
+					open = false
+				} else if p != nil {
+					if n++; n == 1 {
+						first = time.Since(t0)
+					}
+				}
+			}
+			return
+		}
+		n, first := run(5*time.Second, func(n int) bool { return n > 3 })
+		t.Logf("as it is: %d pictures, the first after %v: %s", n, first, native.Status())
+		fast := strings.HasPrefix(native.Status(), "dxgi")
+		if n == 0 {
+			t.Error("no picture at all")
+		}
+		native.Close()
+		open = false
+		native.PlayMute(2)
+		n, first = run(6*time.Second, func(n int) bool { return n > 10 })
+		t.Logf("monitor off: %d pictures, the first after %v: %s", n, first, native.Status())
+		if n < 5 || first > 4*time.Second || !strings.HasPrefix(native.Status(), "gdi") {
+			t.Error("the picture stays away")
+		}
+		if !fast {
+			t.Log("fast capture doesn't work on this machine anyway")
+			return
+		}
+		run(40*time.Second, func(int) bool { return strings.HasPrefix(native.Status(), "dxgi") })
+		if n, _ = run(5*time.Second, func(n int) bool { return n > 3 }); n == 0 || !strings.HasPrefix(native.Status(), "dxgi") {
+			t.Errorf("it doesn't go back to the fast way: %d pictures, %s", n, native.Status())
+		}
+		t.Logf("monitor on again: %s", native.Status())
+	}()
+	select {
+	case <-done:
+	case <-time.After(90 * time.Second):
+		t.Fatal("it hangs")
+	}
+}
