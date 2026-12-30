@@ -17,6 +17,12 @@ def wait(f,s=8):
         time.sleep(.1)
     return False
 seed.seed(); proc=None
+# A server full of containers: hundreds of adapters and addresses nobody can reach. The first message must stay small.
+def crowd():
+    dev=(subprocess.run("ip route show default | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p' | head -1",shell=True,capture_output=True,text=True).stdout.strip() or 'eth0')
+    b='\n'.join([f'link add br-nr{i} type bridge\nlink set br-nr{i} up\naddr add 172.31.{i}.1/24 dev br-nr{i}' for i in range(120)]+[f'addr add 10.77.{i//200}.{i%200+1}/32 dev {dev}' for i in range(600)])
+    subprocess.run(['ip','-force','-batch','-'],input=b,capture_output=True,text=True); return subprocess.run(['ip','-4','-o','addr'],capture_output=True,text=True).stdout.count('\n'),dev
+def uncrowd(dev): subprocess.run(['ip','-force','-batch','-'],input='\n'.join([f'link del br-nr{i}' for i in range(120)]+[f'addr del 10.77.{i//200}.{i%200+1}/32 dev {dev}' for i in range(600)]),capture_output=True,text=True)
 def start():
     global proc; proc=subprocess.Popen([BIN,'agent'],env={**os.environ,'NR_DATA':D})
 with sync_playwright() as p:
@@ -55,5 +61,9 @@ with sync_playwright() as p:
     g.evaluate("disconnect()"); g.wait_for_timeout(500)
     # the app goes away and comes back
     proc.terminate(); proc.wait(10); start(); ok('after a restart it is back',until(g,f"(loadHosts(),{H}?.online)",20)); g.evaluate(f"startSession({H})"); ok('   and can be reached',until(g,"S.connected",30)); g.evaluate("disconnect()")
+    g.evaluate("disconnect()"); g.wait_for_timeout(500); n,dev=crowd()
+    try:
+        for i in range(3): g.evaluate(f"startSession({H})"); ok('a server with %d addresses can be reached, time %d'%(n,i+1),n>300 and until(g,"S.connected",9),[n,g.evaluate("$('ovText').textContent"),[l for l in open(D+'/agent.log') if 'addresses' in l or 'send:' in l][-3:]]); g.evaluate("disconnect()"); g.wait_for_timeout(400)
+    finally: uncrowd(dev)
     ok('no script errors',not errs(g),errs(g)); proc.terminate(); proc.wait(10); L=open(D+'/agent.log').read(); ok('no crash','panic' not in L and 'fatal error' not in L,L[-1500:])
 done()

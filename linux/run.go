@@ -36,6 +36,7 @@ func alive() { lastAlive.Store(time.Now().UnixNano()) }
 // keepAlive tells systemd that the loop above still turns. When it doesn't, systemd starts the app afresh.
 func keepAlive() {
 	s := os.Getenv("NOTIFY_SOCKET")
+	os.Unsetenv("NOTIFY_SOCKET") // it's ours: commands started later would talk to systemd in our name
 	if s == "" {
 		return
 	}

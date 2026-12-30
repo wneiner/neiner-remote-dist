@@ -172,17 +172,12 @@ func newAPI() (*webrtc.API, error) {
 	// data channel crawl. Measured with agent/ratesim.
 	se.SetSCTPMinCwnd(192 << 10)
 	se.SetSCTPRTOMax(350 * time.Millisecond)
-	if !gUseOverlay {
-		// Don't gather candidates on overlay networks (Tailscale, ZeroTier) or
-		// in the CGNAT 100.64.0.0/10 range. The viewer is a browser that's
-		// almost never on the same overlay, so these candidates are dead ends
-		// that ICE can still briefly select and then drop, killing the session.
-		se.SetIPFilter(func(ip net.IP) bool { return !isCGNAT(ip) })
-		se.SetInterfaceFilter(func(name string) bool {
-			n := strings.ToLower(name)
-			return !strings.Contains(n, "tailscale") && !strings.Contains(n, "zerotier")
-		})
-	}
+	// Overlay networks (Tailscale, ZeroTier) and the CGNAT range 100.64.0.0/10 are left out unless asked for: the
+	// viewer is a browser that's almost never on the same overlay, so they are dead ends that can still be picked
+	// for a moment and then drop, killing the session. The rest of what is left out: see ifaces.go.
+	byName, byIP := ways(gUseOverlay)
+	se.SetInterfaceFilter(byName)
+	se.SetIPFilter(byIP)
 	return webrtc.NewAPI(webrtc.WithMediaEngine(m), webrtc.WithInterceptorRegistry(reg), webrtc.WithSettingEngine(se)), nil
 }
 
