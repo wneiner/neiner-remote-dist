@@ -103,7 +103,7 @@ a.connect("draw",draw);w.connect("key-press-event",key);GLib.timeout_add(16,step
     for name,how,rtt,share in (('a perfect line','',0,.8),('a far one that loses 1%','delay 72ms loss 1% rate 20mbit limit 400',144,.7),('a poor one: 5 Mbit/s, 3% lost, uneven','delay 40ms 8ms loss 3% rate 5mbit limit 120',80,.35)):
         g.evaluate("disconnect()"); g.wait_for_timeout(1500)
         if not line(how): ok('the line can be made bad',False); break
-        t0=time.time(); g.evaluate(f"startSession({H})"); c=until(g,"S.connected&&WC.stat.painted>0",30); ttc=time.time()-t0; g.evaluate("closeAllDialogs()"); g.wait_for_timeout(6000)
+        t0=time.time(); g.evaluate(f"startSession({H})"); c=until(g,"S.connected&&WC.stat.painted>0",30); ttc=time.time()-t0; g.evaluate("closeAllDialogs()"); g.wait_for_timeout(5000); g.mouse.click(640,450); g.wait_for_timeout(1000) # a new window doesn't get the keys by itself here
         open('/tmp/keys','a').close(); k0=len(open('/tmp/keys').read().split('\n'))-1; g.evaluate("seenAt=[];popups=0"); sent=[]; fps=[]
         for i in range(90):
             ch=chr(97+i%26); sent.append((ord(ch),time.time())); g.keyboard.press(ch); g.wait_for_timeout(110)
@@ -114,7 +114,7 @@ a.connect("draw",draw);w.connect("key-press-event",key);GLib.timeout_add(16,step
         ok(f'{name}: connects',c,ttc); ok('   every key once and in order',[int(k[0]) for k in ks]==[s[0] for s in sent],(len(ks),len(sent)))
         ok('   nearly all pictures are seen',seen>=out*share,(seen,out)); ok('   no "connection lost" over the picture, and no needless search for another way',t[1]==0 and not t[2] and not t[6],t[1:]); ok('   keys do not wait for lost ones',bool(late) and late[len(late)*9//10]<rtt/2+(60 if rtt<100 else 90),late[-12:])
     line('')
-    sh('pkill -f /tmp/far.py')
+    sh('pkill -f /tmp/far.py'); g.wait_for_timeout(1500); typ('python3 /tmp/click.py\n'); g.wait_for_timeout(3000)
     print('stats',g.evaluate("S.hstats"),g.evaluate("S.stats")); r=sh("ps -C neiner-remote -o pcpu,rss --no-headers; sudo neiner-remote log | tail -30"); print(r.stdout)
     g.evaluate("disconnect()"); g.wait_for_timeout(2500)
     def cmdrun(c,arg=None,secs=60): return g.evaluate("([n,c,a,s])=>{const h=allHosts.find(h=>h.name===n);return runAndWait(h.id,c,{arg:a,secs:s}).then(r=>r,e=>'ERR '+e.message)}",['ubuntu vm',c,arg,secs])

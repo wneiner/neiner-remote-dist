@@ -1291,6 +1291,9 @@ async function api(path, body, signal) {
 }
 function sessionExpired() {
   if (!token) return;
+  // The seven days are over in the middle of work: the session goes on, the sign-in waits until it ends. If the sign-in was
+  // taken back, everything ends right away.
+  if (inSession && S.connected && +token.split(".")[0] < Date.now()) return;
   signOut("Your sign-in expired. Please sign in again.");
 }
 // Leaves nothing behind: no list, no pictures of screens, no open session.
