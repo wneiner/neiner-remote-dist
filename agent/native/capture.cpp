@@ -156,9 +156,11 @@ static struct Grab {
     int cx = 0, cy = 0, cvis = 0;
     HCURSOR cur = nullptr;                           // the pointer whose shape is in rgba
     std::vector<uint8_t> rgba; int cw = 0, ch = 0, hx = 0, hy = 0, serial = 0;
+    char note[120] = {0};                            // for the test on a real PC
     char desk[64] = {0};
 } G;
 
+static std::atomic<bool> g_playMuteLook{false};
 // A PC without a mouse says its pointer is hidden. Whoever looks from afar needs it anyway.
 static int cursor_visible(bool says) { return says || !GetSystemMetrics(SM_MOUSEPRESENT) ? 1 : 0; }
 
@@ -175,9 +177,10 @@ static bool bitmap32(HDC dc, HBITMAP b, std::vector<uint32_t>& px, int& w, int& 
 // read_cursor gets the shape of the pointer from Windows itself: BitBlt has no pointer in it, and duplication, which
 // brings the shape along, isn't running then.
 static void read_cursor(HDC dc, HCURSOR c) {
-    HICON own = CopyIcon(c); if (!own) return;       // its program may throw it away meanwhile
+    HICON own = CopyIcon(c);                         // its program may throw it away meanwhile
     ICONINFO ii{};
-    if (GetIconInfo(own, &ii)) {
+    if (!GetIconInfo(own ? own : c, &ii)) snprintf(G.note, sizeof G.note, "pointer: no info, copy %p, error %lu", (void*)own, GetLastError());
+    else {
         std::vector<uint32_t> mask, col; int w = 0, h = 0, cw = 0, chh = 0;
         bool m = bitmap32(dc, ii.hbmMask, mask, w, h), k = bitmap32(dc, ii.hbmColor, col, cw, chh);
         if (!k) h /= 2;                              // black and white: two masks on top of each other
@@ -199,10 +202,11 @@ static void read_cursor(HDC dc, HCURSOR c) {
             }
             G.rgba.swap(out); G.cw = w; G.ch = h; G.hx = (int)ii.xHotspot; G.hy = (int)ii.yHotspot; G.serial++;
         }
+        else snprintf(G.note, sizeof G.note, "pointer: mask %d (%dx%d), color %d (%dx%d)", m, w, h, k, cw, chh);
         if (ii.hbmMask) DeleteObject(ii.hbmMask);
         if (ii.hbmColor) DeleteObject(ii.hbmColor);
     }
-    DestroyIcon(own);
+    if (own) DestroyIcon(own);
 }
 
 // Which method to use on the secure desktop: flips when a method only shows black.
@@ -214,11 +218,11 @@ static std::atomic<int> g_secFlips{0};
 static std::atomic<int> g_mute{0};
 // For the tests: swallow what duplication delivers, as such a PC does. 2 does it only until the first look back.
 static std::atomic<int> g_playMute{0};
-extern "C" void nr_play_mute(int on) { g_playMute = on; }
+extern "C" void nr_play_mute(int on) { g_playMute = on; g_playMuteLook = on != 0; }
 static std::mutex g_statMu;
-static char g_stat[200] = {0};
+static char g_stat[300] = {0};
 static void set_stat(const char* f, ...) {
-    char b[200]; va_list ap; va_start(ap, f); vsnprintf(b, sizeof b, f, ap); va_end(ap);
+    char b[300]; va_list ap; va_start(ap, f); vsnprintf(b, sizeof b, f, ap); va_end(ap);
     std::lock_guard<std::mutex> lk(g_statMu); memcpy(g_stat, b, sizeof b);
 }
 extern "C" void nr_status(char* out, int n) {
@@ -293,8 +297,9 @@ static DWORD WINAPI grab_thread(LPVOID) {
                 if (!G.ok) G.err = GetLastError();
                 CURSORINFO ci{}; ci.cbSize = sizeof ci;
                 G.cvis = cursor_visible(GetCursorInfo(&ci) && ci.flags != 0); // 2: put away because of a touch
-                // Without a mouse there is no shape either: then it is the arrow.
-                HCURSOR hc = ci.hCursor || GetSystemMetrics(SM_MOUSEPRESENT) ? ci.hCursor : LoadCursor(nullptr, IDC_ARROW);
+                // Put away or without a mouse, it has no shape either: then it is the arrow.
+                HCURSOR hc = ci.hCursor || !G.cvis ? ci.hCursor : LoadCursor(nullptr, IDC_ARROW);
+                if (g_playMuteLook && !G.serial) snprintf(G.note, sizeof G.note, "pointer: flags %lu, shape %p, mouse %d, taken %p", ci.flags, (void*)ci.hCursor, GetSystemMetrics(SM_MOUSEPRESENT), (void*)hc);
                 if (hc && hc != G.cur) { G.cur = hc; read_cursor(scr, hc); }
                 G.cx = ci.ptScreenPos.x; G.cy = ci.ptScreenPos.y;
                 SelectObject(mem, o);
@@ -1139,7 +1144,7 @@ static int gdi_tick() {
         if (g_playMute.load() && S.gdiLast.size() == bytes) { // the test on a real PC wants to know what moved
             const uint32_t *a = (const uint32_t*)S.gdiLast.data(), *b = (const uint32_t*)S.gdiBits; int n = 0, x0 = S.texW, y0 = S.texH, x1 = 0, y1 = 0; uint32_t was = 0, is = 0;
             for (int y = 0; y < S.texH; y++) for (int x = 0; x < S.texW; x++, a++, b++) if (*a != *b) { if (!n++) { was = *a; is = *b; } if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
-            set_stat("gdi on %s, moved: %d dots in %d,%d-%d,%d (%08x to %08x), %d ms a picture", S.openDesk, n, x0, y0, x1, y1, was, is, (int)(S.grabCost / 10000));
+            set_stat("gdi on %s, moved: %d dots in %d,%d-%d,%d (%08x to %08x), %d ms a picture; %s", S.openDesk, n, x0, y0, x1, y1, was, is, (int)(S.grabCost / 10000), G.note);
         }
         S.gdiLast.assign((const uint8_t*)S.gdiBits, (const uint8_t*)S.gdiBits + bytes);
         S.lastNewFrameHns = t;
