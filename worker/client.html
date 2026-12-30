@@ -2931,7 +2931,8 @@ function wcGap() {
   WC.gapT = setTimeout(() => {
     WC.gapT = 0;
     if (!WC.haveKey || !WC.ready.size) return;
-    if (WC.expect === want) wcBreak(); else wcGap(); // another gap behind the first
+    const e = WC.pend.get(WC.expect); // the missing one is a big one and still coming in: nothing gets there sooner
+    if (WC.expect === want && !(e && now() - e.last < 700 && now() - WC.gapAt < 6000)) wcBreak(); else wcGap(); // another gap behind the first
   }, clamp((S.stats.rtt || 60) * 3.5 + 100, 150, 1200));
 }
 // One part missing in a group, and its spare part is there: the missing one is what is left after taking the others off.
