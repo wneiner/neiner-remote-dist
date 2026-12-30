@@ -109,6 +109,9 @@ func (p *Peer) sendRate(now time.Time, ceiling float64) float64 {
 	p.wcSent = 0
 	p.s.lastRate.Store(int64(r))
 	p.s.lastRateAt.Store(now.UnixNano())
+	if p.wc {
+		r *= p.rate.share(p.losing(now))
+	}
 	return r
 }
 
@@ -205,7 +208,8 @@ func newAPI() (*webrtc.API, error) {
 	se.SetPrflxAcceptanceMinWait(150 * time.Millisecond)
 	// Our own rate control sets the pace (rate.go); without a floor, one lost packet makes the
 	// data channel crawl. Measured with agent/ratesim.
-	se.SetSCTPMinCwnd(192 << 10)
+	se.SetSCTPMinCwnd(sctpWindow)
+	se.SetSCTPCwndCAStep(sctpStep)
 	se.SetSCTPRTOMax(350 * time.Millisecond)
 	// Overlay networks (Tailscale, ZeroTier) and the CGNAT range 100.64.0.0/10 are left out unless asked for: the
 	// viewer is a browser that's almost never on the same overlay, so they are dead ends that can still be picked

@@ -66,7 +66,7 @@ func requestKeyframe() {
 }
 
 const (
-	wcChunk  = 60000            // max payload bytes per data-channel message
+	wcChunk  = 16000            // max payload bytes per data-channel message
 	wcHdr    = 16               // chunk header size
 	wcBufCap = 12 * 1024 * 1024 // per-peer send-buffer cap; skip a frame for a peer past this
 	nalSPS   = 7
@@ -187,7 +187,7 @@ func (s *Streamer) sendWC(au []byte, ts time.Time) {
 			whole = cut(payload, wcChunk)
 			parts = whole
 		}
-		n := 0
+		n, win, until := 0, p.rate.window(p.rttMs), time.Now().Add(400*time.Millisecond)
 		for idx := 0; idx < len(parts)+len(extra); idx++ {
 			var body []byte
 			if idx < len(parts) {
@@ -204,6 +204,10 @@ func (s *Streamer) sendWC(au []byte, ts time.Time) {
 			binary.LittleEndian.PutUint32(msg[8:], seq)
 			binary.LittleEndian.PutUint32(msg[12:], micros)
 			copy(msg[wcHdr:], body)
+			// Not more at once than the line can hold: the rest of a big picture follows as the first parts arrive.
+			for p.vs.BufferedAmount() > 0 && int(p.vs.BufferedAmount())+len(msg) > win && !p.closed.Load() && time.Now().Before(until) {
+				time.Sleep(time.Millisecond)
+			}
 			if err := p.vs.Send(msg); err != nil {
 				break
 			}

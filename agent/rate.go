@@ -82,10 +82,13 @@ const (
 	rateStartRTP  = 4000 // the "Compatible" path hears late about a queue, so it starts lower
 	rateFloorKbps = 800
 	rateFloorRTP  = 300
-	rateJamMs     = 350  // this much more than the usual round trip is a real jam, not a hiccup
-	rateSlackMs   = 45   // queue we accept on top of the round trip
-	rateHoldRTP   = 1000 // ms the next picture waits at most while a jam clears
-	rateHoldMs    = 140  // past this, let the next frame wait instead of joining the queue
+	rateJamMs     = 350       // this much more than the usual round trip is a real jam, not a hiccup
+	rateSlackMs   = 45        // queue we accept on top of the round trip
+	rateHoldRTP   = 1000      // ms the next picture waits at most while a jam clears
+	rateHoldMs    = 140       // past this, let the next frame wait instead of joining the queue
+	rateQueueMs   = 40        // queue that one big picture may make
+	sctpWindow    = 320 << 10 // the transport's own window, at least; measured: more drowns weak lines, less starves long ones
+	sctpStep      = 8 << 10   // and how quickly it grows back after a loss
 )
 
 // update takes the bytes handed to the channel and the bytes now unacknowledged, every dt.
@@ -114,6 +117,25 @@ func (r *rateControl) update(now time.Time, dt time.Duration, sent, buffered int
 	r.step(now, over > rateSlackMs+r.shared, max(r.drained*0.95, r.kbps*0.5), rttMs, float64(sent)*8/ms)
 	r.kbps = min(max(r.kbps, rateFloorKbps), ceiling)
 	return r.kbps
+}
+
+// window is how many bytes may be on their way at once: what the line carries in the time there and back, and a little
+// queue. The transport's own window alone is no help: after a loss it crawls on a long line, and on a weak one its minimum is
+// already far too much, so that a big picture drowns in the router's queue.
+func (r *rateControl) window(rttMs float64) int {
+	road := rttMs
+	if r.line.base > 0 {
+		road = min(road, r.line.base)
+	}
+	return max(24<<10, int(max(r.kbps, r.drained)/8*(road+rateQueueMs)))
+}
+
+// share is how much of the rate is left for the picture itself, next to spare parts and what goes around each packet.
+func (r *rateControl) share(lost float64, spare bool) float64 {
+	if !spare {
+		return 0.95
+	}
+	return 0.8 / (1 + float64(spareCount(100, lost))/100)
 }
 
 // updateRTP is the same for the "Compatible" path, where all we get back is loss and round trip.

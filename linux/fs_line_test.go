@@ -63,7 +63,8 @@ func newLineWith(t *testing.T, mbit float64, rtt time.Duration, loss, room float
 		se.SetICETimeouts(5*time.Second, 15*time.Second, time.Second)
 		se.SetSCTPRTOMax(350 * time.Millisecond)
 		if os.Getenv("NOCWND") == "" {
-			se.SetSCTPMinCwnd(192 << 10)
+			se.SetSCTPMinCwnd(sctpWindow)
+			se.SetSCTPCwndCAStep(sctpStep)
 		}
 		pc, err := webrtc.NewAPI(webrtc.WithSettingEngine(se)).NewPeerConnection(webrtc.Configuration{})
 		if err != nil {
