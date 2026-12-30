@@ -2539,7 +2539,7 @@ const Pic = {
     if (gen !== S.gen || !S.pc || mediaW()) { clearInterval(mine); if (said && gen === S.gen && mediaW()) { notifyClear(said); Log.ev("info", `The picture came after ${Math.round((now() - from) / 1000)} s`); } return; }
     if (document.hidden || !S.connected || S.noScreen || Term.shown()) { seen = now(); return; } // nobody waits for a picture
     const s = (now() - seen) / 1000;
-    if (s >= 4 && !said) { ctl({ cmd: "keyframe" }); said = " "; }
+    if (s >= 4 && !said) { if (wcComing() < 0) ctl({ cmd: "keyframe" }); said = " "; }
     if (s >= 7 && said === " ") { said = `Connected, but no picture from ${S.host.name} yet. Its monitor may be off.`; notify(said, { level: "warn", ms: 600000, act: { text: "Find out why", fn: () => { const h = allHosts.find((x) => x.id === S.host.id) || S.host; disconnect(); manageHost(h); } } }); }
   }, 500)); },
 };
@@ -2804,7 +2804,16 @@ function wcResetDecoder() {
   WC.dec = null; WC.haveKey = false; WC.ready.clear(); WC.pend.clear(); WC.arr.clear();
   WC.lastKeyReq = 0; wcRequestKey(); // deliberate reset: always ask, bypass the loss throttle
 }
-function wcRequestKey() { const t = now(); if (t - WC.lastKeyReq < 250) return; WC.lastKeyReq = t; ctl({ cmd: "keyframe" }); }
+// A whole new picture of a big screen can be on its way for a second and more. Asking for another one meanwhile only makes
+// the line fuller, and then neither of them ever arrives: the number of the one that is coming, or -1.
+function wcComing() { let k = -1; const t = now(); for (const [s, e] of WC.pend) if (e.key && s > k && t - e.last < 1200) k = s; return k; }
+// Everything up to a break is of no use any more; what belongs to a whole picture that is already coming stays.
+function wcBreak() {
+  const k = wcComing(); WC.haveKey = false; WC.gapAt = 0;
+  for (const m of [WC.ready, WC.pend]) for (const s of [...m.keys()]) if (k < 0 || s < k) m.delete(s);
+  if (k < 0) wcRequestKey();
+}
+function wcRequestKey() { const t = now(); if (t - WC.lastKeyReq < 250 || wcComing() >= 0) return; WC.lastKeyReq = t; ctl({ cmd: "keyframe" }); }
 function wcFail(reason) {
   if (S.forceTrack) return;           // already switching
   console.warn("neiner//remote: fast decoder fallback —", reason);
@@ -2895,10 +2904,13 @@ function wcReady(seq, key, micros, au) {
   WC.arr.set(micros, now());
   if (WC.arr.size > 120) { const k = WC.arr.keys().next().value; WC.arr.delete(k); }
   if (!WC.haveKey) {
-    if (!key) { wcRequestKey(); return; }       // can only start on a keyframe
+    if (!key) { // can only start on a keyframe
+      const k = wcComing(); if (k >= 0 && seq > k && WC.ready.size < 240) WC.ready.set(seq, { key, micros, au }); else wcRequestKey();
+      return;
+    }
     if (!WC.dec && !wcConfigure(au)) return;
-    WC.haveKey = true; WC.expect = seq;
-    if (wcDecodeNow(true, micros, au)) { WC.expect = seq + 1; wcPump(); }
+    WC.haveKey = true; WC.expect = seq; for (const s of [...WC.ready.keys()]) if (s <= seq) WC.ready.delete(s);
+    if (wcDecodeNow(true, micros, au)) { WC.expect = seq + 1; wcPump(); if (WC.haveKey && WC.ready.size) wcGap(); }
     return;
   }
   if (key && seq !== WC.expect) { WC.expect = seq; WC.ready.clear(); } // resync (e.g. stream reopened)
@@ -2909,7 +2921,7 @@ function wcReady(seq, key, micros, au) {
   }
   WC.gapAt ||= now();
   WC.ready.set(seq, { key, micros, au });       // ahead of a gap: hold briefly
-  if (WC.ready.size > 60) { WC.haveKey = false; WC.ready.clear(); WC.pend.clear(); wcRequestKey(); return; }
+  if (WC.ready.size > 60) { wcBreak(); return; }
   // The missing piece is being sent again; only give up on it after about three round trips: a whole new picture takes longer than that.
   wcGap();
 }
@@ -2919,7 +2931,7 @@ function wcGap() {
   WC.gapT = setTimeout(() => {
     WC.gapT = 0;
     if (!WC.haveKey || !WC.ready.size) return;
-    if (WC.expect === want) { WC.haveKey = false; WC.ready.clear(); WC.pend.clear(); wcRequestKey(); } else wcGap(); // another gap behind the first
+    if (WC.expect === want) wcBreak(); else wcGap(); // another gap behind the first
   }, clamp((S.stats.rtt || 60) * 3.5 + 100, 150, 1200));
 }
 // One part missing in a group, and its spare part is there: the missing one is what is left after taking the others off.
@@ -2943,10 +2955,10 @@ function wcOnChunk(buf) {
   WC.first ||= now();
   if (WC.haveKey && (seq < WC.expect || WC.ready.has(seq))) return; // already past this frame, or it is whole
   let e = WC.pend.get(seq);
-  if (!e) { e = { count, spare, got: 0, late: 0, parts: new Array(count + spare), key, micros, bytes: 0, t: now() }; WC.pend.set(seq, e); }
+  if (!e) { e = { count, spare, got: 0, late: 0, parts: new Array(count + spare), key, micros, bytes: 0, last: 0 }; WC.pend.set(seq, e); }
   if (e.count !== count || e.spare !== spare || e.parts[idx]) return;
   const part = new Uint8Array(buf, 16);
-  WC.stat.bytes += part.length; e.parts[idx] = part; if (idx < count) { e.got++; e.bytes += part.length; }
+  e.last = now(); WC.stat.bytes += part.length; e.parts[idx] = part; if (idx < count) { e.got++; e.bytes += part.length; }
   if (spare) wcMend(e, idx < count ? idx % spare : idx - count);
   if (e.got === count) {
     const au = new Uint8Array(e.bytes); let o = 0;
@@ -2957,7 +2969,7 @@ function wcOnChunk(buf) {
   }
   if (WC.pend.size > 8) {                        // drop stale partial frames; wcGap decides when to ask for a new picture
     const t = now();
-    for (const [s, en] of WC.pend) if (t - en.t > 1500) WC.pend.delete(s);
+    for (const [s, en] of WC.pend) if (t - en.last > 1500) WC.pend.delete(s);
   }
   while (WC.pend.size > 256) WC.pend.delete(WC.pend.keys().next().value); // hard cap against bursts
 }

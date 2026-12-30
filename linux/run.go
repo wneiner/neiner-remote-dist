@@ -231,7 +231,9 @@ func (p *Peer) onCtl(b []byte) {
 	case "lost":
 		p.lossSeen(m.TS)
 	case "keyframe":
-		requestKeyframe()
+		if p.wantsKey(time.Now()) {
+			requestKeyframe()
+		}
 	case "getlog":
 		p.sendCtl(map[string]any{"t": "log", "which": "agent", "data": tailLog()})
 	case "ping":

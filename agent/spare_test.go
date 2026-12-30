@@ -134,3 +134,28 @@ func TestLineMeter(t *testing.T) {
 		t.Errorf("5 Mbps line: %.0f kbps", k)
 	}
 }
+
+// Parts that were given up on free their bytes too, and then a picture that has only just left seems to have arrived. Nothing
+// is quicker than the road: taken for real, every picture after it looked late and the rate ended at its minimum.
+func TestLineMeterNothingBeatsTheRoad(t *testing.T) {
+	now := time.Now()
+	m := lineMeter{least: -1, road: 80}
+	m.put(now, 9000)
+	m.look(now.Add(9*time.Millisecond), 0)
+	if m.base < 70 {
+		t.Errorf("a way of 80 ms done in %.0f", m.base)
+	}
+	// 3% lost: two parts are on their way once more, all the rest of this picture is there
+	m = lineMeter{least: -1, road: 80, lost: 0.03}
+	m.put(now, 9000)
+	m.look(now.Add(82*time.Millisecond), 2400)
+	if len(m.marks) != 0 {
+		t.Error("two parts that are sent again hold up the measuring")
+	}
+	m = lineMeter{least: -1, road: 80, lost: 0.03} // but a queue is a queue
+	m.put(now, 90000)
+	m.look(now.Add(82*time.Millisecond), 60000)
+	if len(m.marks) != 1 {
+		t.Error("a full line isn't noticed")
+	}
+}

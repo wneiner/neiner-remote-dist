@@ -24,6 +24,8 @@ type lineMeter struct {
 	marks []lineMark
 	base  float64 // ms something takes without a queue
 	least float64 // ms the quickest one took since the last look at the rate, -1: none came back
+	road  float64 // ms there and back, as the connection itself measures it
+	lost  float64 // share of the packets that get lost
 }
 
 type lineMark struct {
@@ -44,17 +46,25 @@ func (m *lineMeter) put(now time.Time, n int) {
 // look is called often, with what isn't confirmed yet.
 func (m *lineMeter) look(now time.Time, buffered int) {
 	done := m.sent - int64(buffered)
+	// What got lost and is on its way once more counts as unconfirmed long after everything around it arrived.
+	spare := int64(1300)
+	if m.lost > 0.003 {
+		spare += max(1300, int64(float64(buffered)*min(m.lost*4, 0.5)))
+	}
 	k := 0
 	for ; k < len(m.marks); k++ {
 		// A lone last packet is confirmed up to 200 ms late, on purpose: every second one goes at once. All but that one
 		// is as good as all.
-		if m.marks[k].big && m.marks[k].end-1300 > done || !m.marks[k].big && m.marks[k].end > done {
+		if m.marks[k].big && m.marks[k].end-spare > done || !m.marks[k].big && m.marks[k].end > done {
 			break
 		}
 		if !m.marks[k].big {
 			continue
 		}
 		took := float64(now.Sub(m.marks[k].at).Microseconds()) / 1000
+		// Nothing is quicker than the road. When it looks like that, something older was given up and its bytes were
+		// counted for this one. Taken for real, everything after it seemed late, and the rate ended at its minimum.
+		took = max(took, m.road*0.9)
 		if m.base == 0 || took < m.base {
 			m.base = took
 		} else {
@@ -101,6 +111,7 @@ func (r *rateControl) update(now time.Time, dt time.Duration, sent, buffered int
 	if r.kbps == 0 {
 		r.kbps = min(rateStartKbps, ceiling)
 	}
+	r.line.road = rttMs
 	r.line.look(now, buffered)
 	over := r.line.waiting(now, rttMs)
 	if r.line.least >= 0 {

@@ -216,6 +216,9 @@ func (s *Streamer) sendWC(au []byte, ts time.Time) {
 		p.wcSent += n
 		if n > 0 {
 			p.rate.line.put(time.Now(), n)
+			if key {
+				p.keyAt.Store(time.Now().UnixNano())
+			}
 		}
 	}
 }

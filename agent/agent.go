@@ -1156,6 +1156,9 @@ func (s *Streamer) sendWC(au []byte, ts time.Time) {
 		p.wcSent += n
 		if n > 0 {
 			p.rate.line.put(time.Now(), n)
+			if key {
+				p.keyAt.Store(time.Now().UnixNano())
+			}
 		}
 	}
 }
@@ -1213,6 +1216,10 @@ func (p *Peer) sendRate(now time.Time, ceiling float64) float64 {
 		p.rate.shared = 130
 	}
 	if p.wc {
+		p.rate.line.lost = 0
+		if pm, on := p.losing(now); on {
+			p.rate.line.lost = pm / 1000
+		}
 		r = p.rate.update(now, dt, p.wcSent, int(p.vs.BufferedAmount()), p.rttMs, ceiling)
 	} else {
 		r = p.rate.updateRTP(now, dt, p.wcSent, float64(p.loss.Load())/256, p.jam.roundTrip(now, p.rttNow, p.rttMs), p.rttMs, ceiling)
@@ -1286,6 +1293,8 @@ type Peer struct {
 	shapes         map[uint64]bool // pointer shapes this viewer has (s.mu)
 	restarting     atomic.Bool     // an ICE restart is in flight
 	restarted      atomic.Int64    // when the last one went out
+	keyAt          atomic.Int64    // when a whole picture last went out to this viewer ("Fast")
+	askedKey       atomic.Bool
 	sig            *Signal
 	lastPing       atomic.Int64 // unix nanos of the last ctl ping
 	once           sync.Once
@@ -1456,7 +1465,7 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 		// WebCodecs path: raw H.264 access units chunked over an unordered channel. A lost
 		// packet is sent again for up to 300 ms, because losing a frame costs far more: the
 		// viewer then needs a whole new picture, which is slow and blocky.
-		life := uint16(700) // ms; over a relay sending it again takes a while
+		life := uint16(2500) // ms; a whole picture of a big screen takes a second and more on a weak line, and the end of it must not expire while it waits its turn
 		p.vs, err = pc.CreateDataChannel("vstream", &webrtc.DataChannelInit{Ordered: &unordered, MaxPacketLifeTime: &life})
 		if err != nil || p.vs == nil {
 			p.Close("setup failed")
@@ -1678,6 +1687,13 @@ func (p *Peer) sendOffer(sig *Signal, offer webrtc.SessionDescription) error {
 	return nil
 }
 
+// wantsKey: every page asks for a whole picture when it opens, and by then one is on its way already. The answer to a question
+// that crossed it would be a second one, and on a weak line each of them takes seconds.
+func (p *Peer) wantsKey(now time.Time) bool {
+	first, at := !p.askedKey.Swap(true), p.keyAt.Load()
+	return at == 0 || !first && now.UnixNano()-at > p.roadMs.Load()*1e6
+}
+
 // restartICE rebuilds the ICE path after a disconnect by sending a fresh offer
 // with new ICE credentials. The host is the offerer, so this must come from
 // here; the browser resumes polling for the re-offer and answers it.
@@ -1869,7 +1885,9 @@ func (p *Peer) onCtl(b []byte) {
 		p.sendShape(p.s.shapeID, p.s.lastShape)
 		p.s.mu.Unlock()
 	case "keyframe":
-		requestKeyframe()
+		if p.wantsKey(time.Now()) {
+			requestKeyframe()
+		}
 	case "sharp": // this viewer can show exact pixels where the screen holds still
 		if p.sharpOn.Swap(m.On) != m.On && m.On {
 			s.sharp.restart.Store(true)

@@ -50,4 +50,15 @@ with sync_playwright() as p:
     h=page(p); login(h); h.evaluate("window.vopt0={mute:1}"); start(h); h.wait_for_timeout(8000); ok('a PC that can\'t read its screen for a while: no new connection',h.evaluate("S.connected&&!S.forceTrack&&"+conn+"===1"),h.evaluate("[S.connected,S.forceTrack,"+conn+"]")); h.evaluate("vopt.mute=0"); ok('   and the picture comes when it can',until(h,painted+">10",6000)); ok('   no script errors',not errs(h),errs(h))
     h.evaluate("Object.defineProperty(WC.dec,'decodeQueueSize',{get:()=>99})"); ok('a device that really can\'t keep up gets the other player',until(h,"S.forceTrack",15000)); h.context.close()
     n=g.evaluate("log.length"); g.evaluate("vopt.corrupt=1"); g.wait_for_timeout(9000); print('   broken data: compatible player',g.evaluate("S.forceTrack"),'connects',g.evaluate("log.filter(x=>x==='connect').length")); ok('broken data doesn\'t end in a loop',g.evaluate("log.filter(x=>x==='connect').length")<=3); 
+    # a whole picture of a big screen that takes long: nobody asks for a second one, and what follows it is kept
+    r=g.evaluate("""async()=>{const keep={...WC,pend:WC.pend,ready:WC.ready}, asked=[], c0=S.ctl.send, dec=WC.dec; S.ctl.send=function(m){if(String(m).includes('"keyframe"'))asked.push(1);else c0.call(this,m)};
+      const part=(seq,key,i,n)=>{const b=new Uint8Array(20),d=new DataView(b.buffer);b[0]=1;b[1]=key?1:0;d.setUint16(2,i,true);d.setUint16(4,n,true);d.setUint32(8,seq,true);d.setUint32(12,seq*1000,true);wcOnChunk(b.buffer)};
+      const got=[];WC.dec={decodeQueueSize:0,state:'configured',decode:x=>got.push(x.type+x.timestamp),close(){},flush:async()=>{}};
+      WC.pend.clear();WC.ready.clear();WC.haveKey=false;WC.lastKeyReq=0;const B=5e6;
+      part(B,true,0,3);part(B+1,false,0,1);await sleep(300);part(B+2,false,0,1);part(B,true,1,3);await sleep(300);part(B+3,false,0,1);const early=asked.length;
+      part(B,true,2,3);const out=[early,got.length,WC.expect-B,WC.haveKey];
+      part(B+6,true,0,2);part(B+5,false,0,1);await sleep(1500);out.push(asked.length,WC.pend.has(B+6)); // a break, while the next whole picture is coming... and then stops coming
+      part(B+9,false,0,1);await sleep(50);out.push(asked.length>0);
+      S.ctl.send=c0;WC.dec=dec;wcReset();return out}""")
+    ok('a whole picture on its way: no second one is asked for',r[0]==0 and r[1]==4 and r[2]==4 and r[3],r); ok('   one that stops half way is asked for again',r[6],r)
     ok('no script errors',not errs(g),errs(g)); mem=g.evaluate("performance.memory.usedJSHeapSize/1e6"); print('   heap',round(mem),'MB'); done()
