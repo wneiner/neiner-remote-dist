@@ -63,12 +63,12 @@ func TestRealMuteScreen(t *testing.T) {
 		if n < 5 || first > 4*time.Second || !strings.HasPrefix(native.Status(), "gdi") {
 			t.Error("the picture stays away")
 		}
-		// nothing moves on a test machine: one picture a second is enough then, and a new viewer still gets one at once
+		// only the text cursor blinks on a test machine: that needs no full speed, and a new viewer still gets one at once
 		run(3*time.Second, func(int) bool { return false })
 		if n, _ = run(4*time.Second, func(int) bool { return false }); n < 2 || n > 45 {
-			t.Errorf("a screen where nothing moves: %d pictures in 4 s, %s", n, native.Status())
+			t.Errorf("a screen where only the cursor blinks: %d pictures in 4 s, %s", n, native.Status())
 		} else {
-			t.Logf("nothing moves: %d pictures in 4 s", n)
+			t.Logf("only the cursor blinks: %d pictures in 4 s", n)
 		}
 		native.ForceKeyframe()
 		if n, first = run(2*time.Second, func(n int) bool { return n > 0 }); n == 0 || first > 700*time.Millisecond {

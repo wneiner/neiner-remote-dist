@@ -1077,7 +1077,8 @@ static int gdi_tick() {
     if (black_check(visible_pct((const uint8_t*)S.gdiBits, S.texW, S.texH, S.texW * 4))) return -2;
     LONGLONG t = now_hns(), cost = t - S.lastGrabHns;
     S.grabCost = S.grabCost ? (S.grabCost * 7 + cost) / 8 : cost;
-    // Nothing moved for two seconds: one picture a second keeps the line alive and costs next to nothing.
+    // Nothing new: like the fast way, a few more to sharpen the picture, then one a second.
+    LONGLONG every = t - S.lastNewFrameHns < 20000000LL ? 1000000LL : 10000000LL;
     size_t bytes = (size_t)S.texW * S.texH * 4;
     if (S.gdiLast.size() != bytes || memcmp(S.gdiLast.data(), S.gdiBits, bytes)) {
         if (g_playMute.load() && S.gdiLast.size() == bytes) { // the test on a real PC wants to know what moved
@@ -1087,7 +1088,7 @@ static int gdi_tick() {
         }
         S.gdiLast.assign((const uint8_t*)S.gdiBits, (const uint8_t*)S.gdiBits + bytes);
         S.lastNewFrameHns = t;
-    } else if (t - S.lastNewFrameHns > 20000000LL && t - S.lastEncHns < 10000000LL && !g_forceKey.load()) {
+    } else if (t - S.lastEncHns < every && !g_forceKey.load()) {
         return 0;
     }
     S.ctx->UpdateSubresource(S.bgra, 0, nullptr, S.gdiBits, S.texW * 4, 0);
