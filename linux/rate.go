@@ -177,7 +177,7 @@ func (r *rateControl) updateRTP(now time.Time, dt time.Duration, sent int, loss,
 			}
 		}
 	} else {
-		r.step(now, loss > 0.04 || rttMs > baseMs*1.5+60, r.kbps*0.75, rttMs+800, float64(sent)*8/max(float64(dt.Milliseconds()), 1))
+		r.step(now, loss > 0.09 || loss > 0.04 && rttMs > baseMs*1.2+20 || rttMs > baseMs*1.5+60, r.kbps*0.75, rttMs+800, float64(sent)*8/max(float64(dt.Milliseconds()), 1))
 	}
 	r.kbps = min(max(r.kbps, rateFloorRTP), ceiling)
 	return r.kbps

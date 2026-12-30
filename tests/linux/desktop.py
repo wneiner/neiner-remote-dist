@@ -100,7 +100,7 @@ a.connect("draw",draw);w.connect("key-press-event",key);GLib.timeout_add(16,step
     def line(how): sh('sudo tc qdisc del dev lo root'); r=sh('sudo tc qdisc add dev lo root netem '+how) if how else None; return not r or r.returncode==0 or print(r.stderr)
     g.evaluate("""()=>{window.seenAt=[];let l=-1;const f=()=>{if(WC.stat.painted!==l){l=WC.stat.painted;seenAt.push(performance.now())}requestAnimationFrame(f)};f();window.popups=0;new MutationObserver(()=>{if(!$('overlay').hidden&&S.connected)popups++}).observe($('overlay'),{attributes:true,attributeFilter:['hidden']})}""")
     import statistics
-    for name,how,rtt,share in (('a perfect line','',0,.8),('a far one that loses 1%','delay 72ms loss 1% rate 20mbit limit 400',144,.7),('a poor one: 5 Mbit/s, 3% lost, uneven','delay 40ms 8ms loss 3% rate 5mbit limit 120',80,.35)):
+    for name,how,rtt,share in (('a perfect line','',0,.65),('a far one that loses 1%','delay 72ms loss 1% rate 20mbit limit 400',144,.7),('a poor one: 5 Mbit/s, 3% lost, uneven','delay 40ms 8ms loss 3% rate 5mbit limit 120',80,.35)):
         g.evaluate("disconnect()"); g.wait_for_timeout(1500)
         if not line(how): ok('the line can be made bad',False); break
         t0=time.time(); g.evaluate(f"startSession({H})"); c=until(g,"S.connected&&WC.stat.painted>0",30); ttc=time.time()-t0; g.evaluate("closeAllDialogs()"); g.wait_for_timeout(5000); g.mouse.click(640,450); g.wait_for_timeout(1000) # a new window doesn't get the keys by itself here

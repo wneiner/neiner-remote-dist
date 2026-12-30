@@ -19,7 +19,7 @@ jobs:
       - run: command -v nasm || { sudo apt-get update -q && sudo apt-get install -yq nasm; }
       - run: cd linux && test -z "$(gofmt -l .)" && bash build.sh "$PWD/../neiner-remote" && go vet -tags netgo,osusergo . && sudo -E env "PATH=$PATH" go test -v -tags netgo,osusergo -count=1 .
       - run: bash tests/linux/versions.sh versions && rm versions/key
-      - run: cmp linux/rate.go agent/rate.go && cmp linux/routes.go agent/routes.go && cmp linux/fs.go agent/fs.go
+      - run: cmp linux/rate.go agent/rate.go && cmp linux/routes.go agent/routes.go && cmp linux/fs.go agent/fs.go && cmp linux/twice.go agent/twice.go && cmp linux/spare.go agent/spare.go && cmp linux/quickkeys.go agent/quickkeys.go
       - uses: actions/upload-artifact@v4
         with: { name: linux-app, path: neiner-remote }
       - uses: actions/upload-artifact@v4

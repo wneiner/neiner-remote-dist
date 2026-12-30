@@ -1222,13 +1222,15 @@ func (p *Peer) sendRate(now time.Time, ceiling float64) float64 {
 		}
 		r = p.rate.update(now, dt, p.wcSent, int(p.vs.BufferedAmount()), p.rttMs, ceiling)
 	} else {
-		r = p.rate.updateRTP(now, dt, p.wcSent, float64(p.loss.Load())/256, p.jam.roundTrip(now, p.rttNow, p.rttMs), p.rttMs, ceiling)
+		r = p.rate.updateRTP(now, dt, p.wcSent+int(p.tw.extra.Swap(0)), float64(p.loss.Load())/256, p.jam.roundTrip(now, p.rttNow, p.rttMs), p.rttMs, ceiling)
 	}
 	p.wcSent = 0
 	p.s.lastRate.Store(int64(r))
 	p.s.lastRateAt.Store(now.UnixNano())
 	if p.wc {
 		r *= p.rate.share(p.losing(now))
+	} else {
+		r *= p.tw.look(now, float64(p.loss.Load())/256, r)
 	}
 	return r
 }
@@ -1294,6 +1296,7 @@ type Peer struct {
 	restarting     atomic.Bool     // an ICE restart is in flight
 	restarted      atomic.Int64    // when the last one went out
 	keyAt          atomic.Int64    // when a whole picture last went out to this viewer ("Fast")
+	tw             *twice          // the "Compatible" path on a line that loses packets
 	askedKey       atomic.Bool
 	sig            *Signal
 	lastPing       atomic.Int64 // unix nanos of the last ctl ping
@@ -1305,7 +1308,7 @@ type Peer struct {
 	pendingCands []webrtc.ICECandidateInit
 }
 
-func newAPI() (*webrtc.API, error) {
+func newAPI(tw *twice) (*webrtc.API, error) {
 	m := &webrtc.MediaEngine{}
 	fb := []webrtc.RTCPFeedback{{Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}}
 	for i, prof := range []string{"42e01f", "42001f", "640c1f", "4d001f"} {
@@ -1325,6 +1328,7 @@ func newAPI() (*webrtc.API, error) {
 		return nil, err
 	}
 	reg := &interceptor.Registry{}
+	reg.Add(tw) // first, so it sits right at the line
 	if err := webrtc.RegisterDefaultInterceptors(m, reg); err != nil {
 		return nil, err
 	}
@@ -1401,7 +1405,8 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 		s.apply(opts)
 	}
 	n := opts.norm()
-	api, err := newAPI()
+	tw := &twice{}
+	api, err := newAPI(tw)
 	if err != nil {
 		return nil, err
 	}
@@ -1412,7 +1417,7 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 			return nil, err
 		}
 	}
-	p := &Peer{sid: sid, pc: pc, s: s, rttMs: 60, born: born, sig: sig}
+	p := &Peer{sid: sid, pc: pc, s: s, rttMs: 60, born: born, sig: sig, tw: tw}
 	p.wantAudio.Store(opts.Audio)
 	p.late = opts.Late
 	// Never keep a half-open peer around: if it isn't connected in 30 s, drop it.

@@ -326,7 +326,7 @@ type extras struct {
 }
 
 func (x *extras) onInput(b []byte) {
-	if len(b) == 6 && b[0] == 0x81 {
+	if len(b) >= 6 && b[0] == 0x81 {
 		select {
 		case x.cursor <- [2]int{int(binary.LittleEndian.Uint16(b[1:])), int(binary.LittleEndian.Uint16(b[3:]))}:
 		default:

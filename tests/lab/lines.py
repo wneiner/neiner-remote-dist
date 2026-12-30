@@ -41,7 +41,7 @@ with sync_playwright() as p:
             open(DEAD,'w').close(); time.sleep(d); n=g.evaluate("WC.stat.painted"); os.remove(DEAD); t=time.time(); b=until(g,f"S.connected&&WC.stat.painted>{n}+3",25000); t=time.time()-t; same=g.evaluate("S.pc===pc0"); g.evaluate("()=>{pc0=S.pc}")
             print(f'   dead for {d} s: back {t:.1f} s after it lives again, same session: {same}'); ok(f'nothing gets through for {d} s: back soon, in the same session',b and t<4 and same,(t,same)); g.wait_for_timeout(8000)
     # the other way the picture can come: as a video, which is what Firefox on a phone gets
-    if not only or only=='video':
+    if (not only or only=='video') and BROWSER!='firefox': # the one for tests has no H.264 there
         g.evaluate("()=>{Prefs.set('decoder','video')}")
         for name,line,scr,fps,still in (('as a video, far away, 1% lost','72,0.01,20000,400,0',(1024,768),20,15),('as a video, 5 Mbit/s, 3% lost, uneven','40,0.03,5000,120,8',(1024,768),12,30),('as a video, a router that holds everything back','20,0,3000,3000,2',(1920,1080),10,30)):
             c,t=app(line,scr); g.wait_for_timeout(6000); g.evaluate("seenAt=[]"); a=[]
