@@ -232,7 +232,7 @@ static std::atomic<int> g_secFlips{0};
 static std::atomic<int> g_mute{0};
 // For the tests: swallow what duplication delivers, as such a PC does. 2 does it only until the first look back.
 static std::atomic<int> g_playMute{0};
-extern "C" void nr_play_mute(int on) { g_playMute = on; g_playMuteLook = on != 0; }
+extern "C" void nr_play_mute(int on) { g_playMute = on; g_playMuteLook = on != 0; if (!on) g_mute = 0; }
 static std::mutex g_statMu;
 static char g_stat[300] = {0};
 static void set_stat(const char* f, ...) {

@@ -59,6 +59,8 @@ func TestRealMuteScreen(t *testing.T) {
 		open = false
 		native.PlayMute(2)
 		n, first = run(6*time.Second, func(n int) bool { return n > 10 })
+		(&Injector{}).send(mouseIn(2, 0, 0, mMove)) // the keys of an earlier test may have put the pointer away
+		run(400*time.Millisecond, func(int) bool { return false })
 		t.Logf("monitor off: %d pictures, the first after %v: %s", n, first, native.Status())
 		if n < 5 || first > 4*time.Second || !strings.HasPrefix(native.Status(), "gdi") {
 			t.Error("the picture stays away")
