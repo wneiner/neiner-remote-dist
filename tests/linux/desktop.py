@@ -84,6 +84,37 @@ e.connect("button-press-event",on);w.connect("size-allocate",sz);w.show_all();Gt
     for x,y,btn in ((.1,.1,'left'),(.5,.5,'right'),(.93,.9,'left'),(.02,.97,'middle')):
         q=g.evaluate("([x,y])=>{const{cr}=layout();return[(cr.x+x*cr.w),(cr.y+y*cr.h)]}",[x,y]); g.mouse.move(*q); g.wait_for_timeout(120); g.mouse.click(*q,button=btn); g.wait_for_timeout(400); want.append((x*W,y*Hh,{'left':1,'middle':2,'right':3}[btn]))
     g.wait_for_timeout(800); got=[tuple(map(int,l.split())) for l in open('/tmp/clicks')] if os.path.exists('/tmp/clicks') else []; snap('clicks'); ok('   clicks land where they are aimed',len(got)==4 and all(abs(a[0]-b[0])<=3 and abs(a[1]-b[1])<=3 and a[2]==b[2] for a,b in zip(got,want)),(got,want))
+    # ---- the real app, a real browser, and a line that is made bad on purpose
+    sh('sudo pkill -f /tmp/click.py'); g.wait_for_timeout(1500)
+    open('/tmp/far.py','w').write('''import gi,time;gi.require_version("Gtk","3.0")
+from gi.repository import Gtk,GLib
+w=Gtk.Window();w.fullscreen();a=Gtk.DrawingArea();w.add(a);f=open("/tmp/keys","w");n=[0]
+def draw(_,c):
+    c.set_source_rgb(1,1,1);c.paint();c.set_source_rgb(0,0,0);c.set_font_size(15);k=n[0]*4
+    for i in range(52): c.move_to(12,i*16-k%16+14);c.show_text(("line %d  the quick brown fox jumps over the lazy dog 0123456789 "%(i+k//16))*2)
+def step(): n[0]+=1;a.queue_draw();return True
+def key(_,v): f.write("%d %.4f\\n"%(v.keyval,time.time()));f.flush()
+a.connect("draw",draw);w.connect("key-press-event",key);GLib.timeout_add(16,step);w.show_all();open("/tmp/far_up","w").write("x");Gtk.main()
+'''); typ('python3 /tmp/far.py\n'); ok('something that moves',wait(lambda:os.path.exists('/tmp/far_up'),20)); g.wait_for_timeout(2500)
+    print(sh('sudo modprobe sch_netem || (sudo apt-get install -yq linux-modules-extra-$(uname -r) && sudo modprobe sch_netem); lsmod | grep netem').stdout[-200:])
+    def line(how): sh('sudo tc qdisc del dev lo root'); r=sh('sudo tc qdisc add dev lo root netem '+how) if how else None; return not r or r.returncode==0 or print(r.stderr)
+    g.evaluate("""()=>{window.seenAt=[];let l=-1;const f=()=>{if(WC.stat.painted!==l){l=WC.stat.painted;seenAt.push(performance.now())}requestAnimationFrame(f)};f();window.popups=0;new MutationObserver(()=>{if(!$('overlay').hidden&&S.connected)popups++}).observe($('overlay'),{attributes:true,attributeFilter:['hidden']})}""")
+    import statistics
+    for name,how,rtt,share in (('a perfect line','',0,.8),('a far one that loses 1%','delay 72ms loss 1% rate 20mbit limit 400',144,.7),('a poor one: 5 Mbit/s, 3% lost, uneven','delay 40ms 8ms loss 3% rate 5mbit limit 120',80,.35)):
+        g.evaluate("disconnect()"); g.wait_for_timeout(1500)
+        if not line(how): ok('the line can be made bad',False); break
+        t0=time.time(); g.evaluate(f"startSession({H})"); c=until(g,"S.connected&&WC.stat.painted>0",30); ttc=time.time()-t0; g.evaluate("closeAllDialogs()"); g.wait_for_timeout(6000)
+        open('/tmp/keys','a').close(); k0=len(open('/tmp/keys').read().split('\n'))-1; g.evaluate("seenAt=[];popups=0"); sent=[]; fps=[]
+        for i in range(90):
+            ch=chr(97+i%26); sent.append((ord(ch),time.time())); g.keyboard.press(ch); g.wait_for_timeout(110)
+            if i%9==8: fps.append(g.evaluate("[S.hstats?.fps||0,S.hstats?.target||0]"))
+        g.wait_for_timeout(1500); t=g.evaluate("[seenAt,popups,S.forceTrack,WC.stat.dropped,S.stats.rtt,Quick.n]"); ks=[l.split() for l in open('/tmp/keys').read().split('\n')[k0:] if l]
+        at=t[0]; gaps=[b-a for a,b in zip(at,at[1:])]; secs=(at[-1]-at[0])/1000 if len(at)>1 else 1; seen=len(at)/secs; out=statistics.mean(f[0] for f in fps); late=sorted((float(k[1])-s[1])*1000 for k,s in zip(ks,sent)); froze=sum(x for x in gaps if x>150)/10/secs
+        print(f'   FAR {name}: connected in {ttc:.1f} s, the PC sends {out:.0f} a second, seen {seen:.0f}, frozen {froze:.0f}% of the time, longest gap {max(gaps or [0]):.0f} ms, a key arrives after {late[len(late)//2] if late else -1:.0f} ms, slowest tenth {late[len(late)*9//10] if late else -1:.0f}, worst {late[-1] if late else -1:.0f}; popups {t[1]}, dropped {t[3]}, rtt {t[4]}, target {fps[-1][1]:.0f}')
+        ok(f'{name}: connects',c,ttc); ok('   every key once and in order',[int(k[0]) for k in ks]==[s[0] for s in sent],(len(ks),len(sent)))
+        ok('   nearly all pictures are seen',seen>=out*share,(seen,out)); ok('   no "connection lost" over the picture',t[1]==0 and not t[2],t[1:3]); ok('   keys do not wait for lost ones',bool(late) and late[len(late)*9//10]<rtt/2+(60 if rtt<100 else 90),late[-12:])
+    line('')
+    sh('pkill -f /tmp/far.py')
     print('stats',g.evaluate("S.hstats"),g.evaluate("S.stats")); r=sh("ps -C neiner-remote -o pcpu,rss --no-headers; sudo neiner-remote log | tail -30"); print(r.stdout)
     g.evaluate("disconnect()"); g.wait_for_timeout(2500)
     def cmdrun(c,arg=None,secs=60): return g.evaluate("([n,c,a,s])=>{const h=allHosts.find(h=>h.name===n);return runAndWait(h.id,c,{arg:a,secs:s}).then(r=>r,e=>'ERR '+e.message)}",['ubuntu vm',c,arg,secs])

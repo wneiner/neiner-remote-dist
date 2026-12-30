@@ -72,7 +72,7 @@ jobs:
           for m in mouse touch; do sudo --preserve-env=PATH,PLAYWRIGHT_BROWSERS_PATH env HOME=/root PYTHONPATH=$(python3 -m site --user-site) NR_BIN=/tmp/neiner-remote $(command -v python3) -u tests/linux/files.py $m || exit 1; sudo pkill -f 'neiner-remote agent' || true; done
         env: { PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/ms-playwright }
       - name: Desktop
-        timeout-minutes: 15
+        timeout-minutes: 24
         run: |
           sudo systemctl mask NetworkManager NetworkManager-wait-online wpa_supplicant 2>/dev/null || true # it would take the network over, and the machine would be gone
           sudo rm -f /etc/apt/apt.conf.d/99needrestart
