@@ -50,7 +50,7 @@ with sync_playwright() as p:
     RAW="(o)=>new Promise(r=>{const f=S.file,h=f.onmessage;let n=0;f.onmessage=e=>{if(typeof e.data!=='string'){n+=e.data.byteLength||e.data.size;return}const m=JSON.parse(e.data);if(m.meta)return;if(m.more)return;f.onmessage=h;r({...m,n})};f.send(JSON.stringify(o))})"
     r=g.evaluate(RAW,{'ls':'/root'}); ok("   root's folder is closed to them",'allowed' in r.get('error',''),r); r=g.evaluate(RAW,{'ls':'/etc'}); ok('   /etc is not',len(r['entries'])>10 and r['parent']=='/'); r=g.evaluate(RAW,{'get':'/etc/shadow','id':5}); ok('   secrets stay secret','allowed' in r.get('error',''),r)
     open(home+'/big.bin','wb').write(os.urandom(30<<20)); os.chmod(home+'/big.bin',0o644); r=g.evaluate(RAW,{'get':home+'/big.bin','id':6}); ok('   a 30 MB download is whole',r.get('end') and r['n']==30<<20,r); os.remove(home+'/big.bin'); os.remove(home+'/a b:c.txt')
-    g.evaluate("(o)=>{S.file.send(JSON.stringify({put:'x.txt',size:2,id:9}));S.file.send(new Uint8Array([104,105]));S.file.send(JSON.stringify({end:true}))}"); ok('   without a folder it goes to Downloads',wait(lambda:os.path.exists(home+'/Downloads/x.txt'),5)); os.remove(home+'/Downloads/x.txt')
+    g.evaluate("(o)=>{S.file.send(JSON.stringify({put:'x.txt',size:2,id:9}));S.file.send(new Uint8Array([104,105]));S.file.send(JSON.stringify({end:true}))}"); ok('   without a folder it goes to Downloads',wait(lambda:os.path.exists(home+'/Downloads/x.txt'),5)); g.wait_for_timeout(1000); os.remove(home+'/Downloads/x.txt')
     r=g.evaluate(RAW,{'get':'/dev/zero','id':7}); ok('   a device is no file','ordinary' in r.get('error',''),r)
     g.evaluate("disconnect()"); g.wait_for_timeout(500)
     # the app goes away and comes back

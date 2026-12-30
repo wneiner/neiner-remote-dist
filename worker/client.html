@@ -2362,7 +2362,7 @@ const S = {
   info: null, hstats: null, connected: false, retries: 0, sent: null, awaitEcho: 0, switching: false, viewers: 0,
   game: false, kbOpen: false, barOpen: false, pinned: !touchOnly && Store.get("pinned", false), // on a phone it would only be in the way
   blocked: false, hostClip: "", clipParts: "", theirs: null, sentSig: "", hereSig: "", clipNoticed: false, clipWriteNoticed: false,
-  tick: 0, tickAt: 0, statsLast: null, stats: {}, ctlRtt: null, pongAt: 0, discT: 0, connT: 0, tuckT: 0, hintT: 0,
+  tick: 0, tickAt: 0, statsLast: null, stats: {}, ctlRtt: null, pongAt: 0, discT: 0, blipT: 0, connT: 0, tuckT: 0, hintT: 0,
   eatUntilUp: false, btnDown: new Set(), wheel: { x: 0, y: 0 }, rel: { x: 0, y: 0 },
   shape: null, cursorScale: 0, sizedShape: null, lastLocalMove: 0, lastPadMove: 0, lastSent: null,
   lastPointer: touchOnly ? "touch" : "mouse", popSelf: false, afterBack: null,
@@ -2519,6 +2519,9 @@ const Pic = {
 };
 function onPcState(st) {
   if (st === "connected") {
+    if (S.blipT) { // it was over before it was worth a word
+      clearTimeout(S.blipT); S.blipT = 0; clearTimeout(S.discT); stopReofferListen(); if (Log.cur) Log.cur.blips = (Log.cur.blips || 0) + 1; return;
+    }
     clearTimeout(S.discT); clearTimeout(S.connT); S.pollAbort?.abort(); stopReofferListen();
     S.connected = true; S.wasUp = true; S.upAt ||= now(); Log.up(); hideOverlay(); refocus(); startTick(); scheduleTuck(); acquireWake(); Pic.watch();
     if (S.host.id !== S.answered) { S.answered = S.host.id; api("/api/hosts/chat", { id: S.host.id, seen: true, after: 1e15 }).catch(() => {}); } // now somebody is there: a call for help is over
@@ -2527,10 +2530,12 @@ function onPcState(st) {
     if (!S.connected) return;
     // The host is the offerer, so a browser-side restartIce() does nothing. The
     // host drives an ICE restart and re-offers; we just resume listening for it.
-    Log.ev("drop", "The connection was lost for a moment");
-    overlay("Connection lost. Reconnecting…", { soft: true });
+    // Firefox reports this after a single late answer, and is happy again in the same second. So the repair starts
+    // now, but nobody hears about it unless it lasts.
     startReofferListen();
-  } else if (st === "failed" || st === "closed") { stopReofferListen(); autoRetry("The connection dropped."); }
+    const pc = S.pc, tell = () => { S.blipT = 0; if (pc !== S.pc || pc?.connectionState !== "disconnected") return; Log.ev("drop", "The connection was lost for a moment"); overlay("Connection lost. Reconnecting…", { soft: true }); };
+    clearTimeout(S.blipT); S.blipT = 0; if (navigator.onLine) S.blipT = setTimeout(tell, 1500); else tell();
+  } else if (st === "failed" || st === "closed") { clearTimeout(S.blipT); S.blipT = 0; stopReofferListen(); autoRetry("The connection dropped."); }
 }
 // While disconnected, poll for the host's ICE-restart re-offer and answer it, so
 // a blip recovers in place instead of dropping the whole session.
@@ -2597,7 +2602,7 @@ function onBye(reason) {
 
 function teardown(bye) {
   S.gen++; clearTimeout(S.retryT); S.retryT = 0;
-  clearTimeout(S.discT); clearTimeout(S.connT); clearInterval(S.tick); S.pollAbort?.abort(); S.pollAbort = null; stopReofferListen();
+  clearTimeout(S.discT); clearTimeout(S.blipT); S.blipT = 0; clearTimeout(S.connT); clearInterval(S.tick); S.pollAbort?.abort(); S.pollAbort = null; stopReofferListen();
   // release everything that is held down BEFORE dropping the channels
   if (T.dragging) sendButton(0, false);
   releaseInputs();
