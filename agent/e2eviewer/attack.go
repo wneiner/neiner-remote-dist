@@ -56,6 +56,8 @@ type attack struct {
 	target   float64
 	infos    int
 	shape    map[string]any
+	known    map[string]map[string]any
+	named    int
 	shapes   string // every size seen
 }
 
@@ -89,8 +91,17 @@ func (a *attack) onCtl(b []byte) {
 		a.blocked, a.watching = m.Blocked, m.Viewers
 		a.infos++
 	case "shape":
-		a.shape = nil
-		json.Unmarshal(b, &a.shape)
+		var sh map[string]any
+		json.Unmarshal(b, &sh)
+		id, _ := sh["id"].(string)
+		if a.known == nil {
+			a.known = map[string]map[string]any{}
+		}
+		if sh["w"] == nil { // one from before, only named
+			a.named++
+			sh = a.known[id]
+		}
+		a.known[id], a.shape = sh, sh
 		a.shapes += fmt.Sprintf(" %vx%v", a.shape["w"], a.shape["h"])
 	case "clippic", "clipfiles":
 		var r richMsg

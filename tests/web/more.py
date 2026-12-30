@@ -37,4 +37,11 @@ with sync_playwright() as p:
         import base64,io; from PIL import Image,ImageDraw
         im=Image.new('RGBA',(240,240),(255,0,0,255)); ImageDraw.Draw(im).ellipse((20,20,220,220),fill=(0,255,0,255)); b=io.BytesIO(); im.save(b,'PNG')
         g=page(p); login(g); session(g,'{"video":true}'); until(g,"mediaW()>0",8000); g.evaluate("p=>H.ctl.send(JSON.stringify({t:'shape',id:'big',w:240,h:240,hx:5,hy:5,png:p}))",base64.b64encode(b.getvalue()).decode()); g.wait_for_timeout(500); g.evaluate("()=>{S.lastLocalMove=-9999;S.lastSent=null;const d=new DataView(new ArrayBuffer(6));d.setUint8(0,0x81);d.setUint16(1,30000,true);d.setUint16(3,30000,true);d.setUint8(5,1);H.input.send(d.buffer)}"); g.wait_for_timeout(500); ok('an enlarged pointer is shown',g.evaluate("!rcur.hidden&&rcur.naturalWidth===240"),g.evaluate("[rcur.hidden,rcur.naturalWidth,S.shape?.w]")); ok('no errors',not errs(g),errs(g))
+        # shapes the page has had come by name only, and along with the position on the way that doesn't wait
+        r=g.evaluate("""async()=>{const A='00000000000000a1',B='00000000000000b2',px=btoa(String.fromCharCode(...new Uint8Array(16).fill(255))),out=[],ctl0=S.ctl.send; let asked=0;
+          S.ctl.send=function(m){if(String(m).includes('shape?'))asked++;return ctl0.call(this,m)};
+          const full=(id,hx)=>H.ctl.send(JSON.stringify({t:'shape',id,w:2,h:2,hx,hy:0,rgba:px})),name=id=>H.ctl.send(JSON.stringify({t:'shape',id})),pos=id=>{const d=new DataView(new ArrayBuffer(14));d.setUint8(0,0x81);d.setUint16(1,9000,true);d.setUint16(3,9000,true);d.setUint8(5,1);d.setBigUint64(6,BigInt('0x'+id));H.input.send(d.buffer)};
+          full(A,0);await sleep(150);full(B,1);await sleep(150);out.push(S.shape.hx);name(A);await sleep(150);out.push(S.shape.hx);pos(B);await sleep(150);out.push(S.shape.hx,MEDIA.style.cursor.includes(') 1 0'),asked);
+          pos('00000000000000c3');await sleep(150);out.push(S.shape.hx,asked);name('00000000000000c3');await sleep(150);out.push(S.shape.hx,asked);S.ctl.send=ctl0;return out}""")
+        ok('pointer shapes by name: both ways, and one it lacks is asked for',r==[1,0,1,True,0,1,0,1,1],r); ok('no errors',not errs(g),errs(g))
     done()

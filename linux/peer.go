@@ -167,6 +167,8 @@ type Peer struct {
 	connected      atomic.Bool
 	closed         atomic.Bool
 	restarting     atomic.Bool  // an ICE restart is in flight
+	restarted      atomic.Int64 // when the last one went out
+	sig            *Signal
 	lastPing       atomic.Int64 // unix nanos of the last ctl ping
 	once           sync.Once
 	connTimer      *time.Timer
@@ -283,7 +285,7 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 			return nil, err
 		}
 	}
-	p := &Peer{sid: sid, pc: pc, s: s, rttMs: 60, born: born}
+	p := &Peer{sid: sid, pc: pc, s: s, rttMs: 60, born: born, sig: sig}
 	p.wantAudio.Store(opts.Audio)
 	p.late = opts.Late
 	// Never keep a half-open peer around: if it isn't connected in 30 s, drop it.
@@ -348,6 +350,10 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 			quick.fromQuick(m.Data)
 			return
 		}
+		if len(m.Data) == 1 && m.Data[0] == 10 { // "are you there?"
+			p.inp.Send([]byte{0x83})
+			return
+		}
 		s.inj.Handle(m.Data)
 	})
 	p.inp.OnOpen(func() {
@@ -396,7 +402,12 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 			// A blip, not a death yet. Drive an ICE restart from here (we are the
 			// offerer, so the browser can't do it) to rebuild the path before it
 			// fails outright.
-			go p.restartICE(sig)
+			go func() {
+				time.Sleep(1500 * time.Millisecond) // give a transient blip a chance to self-heal
+				if p.pc.ConnectionState() == webrtc.PeerConnectionStateDisconnected {
+					p.restartICE()
+				}
+			}()
 		case webrtc.PeerConnectionStateFailed:
 			p.Close("The connection was lost")
 		case webrtc.PeerConnectionStateClosed:
@@ -456,7 +467,12 @@ func (s *Streamer) newFilePeer(p *Peer, sig *Signal) (*Peer, error) {
 				}
 			}()
 		case webrtc.PeerConnectionStateDisconnected:
-			go p.restartICE(sig)
+			go func() {
+				time.Sleep(1500 * time.Millisecond) // give a transient blip a chance to self-heal
+				if p.pc.ConnectionState() == webrtc.PeerConnectionStateDisconnected {
+					p.restartICE()
+				}
+			}()
 		case webrtc.PeerConnectionStateFailed:
 			p.Close("The connection was lost")
 		case webrtc.PeerConnectionStateClosed:
@@ -544,22 +560,22 @@ func (p *Peer) sendOffer(sig *Signal, offer webrtc.SessionDescription) error {
 // restartICE rebuilds the ICE path after a disconnect by sending a fresh offer
 // with new ICE credentials. The host is the offerer, so this must come from
 // here; the browser resumes polling for the re-offer and answers it.
-func (p *Peer) restartICE(sig *Signal) {
-	if !p.restarting.CompareAndSwap(false, true) {
+func (p *Peer) restartICE() {
+	if p.closed.Load() || !p.connected.Load() || !p.restarting.CompareAndSwap(false, true) {
 		return
 	}
 	defer p.restarting.Store(false)
-	time.Sleep(1500 * time.Millisecond) // give a transient blip a chance to self-heal
-	if p.closed.Load() || p.pc.ConnectionState() != webrtc.PeerConnectionStateDisconnected {
-		return
+	if time.Since(time.Unix(0, p.restarted.Load())) < 3*time.Second {
+		return // both sides noticed; one is enough
 	}
+	p.restarted.Store(time.Now().UnixNano())
 	offer, err := p.pc.CreateOffer(&webrtc.OfferOptions{ICERestart: true})
 	if err != nil {
 		log.Printf("peer %s: ice-restart offer: %v", p.sid, err)
 		return
 	}
 	p.born = time.Now()
-	if err := p.sendOffer(sig, offer); err != nil {
+	if err := p.sendOffer(p.sig, offer); err != nil {
 		log.Printf("peer %s: ice-restart offer: %v", p.sid, err)
 		return
 	}
@@ -579,6 +595,9 @@ func (p *Peer) handleSignal(raw json.RawMessage) {
 	p.sigMu.Lock()
 	defer p.sigMu.Unlock()
 	switch d.Type {
+	case "again": // the viewer hears nothing any more: another network, a router that forgot. Don't wait to notice it here too
+		log.Printf("peer %s: the viewer hears nothing", p.sid)
+		go p.restartICE()
 	case "answer":
 		if p.remoteSet {
 			return

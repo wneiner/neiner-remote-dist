@@ -264,6 +264,7 @@ type Streamer struct {
 	bytes                atomic.Int64
 	target               atomic.Int64
 
+	shapeID    uint64 // which one that is (mu)
 	lastShape  []byte // last {t:"shape"} JSON, re-sent to new viewers (mu)
 	lastCurPkt []byte // last 0x81 cursor packet (mu)
 
@@ -310,6 +311,26 @@ func (s *Streamer) broadcastRaw(b []byte) {
 			p.ctl.SendText(string(b))
 		}
 	}
+}
+
+// shapesKept is how many pointer shapes a viewer is trusted to remember; its page keeps 64.
+const shapesKept = 48
+
+// sendShape shows a viewer the pointer's shape. One it has had before is only named: a pointer that goes back and forth
+// between arrow and hand, or the busy circle with its many pictures, took 5 KB each time. Holding s.mu.
+func (p *Peer) sendShape(id uint64, full []byte) {
+	if !p.ready.Load() || full == nil {
+		return
+	}
+	if p.shapes[id] {
+		p.ctl.SendText(fmt.Sprintf(`{"t":"shape","id":"%016x"}`, id))
+		return
+	}
+	if p.shapes == nil || len(p.shapes) >= shapesKept {
+		p.shapes = map[uint64]bool{}
+	}
+	p.shapes[id] = true
+	p.ctl.SendText(string(full))
 }
 
 func (s *Streamer) broadcast(v map[string]any) {
@@ -841,7 +862,8 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 			c = native.GetCursor(true)
 			curSerial = c.Serial
 			if c.W > 0 && c.H > 0 && len(c.RGBA) == c.W*c.H*4 {
-				m := map[string]any{"t": "shape", "id": fnvHex(c.RGBA), "w": c.W, "h": c.H, "hx": c.HotX, "hy": c.HotY}
+				id := fnv64(c.RGBA, c.W, c.HotX, c.HotY)
+				m := map[string]any{"t": "shape", "id": fmt.Sprintf("%016x", id), "w": c.W, "h": c.H, "hx": c.HotX, "hy": c.HotY}
 				if len(c.RGBA) <= 40000 {
 					m["rgba"] = base64.StdEncoding.EncodeToString(c.RGBA)
 				} else { // an enlarged pointer (accessibility setting) doesn't fit in one message as it is
@@ -851,21 +873,25 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 				}
 				b, _ := json.Marshal(m)
 				s.mu.Lock()
-				s.lastShape = b
+				s.lastShape, s.shapeID = b, id
+				for _, p := range s.peers {
+					p.sendShape(id, b)
+				}
 				s.mu.Unlock()
-				s.broadcastRaw(b)
+				lastPosSent = time.Time{} // and the quick way, right now
 			}
 		}
 		// cursor position: hotspot, re-sent every 250 ms (the input channel is lossy)
 		hx, hy := c.X+c.HotX, c.Y+c.HotY
 		if hx != lastX || hy != lastY || c.Visible != lastVis || now.Sub(lastPosSent) >= cursorRefresh {
 			lastX, lastY, lastVis, lastPosSent = hx, hy, c.Visible, now
-			b := make([]byte, 6)
+			b := make([]byte, 14)
 			b[0] = 0x81
 			binary.LittleEndian.PutUint16(b[1:], norm16(hx, info.SrcW))
 			binary.LittleEndian.PutUint16(b[3:], norm16(hy, info.SrcH))
 			b[5] = byte(c.Visible)
 			s.mu.Lock()
+			binary.BigEndian.PutUint64(b[6:], s.shapeID) // a viewer who knows this shape needn't wait for the sure way
 			s.lastCurPkt = b
 			s.mu.Unlock()
 			s.broadcastInput(b)
@@ -949,10 +975,13 @@ func norm16(v, size int) uint16 {
 	return uint16(f)
 }
 
-func fnvHex(b []byte) string {
+func fnv64(b []byte, more ...int) uint64 {
 	h := fnv.New64a()
 	h.Write(b)
-	return fmt.Sprintf("%016x", h.Sum64())
+	for _, v := range more {
+		h.Write([]byte{byte(v), byte(v >> 8)})
+	}
+	return h.Sum64()
 }
 
 func abs(x int) int {
@@ -1254,7 +1283,10 @@ type Peer struct {
 	wantAudio      atomic.Bool
 	connected      atomic.Bool
 	closed         atomic.Bool
-	restarting     atomic.Bool  // an ICE restart is in flight
+	shapes         map[uint64]bool // pointer shapes this viewer has (s.mu)
+	restarting     atomic.Bool     // an ICE restart is in flight
+	restarted      atomic.Int64    // when the last one went out
+	sig            *Signal
 	lastPing       atomic.Int64 // unix nanos of the last ctl ping
 	once           sync.Once
 	connTimer      *time.Timer
@@ -1371,7 +1403,7 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 			return nil, err
 		}
 	}
-	p := &Peer{sid: sid, pc: pc, s: s, rttMs: 60, born: born}
+	p := &Peer{sid: sid, pc: pc, s: s, rttMs: 60, born: born, sig: sig}
 	p.wantAudio.Store(opts.Audio)
 	p.late = opts.Late
 	// Never keep a half-open peer around: if it isn't connected in 30 s, drop it.
@@ -1439,6 +1471,10 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 			quick.fromQuick(m.Data)
 			return
 		}
+		if len(m.Data) == 1 && m.Data[0] == 10 { // "are you there?"
+			p.inp.Send([]byte{0x83})
+			return
+		}
 		s.inj.Handle(m.Data)
 	})
 	p.inp.OnOpen(func() {
@@ -1455,11 +1491,10 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 		p.ready.Store(true)
 		p.sendCtl(s.infoMsg())
 		s.mu.Lock()
-		shape, cur := s.lastShape, s.lastCurPkt
+		cur := s.lastCurPkt
+		p.shapes = nil
+		p.sendShape(s.shapeID, s.lastShape)
 		s.mu.Unlock()
-		if shape != nil {
-			p.ctl.SendText(string(shape))
-		}
 		if cur != nil && p.inp.ReadyState() == webrtc.DataChannelStateOpen {
 			p.inp.Send(cur)
 		}
@@ -1488,7 +1523,12 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 			// A blip, not a death yet. Drive an ICE restart from here (we are the
 			// offerer, so the browser can't do it) to rebuild the path before it
 			// fails outright.
-			go p.restartICE(sig)
+			go func() {
+				time.Sleep(1500 * time.Millisecond) // give a transient blip a chance to self-heal
+				if p.pc.ConnectionState() == webrtc.PeerConnectionStateDisconnected {
+					p.restartICE()
+				}
+			}()
 		case webrtc.PeerConnectionStateFailed:
 			p.Close("The connection was lost")
 		case webrtc.PeerConnectionStateClosed:
@@ -1548,7 +1588,12 @@ func (s *Streamer) newFilePeer(p *Peer, sig *Signal) (*Peer, error) {
 				}
 			}()
 		case webrtc.PeerConnectionStateDisconnected:
-			go p.restartICE(sig)
+			go func() {
+				time.Sleep(1500 * time.Millisecond) // give a transient blip a chance to self-heal
+				if p.pc.ConnectionState() == webrtc.PeerConnectionStateDisconnected {
+					p.restartICE()
+				}
+			}()
 		case webrtc.PeerConnectionStateFailed:
 			p.Close("The connection was lost")
 		case webrtc.PeerConnectionStateClosed:
@@ -1636,22 +1681,22 @@ func (p *Peer) sendOffer(sig *Signal, offer webrtc.SessionDescription) error {
 // restartICE rebuilds the ICE path after a disconnect by sending a fresh offer
 // with new ICE credentials. The host is the offerer, so this must come from
 // here; the browser resumes polling for the re-offer and answers it.
-func (p *Peer) restartICE(sig *Signal) {
-	if !p.restarting.CompareAndSwap(false, true) {
+func (p *Peer) restartICE() {
+	if p.closed.Load() || !p.connected.Load() || !p.restarting.CompareAndSwap(false, true) {
 		return
 	}
 	defer p.restarting.Store(false)
-	time.Sleep(1500 * time.Millisecond) // give a transient blip a chance to self-heal
-	if p.closed.Load() || p.pc.ConnectionState() != webrtc.PeerConnectionStateDisconnected {
-		return
+	if time.Since(time.Unix(0, p.restarted.Load())) < 3*time.Second {
+		return // both sides noticed; one is enough
 	}
+	p.restarted.Store(time.Now().UnixNano())
 	offer, err := p.pc.CreateOffer(&webrtc.OfferOptions{ICERestart: true})
 	if err != nil {
 		log.Printf("peer %s: ice-restart offer: %v", p.sid, err)
 		return
 	}
 	p.born = time.Now()
-	if err := p.sendOffer(sig, offer); err != nil {
+	if err := p.sendOffer(p.sig, offer); err != nil {
 		log.Printf("peer %s: ice-restart offer: %v", p.sid, err)
 		return
 	}
@@ -1671,6 +1716,9 @@ func (p *Peer) handleSignal(raw json.RawMessage) {
 	p.sigMu.Lock()
 	defer p.sigMu.Unlock()
 	switch d.Type {
+	case "again": // the viewer hears nothing any more: another network, a router that forgot. Don't wait to notice it here too
+		log.Printf("peer %s: the viewer hears nothing", p.sid)
+		go p.restartICE()
 	case "answer":
 		if p.remoteSet {
 			return
@@ -1815,6 +1863,11 @@ func (p *Peer) onCtl(b []byte) {
 		}
 	case "lost":
 		p.lossSeen(m.TS)
+	case "shape?": // it doesn't have the one it was told to show
+		p.s.mu.Lock()
+		p.shapes = nil
+		p.sendShape(p.s.shapeID, p.s.lastShape)
+		p.s.mu.Unlock()
 	case "keyframe":
 		requestKeyframe()
 	case "sharp": // this viewer can show exact pixels where the screen holds still

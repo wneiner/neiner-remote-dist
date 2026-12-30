@@ -2576,7 +2576,7 @@ function startReofferListen() {
   clearTimeout(S.discT); S.discT = setTimeout(look, 6600);
   (async () => {
     try {
-      while (alive() && S.pc && S.pc.connectionState !== "connected" && S.pc.connectionState !== "closed") {
+      while (alive() && S.pc && (S.pc.connectionState !== "connected" || Mend.on) && S.pc.connectionState !== "closed") {
         let res;
         try { res = await api("/api/client/poll", { sid: S.sid, sidTok: S.sidTok }, ac.signal); }
         catch (e) { if (!alive() || e.code === "auth") break; since = now(); await sleep(1000); continue; } // this device is offline for a moment: keep listening
@@ -2597,6 +2597,36 @@ function startReofferListen() {
   })();
 }
 function stopReofferListen() { S.reofferAbort?.abort(); S.reofferAbort = null; }
+// From Wi-Fi to mobile, or a router that forgot the way: a browser takes five seconds and more to notice, and the picture
+// stands still that long. Silence is quicker to hear. The PC answers every second; when that stops, it is asked a few times
+// the way that doesn't wait, and if nothing at all comes back, it's told through the server to find a new way.
+const Mend = {
+  heard: 0, on: false, busy: false, at: -1e9, gap: 8000, tellT: 0,
+  fits() { return inSession && S.connected && S.pongAt && !document.hidden && navigator.onLine && S.inp?.readyState === "open" && S.info && !verLt(S.info.version || "0", "0.6.3"); },
+  async bytes() { try { const p = parseStats(await S.pc.getStats()).pair; return p ? p.bytesReceived || 0 : 0; } catch { return -1; } },
+  async look(soon) {
+    const rtt = Math.min(S.ctlRtt || S.stats.rtt || 0, 1500);
+    if (this.busy || this.on || !this.fits() || now() - this.at < this.gap || now() - S.pongAt < (soon ? 0 : 1300 + rtt)) return;
+    this.busy = true;
+    const gen = S.gen, from = now(), b = await this.bytes(); let quiet = true;
+    for (let i = 0; i < 4 && quiet; i++) { sendInp(new Uint8Array([10]).buffer); await sleep(200 + rtt / 3); if (gen !== S.gen || this.heard > from + (soon ? rtt * .5 : 0) || !this.fits()) quiet = false; }
+    if (quiet && await this.bytes() !== b) quiet = false; // slow, not gone
+    this.busy = false;
+    if (!quiet || gen !== S.gen || !this.fits()) return;
+    this.on = true; this.at = now(); if (Log.cur) Log.cur.mends = (Log.cur.mends || 0) + 1;
+    startReofferListen(); signal(S.sid, { type: "again" });
+    const nag = setInterval(() => { if (gen === S.gen && this.on) sendInp(new Uint8Array([10]).buffer); else clearInterval(nag); }, 250);
+    this.tellT = setTimeout(() => { if (gen === S.gen && this.on && S.connected && S.pc?.connectionState !== "disconnected") overlay("Connection lost. Reconnecting…", { soft: true }); }, 1500);
+    setTimeout(() => { if (gen === S.gen) this.over(true); }, 7000); // from here on the browser has noticed too
+  },
+  over(late) {
+    if (!this.on) return; this.on = false; clearTimeout(this.tellT);
+    this.gap = late ? 8000 : 3000; if (late) return;
+    if (S.pc?.connectionState === "connected") { stopReofferListen(); hideOverlay(); }
+  },
+  reset() { this.on = this.busy = false; this.heard = 0; this.at = -1e9; this.gap = 8000; clearTimeout(this.tellT); },
+};
+navigator.connection?.addEventListener?.("change", () => { if (inSession && S.connected) Mend.look(true); });
 // Keeps trying for about five minutes, long enough for a PC to restart, for Wi-Fi to come
 // back, or to walk out of a dead spot. Coming back online or to the tab tries again at once.
 const RETRY_MAX = 24;
@@ -2625,7 +2655,7 @@ function onBye(reason) {
 
 function teardown(bye) {
   S.gen++; clearTimeout(S.retryT); S.retryT = 0;
-  clearTimeout(S.discT); clearTimeout(S.blipT); S.blipT = 0; clearTimeout(S.connT); clearInterval(S.tick); S.pollAbort?.abort(); S.pollAbort = null; stopReofferListen();
+  clearTimeout(S.discT); clearTimeout(S.blipT); S.blipT = 0; clearTimeout(S.connT); clearInterval(S.tick); S.pollAbort?.abort(); S.pollAbort = null; stopReofferListen(); Mend.reset();
   // release everything that is held down BEFORE dropping the channels
   if (T.dragging) sendButton(0, false);
   releaseInputs();
@@ -2984,7 +3014,7 @@ function onCtl(m) {
     case "clippic": case "clipfiles": Paste.theirs(m); break;
     case "shape": setCursorShape(m); break;
     case "hstats": S.hstats = m; thinLine(m.target); break;
-    case "pong": S.pongAt = now(); if (typeof m.ts === "number") S.ctlRtt = Math.max(0, now() - m.ts); break;
+    case "pong": S.pongAt = Mend.heard = now(); Mend.over(); if (typeof m.ts === "number") S.ctlRtt = Math.max(0, now() - m.ts); break;
     case "log": LOGS[m.which === "service" ? "service" : "agent"] = String(m.data ?? ""); renderLogs(); break;
     case "chat": if (Chat.id) pollChat(); else notify(`${S.host?.name || "They"} sent a chat message. It's under Share.`, { ms: 6000 }); break;
     case "bye": onBye(String(m.reason || "")); break;
@@ -3242,6 +3272,8 @@ const CursorCache = new Map();
 function setCursorShape(m) {
   try {
     let c = CursorCache.get(m.id);
+    if (!c && m.id && !m.rgba && !m.png) { ctl({ cmd: "shape?" }); return; } // forgotten: have it sent again
+    if (c && (m.rgba || m.png)) { CursorCache.delete(m.id); CursorCache.set(m.id, c); } // the PC counts from here
     if (!c) {
       if (!(m.rgba || m.png) || !(m.w > 0) || !(m.h > 0) || m.w > 256 || m.h > 256) return;
       const bin = atob(m.rgba || m.png); // throws on bad base64
@@ -3268,16 +3300,19 @@ function applyCursor() {
   if (MEDIA.style.cursor !== v) MEDIA.style.cursor = v;
 }
 function onHostInput(buf) {
-  if (!(buf instanceof ArrayBuffer) || buf.byteLength < 6) return;
+  if (!(buf instanceof ArrayBuffer)) return; Mend.heard = now(); if (Mend.on) Mend.over(); if (buf.byteLength < 6) return;
   const d = new DataView(buf);
   if (d.getUint8(0) === 0x82) { const i = []; for (let o = 5; o + 1 < buf.byteLength; o += 2) i.push(d.getUint16(o, true)); sharpStale({ g: d.getUint32(1, true), i }); return; } // the quick word, see sharpStale
   if (d.getUint8(0) !== 0x81) return;
   const vis = d.getUint8(5), wasV = remotePos.v;
   remotePos.v = vis;
   if (!(padMode() && now() - S.lastPadMove < 400)) { remotePos.x = d.getUint16(1, true) / 65535; remotePos.y = d.getUint16(3, true) / 65535; remotePos.known = true; }
-  if (wasV !== vis) applyCursor();
+  let turn = false; // the shape comes along by name: no waiting for the sure way when a packet got lost
+  if (buf.byteLength >= 14) { const c = CursorCache.get(hex8(d, 6)); if (c && c !== S.shape) { S.shape = c; turn = true; } }
+  if (wasV !== vis || turn) applyCursor();
   placeRemoteCursor();
 }
+const hex8 = (d, o) => d.getUint32(o).toString(16).padStart(8, "0") + d.getUint32(o + 4).toString(16).padStart(8, "0");
 const padMode = () => S.lastPointer === "touch" && Prefs.get("touch") === "trackpad";
 // Under a finger there has to be a pointer, whatever the PC says: one without a mouse calls it hidden, and some send no shape.
 const ARROW = { url: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="14" height="21" viewBox="0 0 14 21"><path d="M1 1v16l4-3.6 2.6 6 2.6-1.1-2.6-5.8H13z" fill="#fff" stroke="#000" stroke-width="1.2" stroke-linejoin="round"/></svg>'), w: 14, h: 21, hx: 1, hy: 1 };
@@ -5311,7 +5346,7 @@ async function tick() {
   const gen = S.gen, t = Date.now();
   if (S.tickAt && t - S.tickAt > 8000 && !document.hidden) checkLine(); // this computer was asleep
   S.tickAt = t;
-  ctl({ cmd: "ping", ts: now() });
+  ctl({ cmd: "ping", ts: now() }); Mend.look();
   if (S.vstream) { tickWC(gen); return; } // WebCodecs path has no RTCInboundRtp video stats; use our own
   const rx = S.pc?.getReceivers().find((r) => r.track?.kind === "video");
   if (!rx) return;

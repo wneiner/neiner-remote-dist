@@ -107,7 +107,8 @@ type Injector struct {
 	lastRespawn  time.Time // rate-limits fresh-thread restarts (mu)
 	ownSAS       time.Time // when a viewer last sent Ctrl+Alt+Del (mu)
 	locks        [2]lockWish
-	onUnblock    func() // the person at the PC got their mouse and keyboard back
+	refused      time.Time // when keys last wouldn't go through at all (injector thread)
+	onUnblock    func()    // the person at the PC got their mouse and keyboard back
 }
 
 func NewInjector(onUnblock func()) *Injector {
@@ -277,6 +278,32 @@ func (in *Injector) send(inputs ...rawInput) {
 	}
 }
 
+// sendSure is for keys, clicks and text. Around a UAC prompt or the sign-in screen Windows changes desktops, and for a moment
+// there is none to type on. A lost letter spoils a password, a lost "key up" leaves Shift held down, so these are tried
+// again until the new one is there. What did arrive isn't sent twice.
+func (in *Injector) sendSure(inputs ...rawInput) {
+	in.attach()
+	var e error
+	tries := 40
+	if time.Since(in.refused) < 2*time.Second {
+		tries = 2 // Windows doesn't want any right now: don't let them pile up
+	}
+	for i := 0; i < tries && len(inputs) > 0; i++ {
+		var n uintptr
+		n, _, e = procSendInput.Call(uintptr(len(inputs)), uintptr(unsafe.Pointer(&inputs[0])), unsafe.Sizeof(inputs[0]))
+		inputs = inputs[min(int(n), len(inputs)):]
+		if len(inputs) == 0 {
+			return
+		}
+		if n == 0 {
+			time.Sleep(10 * time.Millisecond)
+			in.attach()
+		}
+	}
+	in.refused = time.Now()
+	in.logBlocked(e)
+}
+
 // logBlocked records, at most every few seconds, that SendInput was rejected.
 // This is how a "can't move the mouse" report gets a cause in the log: it means
 // the target is a secure desktop (UAC prompt, lock screen) or an elevated
@@ -405,7 +432,7 @@ func (in *Injector) handle(b []byte) {
 				xdata = 2
 			}
 			ev = append(ev, mouseIn(0, 0, xdata, buttonFlags[btn][idx]))
-			in.send(ev...)
+			in.sendSure(ev...)
 			in.buttons[btn] = down
 		}
 	case 4:
@@ -509,7 +536,7 @@ func (in *Injector) key(sc uint16, down bool) {
 		if !down {
 			f = kUp
 		}
-		in.send(keyIn(0x13, 0, f))
+		in.sendSure(keyIn(0x13, 0, f))
 		if down {
 			in.pressed[sc] = true
 		} else {
@@ -524,7 +551,7 @@ func (in *Injector) key(sc uint16, down bool) {
 	if !down {
 		flags |= kUp
 	}
-	in.send(keyIn(0, sc&0xFF, flags))
+	in.sendSure(keyIn(0, sc&0xFF, flags))
 	if down {
 		in.pressed[sc] = true
 	} else {
@@ -537,7 +564,7 @@ func (in *Injector) text(s string) {
 	for _, u := range utf16.Encode([]rune(s)) {
 		ev = append(ev, keyIn(0, u, kUnicode), keyIn(0, u, kUnicode|kUp))
 	}
-	in.send(ev...)
+	in.sendSure(ev...)
 }
 
 func (in *Injector) releaseAll() {
@@ -552,7 +579,7 @@ func (in *Injector) releaseAll() {
 			} else if btn == 4 {
 				xdata = 2
 			}
-			in.send(mouseIn(0, 0, xdata, buttonFlags[btn][0]))
+			in.sendSure(mouseIn(0, 0, xdata, buttonFlags[btn][0]))
 		}
 		delete(in.buttons, btn)
 	}
