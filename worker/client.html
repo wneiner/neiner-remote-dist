@@ -2951,7 +2951,7 @@ function setupChannel(dc, gen) {
     dc.onclose = () => { if (alive() && S.connected) autoRetry("The connection dropped."); };
   } else if (dc.label === "sharp") { dc.onmessage = (e) => { if (alive()) safely("tile", () => sharpTile(e.data)); };
   } else if (dc.label === "input") { S.inp = dc; dc.onmessage = (e) => { if (alive()) onHostInput(e.data); }; }
-  else if (dc.label === "keys") S.keys = dc;
+  else if (dc.label === "keys") { S.keys = dc; Quick.n = 0; Quick.last = []; for (const t of Quick.t) clearTimeout(t); }
   else if (dc.label === "vstream") {
     S.vstream = dc;
     wcReset(); vcanvas.width = vcanvas.height = 0; setSurface(true); // nothing of an earlier picture
@@ -3387,7 +3387,20 @@ function pack(op, fmt, ...vals) {
   return buf;
 }
 function sendInp(buf) { if (S.inp?.readyState === "open" && S.inp.bufferedAmount < 65536) S.inp.send(buf); }
-function sendKeys(buf) { if (S.keys?.readyState === "open") S.keys.send(buf); }
+// Keys and clicks go the sure way, where one lost packet holds up all that follow, and also the quick way: numbered,
+// together with the three before, up to three times. The PC takes what comes first, each once (see quickkeys.go).
+const Quick = { n: 0, last: [], t: [] };
+function sendKeys(buf) {
+  if (S.keys?.readyState !== "open") return; S.keys.send(buf);
+  const n = Quick.n++; if (buf.byteLength <= 32) { Quick.last.push([n, new Uint8Array(buf)]); if (Quick.last.length > 4) Quick.last.shift(); } else Quick.last = [];
+  if (!Quick.last.length || !S.info || verLt(S.info.version || "0", "0.6.3")) return;
+  quickOut(); for (const t of Quick.t) clearTimeout(t); Quick.t = (S.stats.rtt || 0) > 15 ? [25, 70].map((ms) => setTimeout(quickOut, ms)) : [];
+}
+function quickOut() {
+  let l = 1; for (const [, b] of Quick.last) l += 5 + b.length; const o = new Uint8Array(l), d = new DataView(o.buffer); o[0] = 9; l = 1;
+  for (const [n, b] of Quick.last) { d.setUint32(l, n, true); o[l + 4] = b.length; o.set(b, l + 5); l += 5 + b.length; }
+  sendInp(o.buffer);
+}
 function sendAbs(x, y) { S.lastSent = [x / 65535, y / 65535]; sendInp(pack(1, "HH", x, y)); }
 function sendRel(dx, dy) {
   while (dx || dy) {

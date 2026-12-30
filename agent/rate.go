@@ -13,6 +13,7 @@ type rateControl struct {
 	drained float64 // kbps that got through lately, smoothed
 	wall    float64 // the rate that last built a queue: approach it gently
 	line    lineMeter
+	shared  float64 // ms of queue that somebody else makes on purpose: a file that is being copied keeps the line full
 }
 
 // lineMeter measures the queue in front of a viewer on the "Fast" path by the clock: when was it sent, when was it
@@ -106,11 +107,11 @@ func (r *rateControl) update(now time.Time, dt time.Duration, sent, buffered int
 	}
 	// Asking for less than what gets through anyway helps nobody: a big, busy screen can't be made any smaller, and
 	// once the scrolling stops the picture would stay ugly. Pictures wait then (see rateHoldMs) instead.
-	if over > rateSlackMs && r.kbps < r.drained*0.7 {
+	if over > rateSlackMs+r.shared && r.kbps < r.drained*0.7 {
 		over = 0
 		sent = 0
 	}
-	r.step(now, over > rateSlackMs, max(r.drained*0.95, r.kbps*0.5), rttMs, float64(sent)*8/ms)
+	r.step(now, over > rateSlackMs+r.shared, max(r.drained*0.95, r.kbps*0.5), rttMs, float64(sent)*8/ms)
 	r.kbps = min(max(r.kbps, rateFloorKbps), ceiling)
 	return r.kbps
 }

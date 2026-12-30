@@ -97,6 +97,10 @@ func (p *Peer) sendRate(now time.Time, ceiling float64) float64 {
 		dt = 250 * time.Millisecond
 	}
 	var r float64
+	p.rate.shared = 0
+	if now.UnixNano()-fsSentAt.Load() < int64(time.Second) {
+		p.rate.shared = 130
+	}
 	if p.wc {
 		r = p.rate.update(now, dt, p.wcSent, int(p.vs.BufferedAmount()), p.rttMs, ceiling)
 	} else {
@@ -334,7 +338,14 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 		p.vs.OnOpen(func() { requestKeyframe() }) // fresh IDR so the new decoder can start immediately
 	}
 
-	p.inp.OnMessage(func(m webrtc.DataChannelMessage) { s.inj.Handle(m.Data) })
+	quick := &quickKeys{do: s.inj.Handle}
+	p.inp.OnMessage(func(m webrtc.DataChannelMessage) {
+		if len(m.Data) > 0 && m.Data[0] == 9 {
+			quick.fromQuick(m.Data)
+			return
+		}
+		s.inj.Handle(m.Data)
+	})
 	p.inp.OnOpen(func() {
 		s.mu.Lock()
 		cur := s.lastCurPkt
@@ -343,7 +354,7 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 			p.inp.Send(cur)
 		}
 	})
-	keys.OnMessage(func(m webrtc.DataChannelMessage) { s.inj.Handle(m.Data) })
+	keys.OnMessage(func(m webrtc.DataChannelMessage) { quick.fromSure(m.Data) })
 	p.ctl.OnOpen(func() {
 		p.lastPing.Store(time.Now().UnixNano())
 		p.ready.Store(true)

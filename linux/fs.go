@@ -169,7 +169,11 @@ func fsRTT(dc *webrtc.DataChannel) func() time.Duration {
 	}
 }
 
+// fsSentAt: when a file last went out, for the live picture on the same line.
+var fsSentAt atomic.Int64
+
 func (p *fsPace) next(n, buffered uint64) {
+	fsSentAt.Store(time.Now().UnixNano())
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.sent += n

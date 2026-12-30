@@ -41,6 +41,10 @@ with sync_playwright() as p:
     # on-screen keyboard
     g.evaluate("toggleKbd()"); g.wait_for_timeout(150); ok('keyboard row opens',g.is_visible('#xkeys')); got(); txt=lambda r:bytes(b for m in r if m[0]==6 for b in m[1:]).decode(); keys=lambda r:[(m[1],m[2]+m[3]*256) for m in r if m[0]==5]
     g.keyboard.insert_text('Hello é 😀'); r=got(); ok('typed text arrives',txt(r)=='Hello é 😀',txt(r))
+    q=g.evaluate("""async()=>{ const v=S.info.version,r0=S.stats.rtt; S.info.version='0.6.3'; S.stats.rtt=144; rx.input.length=0; const n=Quick.n; sendKey(30,true); sendKey(30,false); await new Promise(r=>setTimeout(r,300));
+      const p=rx.input.map(b=>[...new Uint8Array(b)]).filter(b=>b[0]===9).map(b=>{const o=[];for(let i=1;i<b.length;i+=5+b[i+4])o.push([b[i]+b[i+1]*256-n,b.slice(i+5,i+5+b[i+4]).join()]);return o.slice(-2)});
+      S.info.version='0.6.2'; rx.input.length=0; sendKey(30,true); sendKey(30,false); await new Promise(r=>setTimeout(r,200)); const old=rx.input.filter(b=>new Uint8Array(b)[0]===9).length; S.info.version=v; S.stats.rtt=r0; return [p,old] }"""); got()
+    ok('a key also goes the quick way, numbered and three times; an older app gets it the old way only',len(q[0])>=4 and q[0][-1]==[[0,'5,1,30,0'],[1,'5,0,30,0']] and q[1]==0,q)
     g.keyboard.press('Backspace'); r=got(); ok('one backspace for one emoji',keys(r)==[(1,14),(0,14)],r); g.keyboard.insert_text('😀'); got(); g.evaluate("()=>{kbd.value=kbd.value.replace('😀','😁');kbd.dispatchEvent(new InputEvent('input',{inputType:'insertReplacementText'}))}"); r=got(); ok('an emoji swapped for another',keys(r)==[(1,14),(0,14)] and bytes(b for m in r if m[0]==6 for b in m[1:])=='😁'.encode(),r)
     c.send('Input.imeSetComposition',{'text':'wor','selectionStart':3,'selectionEnd':3}); c.send('Input.imeSetComposition',{'text':'word','selectionStart':4,'selectionEnd':4}); c.send('Input.insertText',{'text':'world'}); r=got(); n=0; out=''
     for m in r:

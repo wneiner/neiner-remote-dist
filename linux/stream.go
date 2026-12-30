@@ -234,7 +234,7 @@ func (s *Streamer) wcBacklog() float64 {
 		if p.rate.kbps > 0 && !p.closed.Load() {
 			now := time.Now()
 			p.rate.line.look(now, int(p.vs.BufferedAmount()))
-			worst = max(worst, p.rate.line.waiting(now, p.rttMs))
+			worst = max(worst, p.rate.line.waiting(now, p.rttMs)-p.rate.shared)
 		}
 	}
 	return worst
