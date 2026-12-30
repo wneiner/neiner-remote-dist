@@ -39,6 +39,8 @@ if($h){$x=($now-$h.InstalledOn).TotalDays;if($x -lt 0){$x=0};if($o.wu -eq $null 
 $o.reboot=(Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
 $m=Get-MpComputerStatus;if($m){$o.mp=@{on=[bool]$m.AntivirusEnabled;rt=[bool]$m.RealTimeProtectionEnabled;age=[int]$m.AntivirusSignatureAge}}
 $o.av=@(Get-CimInstance -Namespace root/SecurityCenter2 AntiVirusProduct|Where-Object{$_.displayName -notmatch 'Defender' -and ($_.productState -band 0x1000)}|ForEach-Object{"$($_.displayName)"})
+$o.own=@(Get-MpThreatDetection|Where-Object{"$($_.Resources)" -match 'neiner-remote'}).Count
+$o.spared=[bool]((Get-MpPreference).ExclusionPath|Where-Object{$_ -like '*\NeinerRemote*'})
 $o.threats=@(Get-MpThreat|Where-Object{$_.IsActive}|Select-Object -First 3|ForEach-Object{"$($_.ThreatName)"})
 $o.fw=@(Get-NetFirewallProfile|Where-Object{"$($_.Enabled)" -eq 'False'}|ForEach-Object{"$($_.Name)"})
 $t=(Get-Date).AddDays(-14)

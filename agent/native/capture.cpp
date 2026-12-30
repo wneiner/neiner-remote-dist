@@ -76,6 +76,8 @@ static struct State {
     bool gdi = false;                               // secure-desktop GDI BitBlt fallback (no DXGI dup)
     HBITMAP gdiBmp = nullptr;                        // top-down BGRA DIB for the GDI path
     void* gdiBits = nullptr;
+    std::vector<uint8_t> gdiLast;                    // the last picture that way, to see whether anything changed
+    LONGLONG lastGrabHns = 0, grabCost = 0;
     bool cpu = false;                                // no GPU video support: convert on the CPU
     std::vector<uint8_t> cpuNv12;
     bool secure = false;                             // opened on a desktop other than Default
@@ -946,7 +948,7 @@ static void release_video() {
     SafeRelease(S.vdev);
     if (S.dup) { S.dup->ReleaseFrame(); SafeRelease(S.dup); }
     if (S.gdiBmp) { DeleteObject(S.gdiBmp); S.gdiBmp = nullptr; S.gdiBits = nullptr; }
-    S.gdi = false; S.openDesk[0] = 0;
+    S.gdi = false; S.openDesk[0] = 0; S.gdiLast.clear(); S.lastGrabHns = S.grabCost = 0;
     SafeRelease(S.ctx);
     SafeRelease(S.dev);
     S.queue.clear();
@@ -1046,6 +1048,7 @@ static int gdi_tick() {
     char in[64]; input_desk_name(in, sizeof in);
     if (in[0] && strncmp(in, S.openDesk, sizeof S.openDesk) != 0) { seterr("desktop switched", 0); return -2; }
     DWORD err = 0; char gd[64] = {0};
+    S.lastGrabHns = now_hns();
     if (!grab_secure(S.gdiBmp, S.left, S.top, S.texW, S.texH, &err, gd, sizeof gd) || !S.gdiBits) {
         char m[96]; snprintf(m, sizeof m, "secure grab on %s failed", in[0] ? in : "?");
         seterr(m, HRESULT_FROM_WIN32(err ? err : ERROR_GEN_FAILURE));
@@ -1072,10 +1075,19 @@ static int gdi_tick() {
         S.cur.x = G.cx - S.left - S.cur.hot_x; S.cur.y = G.cy - S.top - S.cur.hot_y; S.cur.visible = G.cvis;
     }
     if (black_check(visible_pct((const uint8_t*)S.gdiBits, S.texW, S.texH, S.texW * 4))) return -2;
+    LONGLONG t = now_hns(), cost = t - S.lastGrabHns;
+    S.grabCost = S.grabCost ? (S.grabCost * 7 + cost) / 8 : cost;
+    // Nothing moved for two seconds: one picture a second keeps the line alive and costs next to nothing.
+    size_t bytes = (size_t)S.texW * S.texH * 4;
+    if (S.gdiLast.size() != bytes || memcmp(S.gdiLast.data(), S.gdiBits, bytes)) {
+        S.gdiLast.assign((const uint8_t*)S.gdiBits, (const uint8_t*)S.gdiBits + bytes);
+        S.lastNewFrameHns = t;
+    } else if (t - S.lastNewFrameHns > 20000000LL && t - S.lastEncHns < 10000000LL && !g_forceKey.load()) {
+        return 0;
+    }
     S.ctx->UpdateSubresource(S.bgra, 0, nullptr, S.gdiBits, S.texW * 4, 0);
     if (FAILED(encode_dirty())) return -2;
     S.lastEncHns = now_hns();
-    S.lastNewFrameHns = S.lastEncHns;
     return 1;
 }
 
@@ -1476,10 +1488,12 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
     // (it is nearly static) and reuse the encoder.
     if (S.gdi) {
         LONGLONG gnow = now_hns();
-        int gfps = S.fps < 15 ? S.fps : 15;
+        // The normal desktop deserves more than the sign-in screen, as long as copying it is cheap.
+        int most = !S.secure && S.grabCost < 120000 ? 30 : 15, gfps = S.fps < most ? S.fps : most;
         LONGLONG ginterval = 10000000LL / (gfps > 0 ? gfps : 10);
-        if (gnow - S.lastEncHns < ginterval && !g_forceKey.load()) {
-            int sl = timeout_ms > 50 ? 50 : timeout_ms;
+        if (gnow - S.lastGrabHns < ginterval && !g_forceKey.load()) {
+            int sl = timeout_ms > 50 ? 50 : timeout_ms, left = (int)((ginterval - (gnow - S.lastGrabHns)) / HNS_PER_MS) + 1;
+            if (sl > left) sl = left;
             if (sl > 0) Sleep(sl);
             if (S.async) pump(false, 0);
             return pop_packet(data, len, key) ? 1 : 0;

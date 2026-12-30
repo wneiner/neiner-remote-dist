@@ -67,6 +67,8 @@ func TestJudge(t *testing.T) {
 	want("far behind", win(`{"wu":400}`), "updates", "bad", "in 13 months", "wuscan")
 	want("no Defender info at all", win(`{}`), "virus", "", "", "")
 	want("Defender good", win(`{"mp":{"on":true,"rt":true,"age":1}}`), "virus", "ok", "on and current", "")
+	want("Defender took this app before", win(`{"mp":{"on":true,"rt":true,"age":1},"own":2,"spared":false}`), "spared", "warn", "taken neiner//remote for malware", "")
+	want("Defender leaves this app alone", win(`{"mp":{"on":true,"rt":true,"age":1},"own":2,"spared":true}`), "spared", "", "", "")
 	want("Defender paused", win(`{"mp":{"on":true,"rt":false,"age":1}}`), "virus", "bad", "turned off", "avon")
 	want("Defender off, Norton on", win(`{"mp":{"on":false,"rt":false,"age":0},"av":["Norton 360"]}`), "virus", "ok", "Protected by Norton 360", "")
 	want("nothing on", win(`{"mp":{"on":false,"rt":false,"age":0},"av":[]}`), "virus", "bad", "No virus protection", "avon")

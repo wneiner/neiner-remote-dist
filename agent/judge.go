@@ -48,7 +48,9 @@ type facts struct {
 			Rt  bool `json:"rt"`
 			Age int  `json:"age"`
 		} `json:"mp"`
-		Av      []string    `json:"av"` // other antivirus programs that are on
+		Av      []string    `json:"av"`     // other antivirus programs that are on
+		Own     int         `json:"own"`    // how often Defender took this app for malware here
+		Spared  bool        `json:"spared"` // Defender leaves the app's folder alone
 		Threats []string    `json:"threats"`
 		Fw      []string    `json:"fw"` // firewall profiles that are off
 		Bsod    int         `json:"bsod"`
@@ -160,6 +162,9 @@ func judge(f facts) []finding {
 			default:
 				add("updates", "ok", "Windows is up to date", "Last update "+daysText(d)+" ago", "")
 			}
+		}
+		if w.Own > 0 && !w.Spared { // it runs right now, or nobody would be asking; the next update may be taken again
+			add("spared", "warn", "Windows Defender has taken neiner//remote for malware here", "It may remove it at the next update. As administrator on that PC: Add-MpPreference -ExclusionPath \"$env:ProgramFiles\\NeinerRemote\"", "")
 		}
 		other := len(w.Av) > 0
 		switch {

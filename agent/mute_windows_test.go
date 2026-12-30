@@ -63,6 +63,17 @@ func TestRealMuteScreen(t *testing.T) {
 		if n < 5 || first > 4*time.Second || !strings.HasPrefix(native.Status(), "gdi") {
 			t.Error("the picture stays away")
 		}
+		// nothing moves on a test machine: one picture a second is enough then, and a new viewer still gets one at once
+		run(3*time.Second, func(int) bool { return false })
+		if n, _ = run(4*time.Second, func(int) bool { return false }); n < 2 || n > 45 {
+			t.Errorf("a screen where nothing moves: %d pictures in 4 s", n)
+		} else {
+			t.Logf("nothing moves: %d pictures in 4 s", n)
+		}
+		native.ForceKeyframe()
+		if n, first = run(2*time.Second, func(n int) bool { return n > 0 }); n == 0 || first > 700*time.Millisecond {
+			t.Errorf("a fresh picture on demand: %d after %v", n, first)
+		}
 		if !fast {
 			t.Log("fast capture doesn't work on this machine anyway")
 			return
