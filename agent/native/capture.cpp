@@ -176,6 +176,18 @@ static bool bitmap32(HDC dc, HBITMAP b, std::vector<uint32_t>& px, int& w, int& 
 
 // read_cursor gets the shape of the pointer from Windows itself: BitBlt has no pointer in it, and duplication, which
 // brings the shape along, isn't running then.
+// Some pointers turn the colors under them around, the text beam above all. A picture can't do that, and plain black can't
+// be seen on a dark window, so those dots become black with a white edge.
+static void edge(std::vector<uint8_t>& px, const std::vector<uint8_t>& inv, int w, int h) {
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        uint8_t* d = &px[((size_t)y * w + x) * 4];
+        if (d[3]) continue;
+        bool by = false;
+        for (int j = y ? y - 1 : 0; j <= y + 1 && j < h; j++) for (int i = x ? x - 1 : 0; i <= x + 1 && i < w; i++) by |= inv[(size_t)j * w + i] != 0;
+        if (by) d[0] = d[1] = d[2] = d[3] = 255;
+    }
+}
+
 static void read_cursor(HDC dc, HCURSOR c) {
     HICON own = CopyIcon(c);                         // its program may throw it away meanwhile
     ICONINFO ii{};
@@ -187,19 +199,21 @@ static void read_cursor(HDC dc, HCURSOR c) {
         if (m && w > 0 && h > 0 && h <= 256 && (!k || (cw == w && chh == h))) {
             bool alpha = false;
             if (k) for (uint32_t v : col) if (v >> 24) { alpha = true; break; }
-            std::vector<uint8_t> out((size_t)w * h * 4, 0);
+            std::vector<uint8_t> out((size_t)w * h * 4, 0), inv((size_t)w * h, 0);
             for (int i = 0; i < w * h; i++) {
                 uint8_t* d = &out[(size_t)i * 4]; bool see = (mask[i] & 0xffffff) != 0;
                 if (!k) {
                     bool x = (mask[(size_t)i + (size_t)w * h] & 0xffffff) != 0;
                     if (see && !x) continue;         // transparent
-                    d[0] = d[1] = d[2] = !see && x ? 255 : 0; d[3] = 255;
+                    d[0] = d[1] = d[2] = !see && x ? 255 : 0; d[3] = 255; inv[i] = see;
                 } else {
                     uint32_t v = col[i];
                     if (alpha ? !(v >> 24) : see && !(v & 0xffffff)) continue;
+                    if (!alpha && see) { d[3] = 255; inv[i] = 1; continue; }
                     d[0] = (uint8_t)(v >> 16); d[1] = (uint8_t)(v >> 8); d[2] = (uint8_t)v; d[3] = alpha ? (uint8_t)(v >> 24) : 255;
                 }
             }
+            edge(out, inv, w, h);
             G.rgba.swap(out); G.cw = w; G.ch = h; G.hx = (int)ii.xHotspot; G.hy = (int)ii.yHotspot; G.serial++;
         }
         else snprintf(G.note, sizeof G.note, "pointer: mask %d (%dx%d), color %d (%dx%d)", m, w, h, k, cw, chh);
@@ -954,6 +968,7 @@ static void update_cursor(const DXGI_OUTDUPL_FRAME_INFO& fi) {
     if (si.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME) h /= 2;
     if (w <= 0 || h <= 0 || w > 256 || h > 256) return;
     S.curRGBA.assign((size_t)w * h * 4, 0);
+    std::vector<uint8_t> inv((size_t)w * h, 0);
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
             uint8_t* d = &S.curRGBA[((size_t)y * w + x) * 4];
@@ -962,7 +977,7 @@ static void update_cursor(const DXGI_OUTDUPL_FRAME_INFO& fi) {
                 int xorBit = (src[(y + h) * si.Pitch + x / 8] >> (7 - x % 8)) & 1;
                 if (andBit && !xorBit) continue;                 // transparent
                 uint8_t c = (!andBit && xorBit) ? 255 : 0;       // white, black, or invert->black
-                d[0] = d[1] = d[2] = c; d[3] = 255;
+                d[0] = d[1] = d[2] = c; d[3] = 255; inv[(size_t)y * w + x] = andBit;
             } else {
                 const uint8_t* s = src + y * si.Pitch + x * 4;   // BGRA
                 if (si.Type == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR) {
@@ -970,11 +985,12 @@ static void update_cursor(const DXGI_OUTDUPL_FRAME_INFO& fi) {
                 } else {                                          // masked color
                     bool xorPix = s[3] == 0xFF;
                     if (xorPix && (s[0] | s[1] | s[2]) == 0) continue;
-                    d[0] = xorPix ? 0 : s[2]; d[1] = xorPix ? 0 : s[1]; d[2] = xorPix ? 0 : s[0]; d[3] = 255;
+                    d[0] = xorPix ? 0 : s[2]; d[1] = xorPix ? 0 : s[1]; d[2] = xorPix ? 0 : s[0]; d[3] = 255; inv[(size_t)y * w + x] = xorPix;
                 }
             }
         }
     }
+    edge(S.curRGBA, inv, w, h);
     S.cur.w = w; S.cur.h = h;
     S.cur.hot_x = si.HotSpot.x; S.cur.hot_y = si.HotSpot.y;
     S.cur.shape_serial++;

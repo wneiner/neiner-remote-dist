@@ -10,7 +10,7 @@ import (
 )
 
 // The desktop changes under the typing, as with a UAC prompt or the sign-in screen: no key may get lost or stay down.
-func TestKeysAcrossDesktops(t *testing.T) {
+func TestRealKeysAcrossDesktops(t *testing.T) {
 	createDesktop, switchDesktop := user32.NewProc("CreateDesktopW"), user32.NewProc("SwitchDesktop")
 	home, _, e := procOpenInputDesktop.Call(0, 0, 0x10000000)
 	if home == 0 {
