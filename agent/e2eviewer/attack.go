@@ -398,8 +398,8 @@ func (a *attack) run(ctl, keys, inp *webrtc.DataChannel, frames func() int64, de
 	}
 
 	aim := 0.0
-	wait(15*time.Second, func() bool { a.mu.Lock(); defer a.mu.Unlock(); aim = a.target; return aim > 10000 }) // files went over the same line just now
-	check(aim > 10000, fmt.Sprintf("on a perfect line it doesn't slow itself down: %.0f kbps", aim))
+	wait(15*time.Second, func() bool { a.mu.Lock(); defer a.mu.Unlock(); aim = a.target; return aim > 3500 }) // files went over the same line just now; this viewer allows 4000
+	check(aim > 3500, fmt.Sprintf("on a perfect line it doesn't slow itself down: %.0f kbps", aim))
 
 	// ---- somebody else connects too, then disappears without a word
 	f0 := frames()
