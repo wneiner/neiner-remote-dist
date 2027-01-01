@@ -1606,7 +1606,8 @@ function hostNotes(h) {
   if (i.version && verLt(i.version, "0.3.11")) note(i.viewers > 0 ? "Too old to update itself. You can update it when nobody is connected." : "Too old to update itself. This takes about a minute, once.", "", i.viewers > 0 ? null : el("button", { type: "button", class: "linkbtn", text: "Update now", "aria-label": `Update now: ${h.name || h.id}`, "data-fid": "upd:" + h.id, on: { click: () => Upd.ask(h) } }));
   else if (publishedVer && i.version && verLt(i.version, publishedVer) && !heldBack(i)) note(i.viewers > 0 ? "Update waiting until nobody is connected." : `Updating to v${publishedVer} on its own soon.`, "info");
   if (i.viewers > 0) note(i.viewers === 1 ? "Someone is connected right now." : `${i.viewers} people are connected right now.`, "info");
-  if (i.cap === "failed") note("Screen capture isn't working: " + (i.capErr || "no details") + ". Run the screen test under Manage.");
+  if (isLinux(h) && i.cap === "failed" && /no screen switched on/.test(i.capErr || "")) note("No screen on this one. Connect opens its terminal.", "info"); // a server, as it should be
+  else if (i.cap === "failed") note("Screen capture isn't working: " + (i.capErr || "no details") + ". Run the screen test under Manage.");
   else if (/black/.test(i.capHow || "")) note("The screen looks black: " + i.capHow);
   if (i.updateBlocked?.v) note(`Version ${i.updateBlocked.v} doesn't run on this PC: ${i.updateBlocked.why}. It stays on ${i.version} and tries again later.`, "", whyBtn(h));
   else if (i.rolledBack && heldBack(i)) note(`Version ${undone(i.rolledBack).v} didn't start on this PC, so it went back to ${i.version} by itself.`, "", isLinux(h) ? null : whyBtn(h));
@@ -1706,15 +1707,15 @@ function hostRow(h) {
       el("div", { class: "sub", text: hostSub(h) })),
     helpNote(h),
     h.online ? peekBox(h) : null,
-    h.online && t ? hostMeters(t) : null,
+    h.online && t ? hostMeters(t, isLinux(h)) : null,
     ...hostNotes(h), acts);
 }
-function hostMeters(t) {
+function hostMeters(t, lin) {
   const m = (label, val, pct, warn, bad) => el("div", { class: "meter" + (pct >= bad ? " bad" : pct >= warn ? " warn" : ""), style: `--v:${clamp(pct, 2, 100)}%` }, el("b", { text: val }), label, el("i"));
   return el("div", { class: "meters" },
     t.cpu != null ? m("CPU", Math.round(t.cpu) + "%", t.cpu, 85, 101) : null,
     t.memTotalGB ? m("Memory", Math.round(t.memUsedGB / t.memTotalGB * 100) + "%", t.memUsedGB / t.memTotalGB * 100, 88, 96) : null,
-    t.diskTotalGB ? m("Free on C:", t.diskFreeGB + " GB", 100 - t.diskFreeGB / t.diskTotalGB * 100, 85, 92) : null);
+    t.diskTotalGB ? m(lin ? "Free space" : "Free on C:", t.diskFreeGB + " GB", 100 - t.diskFreeGB / t.diskTotalGB * 100, 85, 92) : null);
 }
 function hostStats(h) {
   const t = h.info?.stats; if (!t) return "";

@@ -34,6 +34,7 @@ with sync_playwright() as p:
     json.dump(dict(server='http://localhost:8791',key=k['key'],name=k['name'],id=ident,user=USER),open(D+'/config.json','w')); start()
     H=f"allHosts.find(h=>h.id==='{ident}')"; ok('it shows up on the dashboard',until(g,f"(loadHosts(),{H}?.online)",20)); sub=g.evaluate(f"hostSub({H})"); ok('   as what it is',re.search(r'v\d',sub) and 'signed in' not in sub,sub); ok('   with its numbers',g.evaluate(f"{H}.info.stats.memTotalGB>0&&{H}.info.stats.diskTotalGB>0"),g.evaluate(f"{H}.info")); g.screenshot(path='/tmp/shots/l_dash.png')
     def cmdrun(c,arg=None,secs=60): return g.evaluate("([id,c,a,s])=>runAndWait(id,c,{arg:a,secs:s}).then(r=>r,e=>'ERR '+e.message)",[ident,c,arg,secs])
+    t=g.evaluate(f"hostRow({H}).textContent"); ok('   no Windows drive, and no alarm about a screen it never had','Free space' in t and 'C:' not in t and "isn't working" not in t,t)
     c=cmdrun('checkup',secs=120); c=json.loads(c) if c[:1]=='{' else dict(items=[],e=c); ok('checkup',len(c['items'])>=4 and any(x['k']=='disk-/' for x in c['items']),c)
     q=json.loads(cmdrun('programs')); ok('programs',any(x['exe']=='neiner-remote' or x['exe'].startswith('nrl') for x in q['programs']),[x['exe'] for x in q['programs']][:20])
     z=subprocess.Popen(['sleep','7777']); time.sleep(.3); q=json.loads(cmdrun('programs')); x=next(x for x in q['programs'] if x['exe']=='sleep'); r=cmdrun('end',json.dumps(dict(exe='sleep',ids=x['ids']))); z.poll(); ok('   end one',r.startswith('Ended') and z.wait(3) is not None,r)
