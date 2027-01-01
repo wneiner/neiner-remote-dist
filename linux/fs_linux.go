@@ -3,11 +3,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -127,3 +130,82 @@ func fsTrash(paths []string) error {
 }
 
 func stayAwake() {}
+
+// ---------------------------------------------------------------- for fsmore.go
+
+func fsCopyFile(ctx context.Context, from, to string, i os.FileInfo, tick func(int64)) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, i.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	err = fsPour(ctx, out, in, tick)
+	if e := out.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		os.Remove(to)
+		return err
+	}
+	os.Chmod(to, i.Mode().Perm())
+	return os.Chtimes(to, time.Time{}, i.ModTime())
+}
+
+func fsCopyLink(from, to string) error {
+	l, err := os.Readlink(from)
+	if err != nil {
+		return fsSaid("That isn't an ordinary file")
+	}
+	return os.Symlink(l, to)
+}
+
+func fsOther(err error) bool { return errors.Is(err, syscall.EXDEV) }
+func fsFull(err error) bool  { return errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT) }
+
+func fsOneDrive(paths []string, dir string) bool {
+	dev := func(p string) uint64 {
+		if i, err := fsLstat(p); err == nil {
+			if s, ok := i.Sys().(*syscall.Stat_t); ok {
+				return uint64(s.Dev)
+			}
+		}
+		return 0
+	}
+	for _, p := range paths {
+		if dev(p) != dev(dir) {
+			return false
+		}
+	}
+	return true
+}
+
+func fsBorn(os.FileInfo) int64 { return 0 }
+
+func fsOwner(i os.FileInfo) string {
+	s, ok := i.Sys().(*syscall.Stat_t)
+	if !ok {
+		return ""
+	}
+	who := strconv.Itoa(int(s.Uid))
+	if u, err := user.LookupId(who); err == nil {
+		who = u.Username
+	}
+	return who + ", " + i.Mode().Perm().String()
+}
+
+func fsMark(string) []byte     { return nil }
+func fsSetMark(string, []byte) {}
+
+func fsReplace(part, to string, i os.FileInfo) error {
+	if r, err := filepath.EvalSymlinks(to); err == nil { // the file itself, not the link to it
+		to = r
+	}
+	os.Chmod(part, i.Mode().Perm())
+	return os.Rename(part, to)
+}
+
+func fsShow(string) error { return fsSaid("That only works on Windows PCs") }

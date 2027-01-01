@@ -28,6 +28,7 @@ type badConn struct {
 	delay, jit time.Duration
 	loss, kbps float64
 	limit      int
+	second     sync.Map
 }
 
 func (c *badConn) push(d int, b []byte, a net.Addr) {
@@ -58,11 +59,36 @@ func (c *badConn) push(d int, b []byte, a net.Addr) {
 	default:
 	}
 }
-func (c *badConn) WriteTo(b []byte, a net.Addr) (int, error) { c.push(0, b, a); return len(b), nil }
+
+// With LABTWO=1 the browser turns to another way once /tmp/lab_two exists, as a phone at home does that has two: everything it
+// asks and sends comes from there, and checks of the old one get no answer. What is sent to the old one still arrives.
+var labTwo = os.Getenv("LABTWO") != ""
+
+const twoUp = 7 // the second way: the same address, this many ports higher
+
+func (c *badConn) WriteTo(b []byte, a net.Addr) (int, error) {
+	if labTwo {
+		if v, ok := c.second.Load(a.String()); ok {
+			a = v.(net.Addr)
+		}
+	}
+	c.push(0, b, a)
+	return len(b), nil
+}
 func (c *badConn) ReadFrom(b []byte) (int, net.Addr, error) {
 	p, ok := <-c.in
 	if !ok {
 		return 0, nil, net.ErrClosed
+	}
+	if _, err := os.Stat("/tmp/lab_two"); labTwo && err == nil {
+		if len(p.b) > 1 && p.b[0] == 1 && p.b[1] == 1 { // the answer to a check
+			return c.ReadFrom(b)
+		}
+		if u, ok := p.a.(*net.UDPAddr); ok {
+			to := &net.UDPAddr{IP: u.IP, Port: u.Port + twoUp}
+			c.second.Store(to.String(), p.a)
+			p.a = to
+		}
 	}
 	return copy(b, p.b), p.a, nil
 }

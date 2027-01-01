@@ -40,6 +40,10 @@ with sync_playwright() as p:
         for d in (0.7,1.5,3,6,12):
             open(DEAD,'w').close(); time.sleep(d); n=g.evaluate("WC.stat.painted"); os.remove(DEAD); t=time.time(); b=until(g,f"S.connected&&WC.stat.painted>{n}+3",25000); t=time.time()-t; same=g.evaluate("S.pc===pc0"); g.evaluate("()=>{pc0=S.pc}")
             print(f'   dead for {d} s: back {t:.1f} s after it lives again, same session: {same}'); ok(f'nothing gets through for {d} s: back soon, in the same session',b and t<4 and same,(t,same)); g.wait_for_timeout(8000)
+    # a phone that goes on over another way while the old one falls silent: the PC goes along instead of hanging up
+    if not only or only=='two':
+        os.environ['LABTWO']='1'; app('8,0,50000,800,1',(1024,768)); g.wait_for_timeout(3000); g.evaluate("()=>{window.pc0=S.pc}"); open('/tmp/lab_two','w').close(); g.wait_for_timeout(15000); n=g.evaluate("WC.stat.painted"); g.wait_for_timeout(27000); m=g.evaluate("WC.stat.painted")
+        ok('another way than the PC picked: nobody hangs up',g.evaluate("S.pc===pc0&&S.connected") and m-n>300,(m-n,g.evaluate("(Log.cur?.ev||[]).map(e=>e.m)"))); del os.environ['LABTWO']; os.remove('/tmp/lab_two')
     # the other way the picture can come: as a video, which is what Firefox on a phone gets
     if (not only or only=='video') and BROWSER!='firefox': # the one for tests has no H.264 there
         g.evaluate("()=>{Prefs.set('decoder','video')}")

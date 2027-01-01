@@ -1297,6 +1297,7 @@ type Peer struct {
 	restarted      atomic.Int64    // when the last one went out
 	keyAt          atomic.Int64    // when a whole picture last went out to this viewer ("Fast")
 	tw             *twice          // the "Compatible" path on a line that loses packets
+	way            *follow         // which way the viewer uses
 	askedKey       atomic.Bool
 	sig            *Signal
 	lastPing       atomic.Int64 // unix nanos of the last ctl ping
@@ -1308,7 +1309,7 @@ type Peer struct {
 	pendingCands []webrtc.ICECandidateInit
 }
 
-func newAPI(tw *twice) (*webrtc.API, error) {
+func newAPI(tw *twice, way *follow) (*webrtc.API, error) {
 	m := &webrtc.MediaEngine{}
 	fb := []webrtc.RTCPFeedback{{Type: "ccm", Parameter: "fir"}, {Type: "nack"}, {Type: "nack", Parameter: "pli"}}
 	for i, prof := range []string{"42e01f", "42001f", "640c1f", "4d001f"} {
@@ -1333,7 +1334,8 @@ func newAPI(tw *twice) (*webrtc.API, error) {
 		return nil, err
 	}
 	se := webrtc.SettingEngine{}
-	se.SetICETimeouts(5*time.Second, 15*time.Second, 1*time.Second)
+	se.SetICETimeouts(5*time.Second, 25*time.Second, 1*time.Second) // gone for good only after half a minute: see follow.go
+	se.SetICEBindingRequestHandler(way.asked)
 	se.SetSTUNGatherTimeout(1500 * time.Millisecond)
 	// Browsers hide their local address, so their best path always counts as "reflexive", and by
 	// default the library sits on such a path for a full second in case a nicer one turns up.
@@ -1406,7 +1408,8 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 	}
 	n := opts.norm()
 	tw := &twice{}
-	api, err := newAPI(tw)
+	way := &follow{}
+	api, err := newAPI(tw, way)
 	if err != nil {
 		return nil, err
 	}
@@ -1417,7 +1420,10 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 			return nil, err
 		}
 	}
-	p := &Peer{sid: sid, pc: pc, s: s, rttMs: 60, born: born, sig: sig, tw: tw}
+	if t := pc.SCTP(); t != nil && t.Transport() != nil {
+		t.Transport().ICETransport().OnSelectedCandidatePairChange(way.picked)
+	}
+	p := &Peer{sid: sid, pc: pc, s: s, rttMs: 60, born: born, sig: sig, tw: tw, way: way}
 	p.wantAudio.Store(opts.Audio)
 	p.late = opts.Late
 	// Never keep a half-open peer around: if it isn't connected in 30 s, drop it.
@@ -1528,6 +1534,7 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 
 	pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
 		log.Printf("peer %s: %s", sid, st)
+		way.state(st)
 		switch st {
 		case webrtc.PeerConnectionStateConnected:
 			p.connected.Store(true)
@@ -1582,6 +1589,7 @@ func (s *Streamer) newFilePeer(p *Peer, sig *Signal) (*Peer, error) {
 	})
 	p.pc.OnConnectionStateChange(func(st webrtc.PeerConnectionState) {
 		log.Printf("files %s: %s", p.sid, st)
+		p.way.state(st)
 		switch st {
 		case webrtc.PeerConnectionStateConnected:
 			if p.connected.Swap(true) {
@@ -1688,6 +1696,9 @@ func (p *Peer) sendOffer(sig *Signal, offer webrtc.SessionDescription) error {
 	sdp := p.pc.LocalDescription().SDP
 	mu.Unlock()
 	log.Printf("peer %s: offer after %d ms, %d addresses", p.sid, time.Since(p.born).Milliseconds(), strings.Count(sdp, "a=candidate:"))
+	if p.connected.Load() && time.Since(time.Unix(0, p.lastPing.Load())) < 4*time.Second { // it's still heard: then this way is quicker, and a page that noticed nothing gets it too
+		p.sendCtl(map[string]any{"t": "offer", "sdp": sdp})
+	}
 	sig.Send(p.sid, map[string]any{"type": "offer", "sdp": sdp})
 	return nil
 }

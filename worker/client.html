@@ -432,6 +432,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 /* ---- files, full screen */
 #drive{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--bg);color:var(--text);overflow:hidden;overscroll-behavior:contain}
 #drive[open]{display:grid;grid-template:auto auto 1fr auto/auto 1fr;grid-template-areas:"top top" "crumb crumb" "side main" "sel sel"}
+#drive.stat[open]{grid-template:auto auto 1fr auto auto/auto 1fr;grid-template-areas:"top top" "crumb crumb" "side main" "stat stat" "sel sel"}
 #drive::backdrop{background:var(--bg)}
 #drive[open]{animation:dvin .22s var(--ease)}
 @keyframes dvin{from{opacity:0;transform:translateY(14px)}}
@@ -484,6 +485,42 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 .dgrid .drow.pic>.dn{display:none}
 .dgrid .drow small,.dgrid .dck{display:none}
 .dgrid .drow.vid .dth::after{content:"";position:absolute;right:7px;top:7px;border:6px solid transparent;border-left:10px solid #fff;border-right:0;filter:drop-shadow(0 1px 2px #000)}
+/* details: a table, as on a PC */
+.dhead2{position:sticky;top:calc(var(--s3) * -1);z-index:3;display:grid;grid-template-columns:var(--dcols);gap:0 var(--s3);margin:calc(var(--s3) * -1) 0 2px;padding:0 var(--s2);background:var(--bg);border-bottom:1px solid var(--line);font-size:var(--fs-12);color:var(--dim)}
+.dhead2 button{display:flex;align-items:center;gap:4px;min-width:0;min-height:36px;border:0;background:none;color:inherit;padding:0;font-weight:600;text-align:left;white-space:nowrap}
+.dhead2 button:hover,.dhead2 button[aria-pressed=true]{color:var(--text)}
+.dhead2 .icon{width:12px;height:12px;transform:rotate(-90deg);flex:none}.dhead2 .dn .icon{}.dhead2 [data-d=down] .icon{transform:rotate(90deg)}
+.dhead2 .r{justify-content:flex-end}
+.dhead2 .ca{justify-content:center}.dhead2 .ca i{width:18px;height:18px;border-radius:5px;border:2px solid var(--line-strong);display:grid;place-items:center}.dhead2 .ca .icon{display:none;transform:none}
+.dhead2 .ca[aria-pressed=true] i{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}.dhead2 .ca[aria-pressed=true] .icon{display:block}
+.ddet{--dcols:24px 28px minmax(0,1fr) 138px 128px 84px}
+.ddet .drow{grid-template-columns:var(--dcols);min-height:36px;padding:3px var(--s2);border-radius:var(--r1);contain-intrinsic-size:auto 36px;font-size:var(--fs-14,14px)}
+.ddet .drow .dth{width:28px;height:28px;border-radius:6px}.ddet .drow .dth .icon{width:17px;height:17px}.ddet .drow .dth b{font-size:8px}
+.ddet .drow .dck{order:-1;width:18px;height:18px;border-radius:5px;justify-self:center;opacity:.35}.ddet .drow .dck .icon{width:12px;height:12px}
+.ddet .drow:hover .dck,.ddet.dlist .drow[aria-selected=true] .dck,.picking .ddet .dck{opacity:1}
+.ddet .drow:not([aria-selected=true]) .dck .icon{visibility:hidden}
+.ddet .dc{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim);font-size:var(--fs-13);font-variant-numeric:tabular-nums}.ddet .dc.r{text-align:right}
+.ddet .drow+.drow{box-shadow:inset 0 1px 0 color-mix(in srgb,var(--line) 45%,transparent)}
+html.touch .ddet .drow{min-height:46px;contain-intrinsic-size:auto 46px}
+#dmain.slim .ddet{--dcols:24px 28px minmax(0,1fr) 92px 72px}#dmain.slim .ddet :is(.ct){display:none}
+.drow.cut{opacity:.5}
+#dstat{grid-area:stat;display:flex;align-items:center;gap:var(--s3);padding:5px calc(var(--s4) + var(--sar)) calc(5px + var(--sab)) calc(var(--s4) + var(--sal));border-top:1px solid var(--line);font-size:var(--fs-12);color:var(--dim);white-space:nowrap;overflow:hidden}
+#dstat span{overflow:hidden;text-overflow:ellipsis}#dstat span+span{margin-left:auto}
+#drive:has(#dsel:not([hidden])) #dstat{padding-bottom:5px}
+#dclip{position:absolute;left:50%;bottom:calc(44px + var(--sab));transform:translateX(-50%);z-index:3;display:flex;align-items:center;gap:var(--s2);max-width:calc(100vw - 24px);padding:var(--s2) var(--s2) var(--s2) var(--s4);background:var(--panel2);border:1px solid var(--line);border-radius:var(--r-pill);box-shadow:var(--shadow)}
+#dclip span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#drive:has(#dclip:not([hidden])) #dadd{bottom:calc(112px + var(--sab))}
+#drive.stat #dadd{bottom:calc(46px + var(--sab))}#drive.stat:has(#dclip:not([hidden])) #dadd{bottom:calc(112px + var(--sab))}
+@media (max-width:639px){#dsel .wideonly{display:none}}
+#dmenu hr{width:100%;border:0;border-top:1px solid var(--line);margin:var(--s1) 0}
+#dmenu.at{bottom:auto;right:auto;max-height:calc(100dvh - 24px);overflow:auto}#dmenu.at button{min-height:36px}html.touch #dmenu.at button{min-height:46px}
+#dmenu{max-height:calc(100dvh - 110px);overflow:auto}
+#dmenu kbd{margin-left:auto;padding-left:var(--s5);font:12px var(--mono);color:var(--dim);background:none;border:0}
+.dinfo{display:grid;grid-template-columns:auto 1fr;gap:var(--s2) var(--s4);margin:0 0 var(--s4)}.dinfo dt{color:var(--dim)}.dinfo dd{margin:0;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.dpicks{display:flex;flex-direction:column;gap:var(--s2);margin-top:var(--s4)}.dpicks .btn{justify-content:flex-start;height:auto;min-height:var(--ctl);padding:var(--s2) var(--s4);text-align:left}.dpicks small{display:block;color:var(--dim);font-weight:400}
+.dvp textarea{align-self:stretch;justify-self:stretch;margin:0;padding:calc(68px + var(--sat)) var(--s4) calc(24px + var(--sab));border:0;border-radius:0;resize:none;background:var(--bg);color:var(--text);font:16px/1.5 var(--mono);outline:0;touch-action:auto}
+@media (hover:hover){.dvp textarea{font-size:13px}}
+.tcopy{max-height:52vh;margin:0 0 var(--s4);padding:var(--s3);overflow:auto;border:1px solid var(--line);border-radius:var(--r2);background:var(--bg);font:13px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;touch-action:auto}
 .dck{width:22px;height:22px;border-radius:50%;border:2px solid var(--line-strong);opacity:0;display:grid;place-items:center}
 .picking .dck{opacity:1}
 .drow[aria-selected=true]{background:var(--acc-soft)}
@@ -525,6 +562,7 @@ dialog.sheet::backdrop{background:var(--scrim);-webkit-backdrop-filter:blur(3px)
 /* what is on its way */
 #dx{position:fixed;left:50%;bottom:calc(var(--s4) + var(--sab));transform:translateX(-50%);z-index:20;width:min(420px,calc(100vw - 24px));background:var(--panel2);border:1px solid var(--line);border-radius:var(--r3);box-shadow:var(--shadow);overflow:hidden}
 #drive #dx{bottom:calc(88px + var(--sab))}
+#drive:has(#dclip:not([hidden])) #dx{bottom:calc(112px + var(--sab))}#drive:has(#dclip:not([hidden])):has(#dx:not([hidden])) #dadd{display:none}
 #dx .dxh{display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s2) var(--s2) var(--s4)}
 #dx .dxh button.t{flex:1;min-width:0;border:0;background:none;text-align:left;padding:0;min-height:36px}
 body:has(#drive[open]) #toast{bottom:calc(152px + var(--sab));top:auto}
@@ -571,6 +609,11 @@ body:has(#drive[open]) #toast{bottom:calc(152px + var(--sab));top:auto}
   <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
   <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 3h6l-1 7 3 3v2H7v-2l3-3-1-7zM12 15v6"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9l-4 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h9a1 1 0 0 1 1 1v1"/></symbol>
+  <symbol id="i-move" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13h7M12.5 10.5L15 13l-2.5 2.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.5 5 5.5.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.5-.8z"/></symbol>
+  <symbol id="i-columns" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18M10 6v12M16 6v12"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19z"/><path d="M14.5 6.5l3 3"/></symbol>
   <symbol id="i-text" viewBox="0 0 24 24"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8.5 9h7M12 9v7"/></symbol>
   <symbol id="i-rec" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></symbol>
@@ -670,6 +713,8 @@ body:has(#drive[open]) #toast{bottom:calc(152px + var(--sab));top:auto}
   <div id="dmain" tabindex="-1"></div>
   <button type="button" class="btn pri" id="dadd"><svg class="icon"><use href="#i-plus"/></svg><span>Send</span></button>
   <div id="dmenu" role="menu" hidden></div>
+  <div id="dstat" hidden></div>
+  <div id="dclip" role="status" hidden></div>
   <div id="dsel" hidden></div>
   <div id="dview" hidden></div>
 </dialog>
@@ -696,7 +741,8 @@ body:has(#drive[open]) #toast{bottom:calc(152px + var(--sab));top:auto}
     <div id="termHead"><h2 id="termT">Terminal</h2>
       <select id="termAs" aria-label="Runs as" data-tip="Whose rights it has"></select>
       <select id="termShell" aria-label="Kind of terminal"><option value="ps">PowerShell</option><option value="cmd">Command Prompt</option></select>
-      <button class="btn ibtn ghost push" type="button" id="termHide" aria-label="Hide the terminal" data-tip="Hide it. What runs in it goes on"><svg class="icon r90"><use href="#i-chev"/></svg></button>
+      <button class="btn ibtn ghost push" type="button" id="termCopy" aria-label="Copy text" data-tip="Copy the last answer, or anything in here"><svg class="icon"><use href="#i-copy"/></svg></button>
+      <button class="btn ibtn ghost" type="button" id="termHide" aria-label="Hide the terminal" data-tip="Hide it. What runs in it goes on"><svg class="icon r90"><use href="#i-chev"/></svg></button>
       <button class="btn ibtn ghost" type="button" id="termEnd" aria-label="End the terminal" data-tip="End it and everything that runs in it"><svg class="icon"><use href="#i-x"/></svg></button></div>
     <div id="termBox"></div>
     <div id="termKeys" role="toolbar" aria-label="Keys a phone doesn't have"></div>
@@ -880,7 +926,7 @@ body:has(#drive[open]) #toast{bottom:calc(152px + var(--sab));top:auto}
 
 <script>
 "use strict";
-const VERSION = "0.6.3", NONCE = document.currentScript.nonce;
+const VERSION = "0.6.4", NONCE = document.currentScript.nonce;
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1244,6 +1290,14 @@ function showGen(keep) {
   if (!d.open) d.showModal();
 }
 $("txtForm").addEventListener("submit", (e) => e.preventDefault());
+// One of several. Empty when nothing was chosen.
+function pickOne(title, opts) {
+  const d = $("gen"); if (d.open) return Promise.resolve("");
+  return new Promise((res) => {
+    let v = ""; d.replaceChildren(el("h2", { class: "dtitle", id: "genT", text: title }), el("div", { class: "dpicks" }, ...opts.map(([k, t, more]) => el("button", { type: "button", class: "btn", on: { click: () => { v = k; d.close(); } } }, el("span", {}, t, el("small", { text: more }))))), el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn ghost", text: "Cancel", on: { click: () => d.close() } })));
+    d.addEventListener("close", () => res(v), { once: true }); showGen();
+  });
+}
 // A dialog's close event comes a moment later, when the same dialog may already be asking something
 // else. So whoever gets one checks whether it is really closed, and an answer counts right away.
 let askNo = 0;
@@ -2592,9 +2646,7 @@ function startReofferListen() {
           if (m.data?.type === "offer") {
             since = now() + 6000; // it's working on it: give that time
             try {
-              const pc = S.pc, sid = S.sid; await pc.setRemoteDescription(m.data); lateCands(pc);
-              await pc.setLocalDescription(await pc.createAnswer()); if (!alive() || pc !== S.pc) break;
-              signal(sid, { type: "answer", sdp: pc.localDescription.sdp });
+              await takeOffer(m.data.sdp); if (!alive()) break;
             } catch { /* renegotiation failed; the failed-state path will retry */ }
           } else if (m.data?.type === "cand") lateCand(S.pc, m.data);
           else if (m.data?.type === "error") { overlayFail(m.data.msg); ac.abort(); break; }
@@ -2602,6 +2654,13 @@ function startReofferListen() {
       }
     } finally { if (S.reofferAbort === ac) S.reofferAbort = null; }
   })();
+}
+// The PC looks for a new way. It says so through the server, and when this page is still heard over there, right here too.
+async function takeOffer(sdp) {
+  const pc = S.pc, sid = S.sid, gen = S.gen; if (!pc || S.offered === sdp) return; S.offered = sdp;
+  await pc.setRemoteDescription({ type: "offer", sdp }); lateCands(pc);
+  await pc.setLocalDescription(await pc.createAnswer()); if (gen !== S.gen || pc !== S.pc) return;
+  signal(sid, { type: "answer", sdp: pc.localDescription.sdp });
 }
 function stopReofferListen() { S.reofferAbort?.abort(); S.reofferAbort = null; }
 // From Wi-Fi to mobile, or a router that forgot the way: a browser takes five seconds and more to notice, and the picture
@@ -3034,6 +3093,7 @@ function onCtl(m) {
     case "clippic": case "clipfiles": Paste.theirs(m); break;
     case "shape": setCursorShape(m); break;
     case "hstats": S.hstats = m; thinLine(m.target); break;
+    case "offer": if (typeof m.sdp === "string") takeOffer(m.sdp).catch(() => {}); break;
     case "pong": S.pongAt = Mend.heard = now(); Mend.over(); if (typeof m.ts === "number") S.ctlRtt = Math.max(0, now() - m.ts); break;
     case "log": LOGS[m.which === "service" ? "service" : "agent"] = String(m.data ?? ""); renderLogs(); break;
     case "chat": if (Chat.id) pollChat(); else notify(`${S.host?.name || "They"} sent a chat message. It's under Share.`, { ms: 6000 }); break;
@@ -4584,7 +4644,7 @@ const Drive = {
   open(h) {
     if (!canFs(h)) { notify(h.online === false ? offlineReason(h.name) : `${h.name} needs version 0.6.0 for this. It updates by itself when nobody is connected.`, { level: "warn", ms: 6000 }); return; }
     if (this.on) return;
-    if (this.h?.id !== h.id) { this.forget(); this.h = { id: h.id, name: h.name || h.id, os: h.info?.os }; }
+    if (this.h?.id !== h.id) { this.forget(); this.h = { id: h.id, name: h.name || h.id, os: h.info?.os }; } this.h.v = h.info?.version || "0";
     releaseInputs(); $("drive").append($("dx")); $("drive").showModal(); $("dmain").focus({ preventScroll: true }); if (!PANE) pushEntry({ nr: 3 }, inSession ? "#host=" + encodeURIComponent(h.id) : "#files=" + encodeURIComponent(h.id));
     this.hook(); this.go(this.path || "", { keep: true });
   },
@@ -4615,13 +4675,14 @@ const Drive = {
     if (this.path) { this.go("", { keep: true }); return true; }
     this.close(); return false;
   },
-  say(text, bad) { const b = el("div", { class: "dhint" + (bad ? " bad" : ""), role: bad ? "alert" : null, text }); if (bad) b.append(el("br"), el("button", { type: "button", class: "btn", text: "Try again", on: { click: () => { this.hook(); this.go(this.path || "", { keep: true }); } } })); $("dmain").replaceChildren(b); },
+  can(v = "0.6.4") { return !verLt(this.h?.v || "0", v); },
+  say(text, bad) { this.stat(""); const b = el("div", { class: "dhint" + (bad ? " bad" : ""), role: bad ? "alert" : null, text }); if (bad) b.append(el("br"), el("button", { type: "button", class: "btn", text: "Try again", on: { click: () => { this.hook(); this.go(this.path || "", { keep: true }); } } })); $("dmain").replaceChildren(b); },
   async go(path, { keep = false } = {}) {
     this.ctl?.abort(); const ctl = (this.ctl = new AbortController());
     if (this.path !== null && !this.q) this.top.set(this.path, $("dmain").scrollTop);
     if (!keep && this.path !== null && this.path !== path) this.trail.push(this.path);
     this.pickNone(); this.menu(); if (!$("dq").hidden) this.endFind();
-    this.path = path; this.head();
+    this.path = path; this.head(); this.clipBar();
     const slow = setTimeout(() => { if (this.ctl === ctl) this.say(this.link?.up ? "Opening…" : `Connecting to ${this.h.name}…`); }, this.list.length || this.places ? 350 : 0);
     try {
       if (!path) {
@@ -4653,8 +4714,10 @@ const Drive = {
     $("dback").hidden = !p; $("dfind").hidden = $("dopt").hidden = !p; $("dadd").hidden = !p || !!this.pick.size;
     for (const b of $("dside").children) b.toggleAttribute("aria-current", b.dataset.p === (here?.path || ""));
   },
-  ICON: { home: "folder", desktop: "monitor", documents: "text", downloads: "download", pictures: "camera", music: "volume", videos: "play", drive: "drive" },
-  side() { $("dside").replaceChildren(...(this.places || []).map((x) => el("button", { type: "button", "data-p": x.path, on: { click: () => this.go(x.path) } }, icon(this.ICON[x.kind] || "folder"), el("span", { text: x.name })))); this.head(); },
+  ICON: { pin: "star", home: "folder", desktop: "monitor", documents: "text", downloads: "download", pictures: "camera", music: "volume", videos: "play", drive: "drive" },
+  pins() { const l = Store.get("dpin:" + this.h.id, []); return Array.isArray(l) ? l.filter((x) => x && typeof x.path === "string" && typeof x.name === "string").map((x) => ({ name: x.name, path: x.path, kind: "pin" })) : []; },
+  pin(path, name) { const l = this.pins(), had = l.some((x) => x.path === path); Store.set("dpin:" + this.h.id, had ? l.filter((x) => x.path !== path) : [...l, { name, path }].slice(-30)); this.side(); if (!this.path) this.drawPlaces(); notify(had ? `${name} isn't pinned any more` : `${name} is pinned to the start`); },
+  side() { $("dside").replaceChildren(...[...this.pins(), ...(this.places || [])].map((x) => el("button", { type: "button", "data-p": x.path, on: { click: () => this.go(x.path) } }, icon(this.ICON[x.kind] || "folder"), el("span", { text: x.name })))); this.head(); },
   drawPlaces() {
     const one = (x) => {
       const used = x.total ? (1 - x.free / x.total) * 100 : 0;
@@ -4662,33 +4725,72 @@ const Drive = {
         x.total ? el("i", { style: `--v:${used.toFixed(1)}%` }) : null, x.total ? el("small", { text: `${fmtSize(x.free)} free of ${fmtSize(x.total)}` }) : null);
     };
     const f = this.places.filter((x) => x.kind !== "drive"), d = this.places.filter((x) => x.kind === "drive");
-    this.list = this.shown = [];
-    $("dmain").replaceChildren(el("div", { class: "dplaces" }, ...f.map(one)), d.length ? el("h3", { text: "Drives" }) : "", el("div", { class: "dplaces" }, ...d.map(one)));
+    this.list = this.shown = []; this.stat(""); const pins = this.pins();
+    $("dmain").replaceChildren(pins.length ? el("h3", { text: "Pinned", style: "margin-top:0" }) : "", pins.length ? el("div", { class: "dplaces" }, ...pins.map(one)) : "", pins.length ? el("h3", { text: "Folders" }) : "", el("div", { class: "dplaces" }, ...f.map(one)), d.length ? el("h3", { text: "Drives" }) : "", el("div", { class: "dplaces" }, ...d.map(one)));
   },
   opt() { // how this folder is shown: what was chosen for it, or what suits it
     const k = this.path === this.places?.find((x) => x.kind === "downloads")?.path ? "dl" : "all", fs = this.list.filter((e) => !e.d), pics = fs.filter((e) => /^(pic|web|vid|heic)$/.test(kindOf(e))).length;
-    return { by: Store.get("dby:" + k, k === "dl" ? "m" : "n"), k, grid: Store.get("dgrid", "auto") === "auto" ? pics > 3 && pics >= fs.length * .6 : Store.get("dgrid") === "yes", hid: Store.get("dhid", false) };
+    const by = Store.get("dby:" + k, k === "dl" ? "m" : "n"), room = $("dmain").clientWidth, want = Store.get("dview", "auto");
+    const view = /^(det|list|pics)$/.test(want) ? want : !this.q && pics > 3 && pics >= fs.length * .6 ? "pics" : room >= 560 ? "det" : "list";
+    return { by: /^[nmst]$/.test(by) ? by : "n", rev: !!Store.get("drev:" + k, false), k, want, view, grid: view === "pics", det: view === "det", hid: Store.get("dhid", false), du: !!Store.get("ddu", false) && this.can() };
+  },
+  order(by) { const o = this.opt(); Store.set("drev:" + o.k, o.by === by ? !o.rev : false); Store.set("dby:" + o.k, by); this.draw(true); },
+  kind(e) { // in words, as a PC says it
+    if (e.d) return "Folder"; const x = extOf(e.n), X = x.toUpperCase(), k = kindOf(e);
+    return { exe: "Program", msi: "Installer", lnk: "Shortcut", dll: "Program part", bat: "Batch file", cmd: "Batch file", ps1: "PowerShell script", sh: "Script", txt: "Text", log: "Log", url: "Web link", doc: "Word document", docx: "Word document", xls: "Excel sheet", xlsx: "Excel sheet", ppt: "PowerPoint", pptx: "PowerPoint", pdf: "PDF document", html: "Web page", htm: "Web page", csv: "Table, CSV" }[x]
+      || { pic: X + " picture", web: X + " picture", heic: X + " picture", vid: X + " video", aud: X + " sound", txt: X + " file", doc: X + " document", zip: X + " archive" }[k] || (x && x.length < 9 ? X + " file" : "File");
+  },
+  sizeOf(e) { return e.d ? this.sizes.get(this.full(e) + "|" + e.m) ?? -1 : e.s || 0; },
+  sizeText(e) { const n = this.sizeOf(e); return e.d && n < 0 ? "" : fmtSize(n); },
+  sort() {
+    const o = this.opt(), cmp = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare, v = o.rev ? -1 : 1;
+    const by = { n: (a, b) => cmp(a.n, b.n), m: (a, b) => (b.m || 0) - (a.m || 0), s: (a, b) => this.sizeOf(b) - this.sizeOf(a), t: (a, b) => cmp(this.kind(a), this.kind(b)) }[o.by];
+    this.shown.sort((a, b) => (b.d ? 1 : 0) - (a.d ? 1 : 0) || v * by(a, b) || cmp(a.n, b.n));
+  },
+  heads(o) { // the titles over the columns: a tap sorts, another one turns it around
+    const one = (by, t, cls = "") => el("button", { type: "button", class: cls, "data-by": by, "aria-pressed": String(o.by === by), "data-d": (by === "n" || by === "t") === !o.rev ? "up" : "down", "aria-label": `${t}${o.by === by ? (o.rev ? ", turned around" : ", in order") : ""}. Sort by it`, on: { click: () => this.order(by) } }, el("span", { text: t }), o.by === by ? icon("chev") : "");
+    return el("div", { class: "dhead2", role: "group", "aria-label": "Columns" }, el("button", { type: "button", class: "ca", "aria-label": "Pick all or none", on: { click: () => this.pick.size === this.shown.length ? this.pickNone() : this.pickAll() } }, el("i", {}, icon("ok"))), el("span"), one("n", "Name", "cn"), one("m", "Changed", "cd"), one("t", "Type", "ct"), one("s", "Size", "r"));
   },
   draw(fresh) {
-    const o = this.opt(), box = $("dmain"), cmp = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare;
-    const by = { n: (a, b) => cmp(a.n, b.n), m: (a, b) => (b.m || 0) - (a.m || 0), s: (a, b) => (b.s || 0) - (a.s || 0) }[o.by];
-    this.shown = this.list.filter((e) => o.hid || !e.h); if (!this.q) this.shown.sort((a, b) => (b.d ? 1 : 0) - (a.d ? 1 : 0) || by(a, b) || cmp(a.n, b.n));
-    if (fresh) this.eye?.disconnect(); this.grow = null;
+    const o = this.opt(), box = $("dmain"); box.classList.toggle("slim", box.clientWidth < 700); this.was = o.view;
+    this.shown = this.list.filter((e) => o.hid || !e.h); if (!this.q || o.det && Store.get("dby:" + o.k)) this.sort();
+    if (fresh) this.eye?.disconnect(); this.grow = null; this.stat();
     if (!this.shown.length) { box.replaceChildren(el("div", { class: "dhint", text: this.q ? "Nothing found." : this.list.length ? "Only hidden files are in here." : "This folder is empty." })); return; }
     const dirs = o.grid ? this.shown.filter((e) => e.d) : [], rest = o.grid ? this.shown.filter((e) => !e.d) : this.shown;
-    const L = el("div", { class: "dlist", role: "listbox", "aria-multiselectable": "true" }), G = o.grid ? el("div", { class: "dgrid", role: "listbox", "aria-multiselectable": "true" }) : L, end = el("div");
+    const L = el("div", { class: "dlist", role: "listbox", "aria-label": "Files and folders", "aria-multiselectable": "true" }), G = o.grid ? el("div", { class: "dgrid", role: "listbox", "aria-label": "Files", "aria-multiselectable": "true" }) : L, end = el("div");
     this.eye = new IntersectionObserver((es) => { for (const e of es) if (e.target === end) { if (e.isIntersecting) more(); } else this.see(e.target, e.isIntersecting); }, { root: box, rootMargin: "500px" });
-    this.grow = o.grid ? null : (es) => { rest.push(...es); if (this.shown !== rest) this.shown.push(...es); if (i < 240) more(); else this.eye.observe(end); };
-    let i = 0; const more = () => { const f = document.createDocumentFragment(), to = Math.min(rest.length, i + 240); for (; i < to; i++) f.append(this.row(rest[i], o.grid)); G.append(f); if (i >= rest.length) this.eye.unobserve(end); };
-    for (const d of dirs) L.append(this.row(d)); more();
-    box.replaceChildren(...(o.grid ? [dirs.length ? L : "", G] : [L]), end, this.cut ? el("p", { class: "dhint", text: this.q ? "There may be more. Add another word to narrow it down." : `Only the first ${this.list.length.toLocaleString()} are listed.` }) : "");
+    this.grow = o.grid ? null : (es) => { rest.push(...es); if (this.shown !== rest) this.shown.push(...es); this.stat(); if (i < 240) more(); else this.eye.observe(end); };
+    let i = 0; const more = () => { const f = document.createDocumentFragment(), to = Math.min(rest.length, i + 240); for (; i < to; i++) f.append(this.row(rest[i], o.view)); G.append(f); if (i >= rest.length) this.eye.unobserve(end); };
+    for (const d of dirs) L.append(this.row(d)); this.reach = (n) => { while (i < rest.length && i <= n) more(); }; more();
+    const note = this.cut ? el("p", { class: "dhint", text: this.q ? "There may be more. Add another word to narrow it down." : `Only the first ${this.list.length.toLocaleString()} are listed.` }) : "";
+    if (o.det) { L.classList.add("ddet"); const H = this.heads(o); H.classList.add("ddet"); box.replaceChildren(H, L, end, note); } else box.replaceChildren(...(o.grid ? [dirs.length ? L : "", G] : [L]), end, note);
     if (i < rest.length) this.eye.observe(end);
+    if (o.du && !this.q) this.weigh();
+  },
+  // How big the folders are. The PC adds it up, one after the other, and each shows up as soon as it is known.
+  sizes: new Map(),
+  async weigh() {
+    const at = this.path, ds = this.shown.filter((e) => e.d && !this.sizes.has(this.full(e) + "|" + e.m)).slice(0, 400); if (!ds.length || this.weighing === at) return;
+    this.weighing = at; const by = new Map(ds.map((e) => [this.full(e), e])), sig = this.ctl?.signal;
+    try {
+      await this.link.ask("du", { paths: [...by.keys()] }, { signal: sig, until: (m) => m.ok, msg: (m) => { const e = by.get(m.p); if (!e || m.s < 0) return; this.sizes.set(m.p + "|" + e.m, m.s); if (this.path === at) { const b = this.rowOf(e), c = b?.querySelector(".cs") || b?.querySelector("small"); if (c) c.textContent = b.querySelector(".cs") ? fmtSize(m.s) : this.under(e); } } });
+      if (this.path === at && !this.q && this.opt().by === "s" && !this.pick.size) this.draw(true); else if (this.path === at) this.stat();
+    } catch { /* then without */ } finally { if (this.weighing === at) this.weighing = null; }
+  },
+  rowOf(e) { for (const b of $("dmain").querySelectorAll(".drow")) if (b.entry === e) return b; return null; },
+  stat(t) {
+    const b = $("dstat"), on = t === undefined && !!this.path && this.list.length > 0; b.hidden = !on; $("drive").classList.toggle("stat", on); if (!on) return;
+    const d = this.shown.filter((e) => e.d).length, f = this.shown.length - d, sum = this.shown.reduce((a, e) => a + Math.max(0, this.sizeOf(e)), 0), n = (k, w) => k ? `${k.toLocaleString()} ${w}${k === 1 ? "" : "s"}` : "", hid = this.list.length - this.shown.length;
+    const drv = this.places?.filter((x) => x.total && this.path.toLowerCase().startsWith(x.path.toLowerCase())).sort((a, c) => c.path.length - a.path.length)[0];
+    b.replaceChildren(el("span", { text: [n(d, "folder"), n(f, "file"), sum ? fmtSize(sum) : "", hid ? `${hid} hidden` : ""].filter(Boolean).join(" · ") }), drv ? el("span", { text: `${fmtSize(drv.free)} free` }) : "");
   },
   full(e) { return e.p || this.path.replace(/[\\/]$/, "") + (this.path.startsWith("/") ? "/" : "\\") + e.n; },
   badge(e) { const k = kindOf(e), x = extOf(e.n); return el("span", { class: "dth" + (e.d ? " dir" : "") }, e.d ? icon("folder") : k === "vid" ? icon("play") : k === "aud" ? icon("volume") : x && x.length < 5 ? el("b", { text: x }) : icon("file")); },
-  row(e, grid) {
-    const k = kindOf(e), b = el("button", { type: "button", class: "drow" + (/^(pic|web)$/.test(k) ? " pic" : k === "vid" ? " vid" : ""), role: "option", "aria-selected": String(this.pick.has(e)), title: grid ? e.n : null }, this.badge(e),
-      el("span", { class: "dn" }, e.n, el("small", { text: [e.d ? "" : fmtSize(e.s || 0), fmtDate(e.m), e.c ? "in the cloud" : "", this.q && e.p ? dirOf(e.p) : ""].filter(Boolean).join(" · ") })), el("span", { class: "dck", "aria-hidden": "true" }, icon("ok", "sm")));
+  under(e) { return [e.d ? this.sizeText(e) : fmtSize(e.s || 0), fmtDate(e.m), e.c ? "in the cloud" : "", this.q && e.p ? dirOf(e.p) : ""].filter(Boolean).join(" · "); },
+  row(e, view) {
+    const grid = view === "pics", det = view === "det", k = kindOf(e), cut = this.clip?.op === "move" && this.clip.hid === this.h.id && this.clip.paths.includes(this.full(e)), b = el("button", { type: "button", class: "drow" + (/^(pic|web)$/.test(k) ? " pic" : k === "vid" ? " vid" : "") + (cut ? " cut" : ""), role: "option", "aria-selected": String(this.pick.has(e)), title: grid || det ? e.n : null }, this.badge(e),
+      det ? el("span", { class: "dn" }, e.n, this.q && e.p ? el("small", { text: dirOf(e.p) }) : "") : el("span", { class: "dn" }, e.n, el("small", { text: this.under(e) })),
+      det ? el("span", { class: "dc cd", text: fmtDate(e.m) }) : "", det ? el("span", { class: "dc ct", text: e.c ? "In the cloud" : this.kind(e) }) : "", det ? el("span", { class: "dc r cs", text: this.sizeText(e) }) : "", el("span", { class: "dck", "aria-hidden": "true" }, icon("ok", "sm")));
     b.entry = e; if (k === "pic" && !e.c) this.eye.observe(b);
     return b;
   },
@@ -4711,14 +4813,18 @@ const Drive = {
   tq: [], busy: 0,
   queue(f) { this.tq.push(f); const run = () => { while (this.busy < 4 && this.tq.length) { this.busy++; this.tq.shift()().finally(() => { this.busy--; run(); }); } }; run(); },
   // ---- picking
-  toggle(b) { const e = b.entry; if (this.pick.has(e)) this.pick.delete(e); else this.pick.add(e); b.setAttribute("aria-selected", String(this.pick.has(e))); this.bar(); },
+  mark() { for (const r of $("dmain").querySelectorAll(".drow")) r.setAttribute("aria-selected", String(this.pick.has(r.entry))); this.bar(); },
+  pickAll() { for (const e of this.shown) this.pick.add(e); this.mark(); },
+  range(b) { const a = this.shown.indexOf(this.lastPick), z = this.shown.indexOf(b.entry); if (a < 0 || z < 0) return this.toggle(b); for (let i = Math.min(a, z); i <= Math.max(a, z); i++) this.pick.add(this.shown[i]); this.mark(); },
+  toggle(b) { const e = b.entry; this.lastPick = e; if (this.pick.has(e)) this.pick.delete(e); else this.pick.add(e); b.setAttribute("aria-selected", String(this.pick.has(e))); this.bar(); },
   pickNone() { if (!this.pick.size) return; this.pick.clear(); for (const b of $("dmain").querySelectorAll('[aria-selected="true"]')) b.setAttribute("aria-selected", "false"); this.bar(); },
   bar() {
-    const n = this.pick.size, s = $("dsel"); s.hidden = !n; $("dmain").classList.toggle("picking", !!n); $("dadd").hidden = !!n || !this.path; if (!n) return;
+    const n = this.pick.size, s = $("dsel"); s.hidden = !n; $("dmain").classList.toggle("picking", !!n); $("dadd").hidden = !!n || !this.path; $("dmain").querySelector(".ca")?.setAttribute("aria-pressed", String(!!n && n === this.shown.length)); this.clipBar(); if (!n) return;
     const size = [...this.pick].reduce((a, e) => a + (e.s || 0), 0), dirs = [...this.pick].some((e) => e.d), b = (ic, t, fn, cls = "") => el("button", { type: "button", class: "btn " + cls, "aria-label": t, "data-tip": t, on: { click: fn } }, icon(ic));
     s.replaceChildren(b("x", "Pick nothing", () => this.pickNone(), "ibtn ghost"), el("span", { text: `${n} picked${dirs || !size ? "" : ", " + fmtSize(size)}` }),
-      n < this.shown.length ? el("button", { type: "button", class: "linkbtn", text: "All", on: { click: () => { for (const e of this.shown) this.pick.add(e); for (const r of $("dmain").querySelectorAll(".drow")) r.setAttribute("aria-selected", "true"); this.bar(); } } }) : "",
-      n === 1 ? b("pen", "Rename", () => this.rename([...this.pick][0]), "ibtn") : "", b("trash", "Delete", () => this.del([...this.pick]), "ibtn danger"),
+      n < this.shown.length ? el("button", { type: "button", class: "linkbtn", text: "All", on: { click: () => this.pickAll() } }) : "",
+      this.can() ? b("copy", "Copy", () => this.take("copy"), "ibtn wideonly") : "", this.can() ? b("move", "Move", () => this.take("move"), "ibtn wideonly") : "", n === 1 ? b("pen", "Rename", () => this.rename([...this.pick][0]), "ibtn wideonly") : "",
+      b("trash", "Delete", () => this.del([...this.pick]), "ibtn danger"), b("more", "More", () => this.menu(this.doMenu([...this.pick])), "ibtn"),
       el("button", { type: "button", class: "btn pri", "aria-label": "Download", on: { click: () => { this.get([...this.pick]); this.pickNone(); } } }, icon("download"), el("span", { text: "Get" })));
   },
   get(es) {
@@ -4737,19 +4843,60 @@ const Drive = {
     if (!(await this.act("del", { paths: es.map((e) => this.full(e)) }, `Moved ${what} to the ${lin ? "trash" : "Recycle Bin"}`))) return false;
     if (this.q) { this.list = this.list.filter((e) => !es.includes(e)); this.pickNone(); this.draw(true); } else await this.go(this.path, { keep: true }); return true;
   },
+  // ---- what the PC does by itself
+  take(op, es = [...this.pick]) { if (!es.length) return; this.clip = { hid: this.h.id, op, from: this.q ? null : this.path, paths: es.map((e) => this.full(e)), name: es.length === 1 ? es[0].n : `${es.length} things` }; this.pickNone(); for (const b of $("dmain").querySelectorAll(".drow")) b.classList.toggle("cut", op === "move" && es.includes(b.entry)); this.clipBar(); },
+  clipOff() { this.clip = null; for (const b of $("dmain").querySelectorAll(".drow.cut")) b.classList.remove("cut"); this.clipBar(); },
+  clipBar() {
+    const c = this.clip?.hid === this.h?.id ? this.clip : null, b = $("dclip"); b.hidden = !c || !this.path || this.pick.size > 0; if (b.hidden) return;
+    const here = c.op === "move" && c.from === this.path;
+    b.replaceChildren(icon(c.op === "move" ? "move" : "copy"), el("span", { text: here ? `${c.name}: open the folder it goes to` : c.name }), here ? "" : el("button", { type: "button", class: "btn pri", text: c.op === "move" ? "Move here" : "Copy here", on: { click: () => this.paste() } }), el("button", { type: "button", class: "btn ibtn ghost", "aria-label": "Never mind", on: { click: () => this.clipOff() } }, icon("x")));
+  },
+  async paste(how = "") {
+    const c = this.clip, dir = this.path, L = this.link, h = this.h; if (!c || c.hid !== h.id || !dir) return;
+    if (c.op === "move" && c.from === dir) { notify("It is in that folder already"); return; }
+    if (!how) { // names that are taken: what should happen is asked before anything does
+      let m; const names = new Set(this.list.map((e) => h.os === "linux" ? e.n : e.n.toLowerCase())), hit = c.from === dir ? [] : c.paths.filter((p) => { const n = baseName(p.replace(/\//g, "\\")); return names.has(h.os === "linux" ? n : n.toLowerCase()); });
+      how = "both"; if (hit.length) { m = baseName(hit[0].replace(/\//g, "\\")); how = await pickOne(hit.length === 1 ? `${m} is already in this folder` : `${hit.length} of them are already in this folder`, [["both", "Keep both", "The new one gets a number"], ["replace", "Replace", `The old one goes to the ${h.os === "linux" ? "trash" : "Recycle Bin"}. Folders are put together`], ["skip", "Leave those out", "Only what isn't there yet"]]); if (!how) return; }
+    }
+    if (c.op === "move") this.clipOff(); DX.job(h, L, c.op, { paths: c.paths, dir, how }, c.name, c.op === "move" ? ["Moving", "Moved"] : ["Copying", "Copied"]);
+  },
+  pack(es) { const n = es.length === 1 ? es[0].n.replace(es[0].d ? /$^/ : /\.[^.]+$/, "") : baseName(this.path.replace(/\//g, "\\")).replace(/:$/, "") || "Files"; this.pickNone(); DX.job(this.h, this.link, "pack", { paths: es.map((e) => this.full(e)), dir: es[0].p ? dirOf(es[0].p) : this.path, name: n + ".zip" }, n + ".zip", ["Packing", "Packed"]); },
+  unzip(e) { this.pickNone(); DX.job(this.h, this.link, "unzip", { path: this.full(e) }, e.n, ["Unpacking", "Unpacked"]); },
+  copyPath(es) { const t = es.map((e) => this.full(e)).join("\n"); navigator.clipboard?.writeText(t).then(() => notify(es.length === 1 ? "The path is copied" : `${es.length} paths are copied`), () => notify(t, { ms: 9000 })); this.pickNone(); },
+  async info(es) {
+    const d = $("gen"), one = es.length === 1 ? es[0] : null, dl = el("dl", { class: "dinfo" }), ctl = new AbortController(), v = {}, add = (k, t) => { if (!v[k]) { dl.append(el("dt", { text: k }), (v[k] = el("dd"))); } v[k].textContent = t; };
+    if (one) { add("Type", this.kind(one)); add("Where", one.p ? dirOf(one.p) : this.path); }
+    const n = (k, w) => `${k.toLocaleString()} ${w}${k === 1 ? "" : "s"}`, show = (m) => { add("Size", fmtSize(m.size) + (m.size > 1023 ? ` (${m.size.toLocaleString()} bytes)` : "") + (m.more ? " …" : "")); if (!one || one.d) add("Inside", [n(m.files, "file"), n(m.dirs, "folder")].join(", ")); };
+    if (one && !one.d) add("Size", fmtSize(one.s || 0)); else add("Size", "Adding it up…"); if (one?.m) add("Changed", new Date(one.m * 1000).toLocaleString());
+    d.replaceChildren(el("div", { class: "dhead" }, el("h2", { class: "dtitle", id: "genT", text: one ? one.n : `${es.length} things` }), el("button", { type: "button", class: "btn ibtn ghost", "aria-label": "Close", on: { click: () => d.close() } }, icon("x"))), dl, el("div", { class: "dbtns" }, el("button", { type: "button", class: "btn", text: es.length === 1 ? "Copy the path" : "Copy the paths", on: { click: () => this.copyPath(es) } }), el("button", { type: "button", class: "btn pri", text: "Done", on: { click: () => d.close() } })));
+    d.addEventListener("close", () => ctl.abort(), { once: true }); showGen();
+    try { const m = await this.link.ask("info", { paths: es.map((e) => this.full(e)) }, { signal: ctl.signal, until: (m) => !m.more, msg: show }); if (m.born) add("Made", new Date(m.born * 1000).toLocaleString()); if (m.owner) add("Belongs to", m.owner); const a = [m.ro ? "read only" : "", m.hid ? "hidden" : "", m.link ? "a link" : ""].filter(Boolean).join(", "); if (a) add("Also", a); }
+    catch (e) { if (!isStop(e)) add("Size", e.message); }
+  },
+  async goTo() { const v = await askText({ title: "Go to a folder", label: "Path on that PC", value: this.path || "", ok: "Open", max: 400 }); if (v) this.go(v.replace(/^"|"$/g, "").replace(/^([a-z]:)$/i, "$1\\")); },
+  // Everything that can be done with what was picked.
+  doMenu(es) {
+    const one = es.length === 1 ? es[0] : null, x = one ? extOf(one.n) : "", new4 = this.can(), pinned = one?.d && this.pins().some((p) => p.path === this.full(one));
+    return [one?.d && ["folder", "Open", () => this.go(this.full(one)), , "Enter"], one && !one.d && ["eye", "Look at it", () => { this.pickNone(); View.open(one); }, , "Enter"], new4 && one && inSession && this.h.os !== "linux" && ["monitor", "Open on their screen", () => { this.pickNone(); this.act("open", { path: this.full(one) }, `${one.n} opens on ${this.h.name}`); }], ["download", "Get", () => { this.get(es); this.pickNone(); }], 0,
+      new4 && ["copy", "Copy", () => this.take("copy", es), , "Ctrl+C"], new4 && ["move", "Move", () => this.take("move", es), , "Ctrl+X"], one && ["pen", "Rename", () => this.rename(one), , "F2"], ["trash", "Delete", () => this.del(es), , "Del"], 0,
+      new4 && x === "zip" && ["file", "Unpack here", () => this.unzip(one)], new4 && ["file", "Make a zip file", () => this.pack(es)], ["clipboard", "Copy the path", () => this.copyPath(es)], one?.d && ["star", pinned ? "Unpin" : "Pin to the start", () => { this.pickNone(); this.pin(this.full(one), one.n); }], new4 && ["info", "Details", () => { this.pickNone(); void this.info(es); }]];
+  },
   async mkdir() { const v = await askText({ title: "New folder", label: "Name", value: "New folder", ok: "Create", max: 180 }); if (v && await this.act("mkdir", { path: this.path, name: v })) this.go(this.path, { keep: true }); },
   // ---- menus
-  menu(items, top) {
+  menu(items, top, at) {
     const m = $("dmenu"); if (!items || !m.hidden) { m.hidden = true; m.replaceChildren(); return; }
-    m.classList.toggle("top", !!top);
-    m.replaceChildren(...items.filter(Boolean).map(([ic, t, fn, on]) => el("button", { type: "button", role: on === undefined ? "menuitem" : "menuitemradio", "aria-checked": on === undefined ? null : String(!!on), on: { click: () => { this.menu(); fn(); } } }, icon(on ? "ok" : ic), el("span", { text: t }))));
-    m.hidden = false; m.firstChild.focus({ preventScroll: true });
+    m.classList.toggle("top", !!top); m.classList.toggle("at", !!at); m.style.left = m.style.top = "";
+    const its = items.filter((x) => x === 0 || x); for (let i = its.length - 1; i >= 0; i--) if (its[i] === 0 && (!i || i === its.length - 1 || its[i - 1] === 0)) its.splice(i, 1);
+    m.replaceChildren(...its.map((it) => { if (it === 0) return el("hr"); const [ic, t, fn, on, key] = it; return el("button", { type: "button", role: on === undefined ? "menuitem" : "menuitemradio", "aria-checked": on === undefined ? null : String(!!on), on: { click: () => { this.menu(); fn(); } } }, icon(on ? "ok" : ic), el("span", { text: t }), key && !touchOnly ? el("kbd", { text: isMac ? key.replace("Ctrl+", "⌘") : key }) : ""); }));
+    m.hidden = false; if (at) { m.style.left = clamp(at[0], 8, innerWidth - m.offsetWidth - 8) + "px"; m.style.top = clamp(at[1], 8, innerHeight - m.offsetHeight - 8) + "px"; } m.querySelector("button").focus({ preventScroll: true });
   },
   addMenu() { this.menu([["upload", "Send files", () => $("dfiles").click()], "webkitdirectory" in HTMLInputElement.prototype && !touchOnly && ["folder", "Send a folder", () => $("dfolder").click()], ["plus", "New folder", () => this.mkdir()]]); },
   optMenu() {
-    const o = this.opt(), by = (v) => () => { Store.set("dby:" + o.k, v); this.draw(true); }, g = (v) => () => { Store.set("dgrid", v); this.draw(true); };
-    this.menu([["text", "By name", by("n"), o.by === "n"], ["refresh", "Newest first", by("m"), o.by === "m"], ["pulse", "Biggest first", by("s"), o.by === "s"], o.grid ? ["list", "Show as a list", g("no")] : ["grid", "Show as pictures", g("yes")],
-      ["eye", o.hid ? "Hide hidden files" : "Show hidden files", () => { Store.set("dhid", !o.hid); this.draw(true); }], ["ok", "Pick several", () => { $("dmain").classList.add("picking"); this.only = true; }], ["refresh", "Look again", () => this.go(this.path, { keep: true })]], true);
+    const o = this.opt(), v = (x) => () => { Store.set("dview", o.want === x ? "auto" : x); this.draw(true); }, by = (x) => () => this.order(x), on = (x) => o.by === x, way = { n: o.rev ? ", Z to A" : "", m: o.rev ? ", oldest first" : ", newest first", s: o.rev ? ", smallest first" : ", biggest first", t: o.rev ? ", turned around" : "" }, t = (x, w) => w + (on(x) ? way[x] : "");
+    this.menu([["columns", "Details", v("det"), o.view === "det"], ["list", "List", v("list"), o.view === "list"], ["grid", "Pictures", v("pics"), o.view === "pics"], 0,
+      ["text", t("n", "By name"), by("n"), on("n")], ["refresh", t("m", "By date"), by("m"), on("m")], ["pulse", t("s", "By size"), by("s"), on("s")], ["file", t("t", "By type"), by("t"), on("t")], 0,
+      this.can() && ["drive", "Folder sizes", () => { Store.set("ddu", !o.du); this.draw(true); }, o.du], ["eye", o.hid ? "Hide hidden files" : "Show hidden files", () => { Store.set("dhid", !o.hid); this.draw(true); }], 0,
+      ["ok", "Pick several", () => { $("dmain").classList.add("picking"); this.only = true; }], ["folder", "Go to a path", () => this.goTo()], this.path && ["star", this.pins().some((p) => p.path === this.path) ? "Unpin this folder" : "Pin this folder", () => this.pin(this.path, $("dtitle").textContent)], ["refresh", "Look again", () => this.go(this.path, { keep: true })]], true);
   },
   // ---- search
   find() { $("dtitle").hidden = $("dfind").hidden = true; $("dq").hidden = false; $("dq").value = ""; $("dq").focus(); },
@@ -4769,19 +4916,26 @@ const Drive = {
   const m = $("dmain"); let hold = 0, held = false, sx = 0, sy = 0;
   m.addEventListener("click", (e) => {
     const b = e.target.closest(".drow"); if (!b) return; if (held) { held = false; return; }
+    if (e.shiftKey && Drive.lastPick) { Drive.only = false; Drive.range(b); return; }
     if (Drive.pick.size || Drive.only || e.ctrlKey || e.metaKey || e.target.closest(".dck")) { Drive.only = false; Drive.toggle(b); return; }
     if (b.entry.d) Drive.go(Drive.full(b.entry)); else View.open(b.entry);
   });
   m.addEventListener("pointerdown", (e) => { held = false; const b = e.target.closest(".drow"); if (!b || e.button) return; sx = e.clientX; sy = e.clientY; clearTimeout(hold); hold = setTimeout(() => { held = true; navigator.vibrate?.(15); Drive.toggle(b); }, 450); });
   m.addEventListener("pointermove", (e) => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 8) clearTimeout(hold); });
   for (const t of ["pointerup", "pointercancel", "pointerleave"]) m.addEventListener(t, () => clearTimeout(hold)); m.addEventListener("scroll", () => clearTimeout(hold), { passive: true });
-  m.addEventListener("contextmenu", (e) => { const b = e.target.closest(".drow"); if (!b) return; e.preventDefault(); if (e.pointerType !== "touch" && !Drive.pick.has(b.entry)) Drive.toggle(b); });
+  m.addEventListener("contextmenu", (e) => { const b = e.target.closest(".drow"); if (!b) return; e.preventDefault(); if (e.pointerType === "touch" || held) return; if (!Drive.pick.has(b.entry)) { Drive.pickNone(); Drive.toggle(b); } if (!$("dmenu").hidden) Drive.menu(); Drive.menu(Drive.doMenu([...Drive.pick]), false, [e.clientX || b.getBoundingClientRect().left + 40, e.clientY || b.getBoundingClientRect().bottom]); });
   m.addEventListener("keydown", (e) => { const b = e.target.closest?.(".drow"); if (!b) return; const n = { ArrowDown: b.nextElementSibling, ArrowUp: b.previousElementSibling, ArrowRight: b.nextElementSibling, ArrowLeft: b.previousElementSibling }[e.key]; if (n) { e.preventDefault(); n.focus(); } else if (e.key === " ") { e.preventDefault(); Drive.toggle(b); } else if (e.key === "Delete") { if (!Drive.pick.size) Drive.toggle(b); Drive.del([...Drive.pick]); } else if (e.key === "F2") { e.preventDefault(); Drive.rename(b.entry); } });
   m.addEventListener("pointerdown", () => { if (!$("dmenu").hidden) Drive.menu(); }, true);
   const d = $("drive"); let depth = 0;
+  new ResizeObserver(() => { if (!Drive.on || !Drive.path || !Drive.shown.length || View.on) return; $("dmain").classList.toggle("slim", $("dmain").clientWidth < 700); if (Drive.opt().view !== Drive.was && !Drive.pick.size) { const y = $("dmain").scrollTop; Drive.draw(true); $("dmain").scrollTop = y; } }).observe($("dmain"));
   d.addEventListener("cancel", (e) => { if (e.target !== d) return; e.preventDefault(); if (View.on) View.close(); else if (!$("dmenu").hidden) Drive.menu(); else if (Drive.pick.size) Drive.pickNone(); else Drive.close(); });
   d.addEventListener("close", (e) => { if (e.target === d) Drive.closed(); });
-  d.addEventListener("keydown", (e) => { if (e.key === "Backspace" && !e.target.closest("input") && !View.on) { e.preventDefault(); Drive.back(); } if ((e.ctrlKey || e.metaKey) && e.key === "f" && Drive.path) { e.preventDefault(); Drive.find(); } });
+  d.addEventListener("keydown", (e) => { const field = e.target.closest("input,textarea"), mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey, free = !field && !View.on && $("dmenu").hidden && Drive.path && !$("gen").open;
+    if (free && mod && Drive.can()) { const k = e.key.toLowerCase(), row = e.target.closest(".drow"); if ((k === "c" || k === "x") && !String(getSelection()) && (Drive.pick.size || row)) { e.preventDefault(); Drive.take(k === "c" ? "copy" : "move", Drive.pick.size ? [...Drive.pick] : [row.entry]); return; } if (k === "v" && Drive.clip) { e.preventDefault(); void Drive.paste(); return; } }
+    if (free && mod && e.key.toLowerCase() === "a") { e.preventDefault(); Drive.pickAll(); return; }
+    if (free && !mod && !e.altKey && !e.ctrlKey && !e.metaKey && e.key.length === 1 && e.key !== " ") { // the first letters of a name go there
+      const t = now(); Drive.typed = (t - (Drive.typedAt || 0) < 900 ? Drive.typed : "") + e.key.toLowerCase(); Drive.typedAt = t; const i = Drive.shown.findIndex((x) => x.n.toLowerCase().startsWith(Drive.typed)); if (i >= 0) { if (Drive.was !== "pics") Drive.reach?.(i); Drive.rowOf(Drive.shown[i])?.focus(); } return; }
+    if (e.key === "Backspace" && !field && !View.on) { e.preventDefault(); Drive.back(); } if ((e.ctrlKey || e.metaKey) && e.key === "f" && Drive.path) { e.preventDefault(); Drive.find(); } });
   d.addEventListener("dragenter", (e) => { if (!Drive.path || !hasFiles(e)) return; e.preventDefault(); depth++; d.classList.add("drop"); });
   d.addEventListener("dragover", (e) => { if (Drive.path && hasFiles(e)) e.preventDefault(); });
   d.addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; d.classList.remove("drop"); } });
@@ -4805,11 +4959,25 @@ const View = {
   open(e) {
     this.list = Drive.shown.filter((x) => !x.d); this.i = this.list.indexOf(e); this.z = { s: 1, x: 0, y: 0 };
     const v = $("dview"), b = (ic, t, fn, cls = "") => el("button", { type: "button", class: "btn ibtn " + cls, "aria-label": t, on: { click: fn } }, icon(ic));
-    v.replaceChildren(el("div", { id: "dvstage" }), el("header", { class: "dtop" }, b("x", "Close", () => this.close()), el("h2", { id: "dvname" }), b("trash", "Delete", async () => { const x = this.list[this.i]; if (await Drive.del([x])) { this.list.splice(this.i, 1); if (!this.list.length) return this.close(); this.i = Math.min(this.i, this.list.length - 1); this.z = { s: 1, x: 0, y: 0 }; this.clear(); this.show(); } }), b("download", "Download", () => Drive.get([this.list[this.i]]))),
+    v.replaceChildren(el("div", { id: "dvstage" }), el("header", { class: "dtop" }, b("x", "Close", () => this.close()), el("h2", { id: "dvname" }), el("button", { type: "button", class: "btn ibtn", id: "dvedit", "aria-label": "Change the text", hidden: true, on: { click: () => this.edit() } }, icon("pen")), el("button", { type: "button", class: "btn pri", id: "dvsave", text: "Save", hidden: true, on: { click: () => void this.save() } }), b("trash", "Delete", async () => { const x = this.list[this.i]; if (await Drive.del([x])) { this.list.splice(this.i, 1); if (!this.list.length) return this.close(); this.i = Math.min(this.i, this.list.length - 1); this.z = { s: 1, x: 0, y: 0 }; this.clear(); this.show(); } }), b("download", "Download", () => Drive.get([this.list[this.i]]))),
       el("button", { type: "button", class: "dvarr l", "aria-label": "Previous", on: { click: () => this.step(-1) } }, icon("chev")), el("button", { type: "button", class: "dvarr r", "aria-label": "Next", on: { click: () => this.step(1) } }, icon("chev")), el("span"), el("footer", { id: "dvfoot" }));
     v.classList.remove("bare"); v.hidden = false; this.back = document.activeElement; v.querySelector("button").focus({ preventScroll: true }); this.show();
   },
-  close() { if (!this.on) return; this.clear(); $("dview").hidden = true; $("dview").replaceChildren(); const e = this.list[this.i], r = [...$("dmain").querySelectorAll(".drow")].find((x) => x.entry === e); r?.scrollIntoView({ block: "nearest" }); (r || this.back)?.focus?.({ preventScroll: true }); },
+  // A text that was changed and not saved: nobody loses it by accident.
+  async close() {
+    if (!this.on || this.asking) return; if (this.ed?.dirty) { this.asking = true; const go = await ask({ msg: "Close it without saving? What you changed is lost.", yes: "Don't save", danger: true }); this.asking = false; if (!go) return; } if (!this.on) return; this.ed = null; this.clear(); $("dview").hidden = true; $("dview").replaceChildren(); const e = this.list[this.i], r = [...$("dmain").querySelectorAll(".drow")].find((x) => x.entry === e); r?.scrollIntoView({ block: "nearest" }); (r || this.back)?.focus?.({ preventScroll: true }); },
+  edit() {
+    const p = this.pages.get(this.i), e = this.list[this.i]; if (!p?.text || this.ed) return; const T = p.text, ta = el("textarea", { spellcheck: "false", autocapitalize: "off", autocomplete: "off", "aria-label": e.n }); ta.value = T.t;
+    this.ed = { p, e, ta, T, get dirty() { return ta.value !== T.t.replace(/\r\n?/g, "\n"); } }; p.el.replaceChildren(ta); ta.focus({ preventScroll: true }); ta.setSelectionRange(0, 0); ta.scrollTop = 0; this.tools();
+    ta.addEventListener("keydown", (k) => { if ((k.ctrlKey || k.metaKey) && k.key.toLowerCase() === "s") { k.preventDefault(); void this.save(); } else if (k.key === "Tab" && !k.shiftKey) { k.preventDefault(); ta.setRangeText("\t", ta.selectionStart, ta.selectionEnd, "end"); } });
+  },
+  async save() {
+    const E = this.ed; if (!E || E.busy) return; E.busy = true; const path = Drive.full(E.e), v = E.ta.value, out = (E.T.bom ? "\ufeff" : "") + (E.T.crlf ? v.replace(/\n/g, "\r\n") : v), b = $("dvsave"); if (b) b.disabled = true;
+    const t = { link: Drive.link, dir: dirOf(path) + (/^[a-z]:$/i.test(dirOf(path)) ? "\\" : ""), name: E.e.n, file: new File([out], E.e.n, { lastModified: Date.now() }), ctl: new AbortController(), over: true, was: E.T.mod };
+    try { await DX.send(t); E.T.t = E.T.crlf ? v.replace(/\n/g, "\r\n") : v; E.T.mod = t.mod; E.e.s = t.file.size; E.e.m = Math.floor((t.mod || Date.now()) / 1000); notify("Saved"); this.stale = true; }
+    catch (x) { notify(x.code === "gone" ? "The connection dropped, so it isn't saved yet. Try again in a moment." : x.message, { level: "error", ms: 8000 }); } finally { E.busy = false; if (b) b.disabled = false; }
+  },
+  tools() { const p = this.pages.get(this.i), b = $("dvedit"), s = $("dvsave"); if (b) b.hidden = !p?.text || !!this.ed; if (s) s.hidden = !this.ed; },
   clear() { for (const p of this.pages.values()) this.kill(p); this.pages.clear(); },
   kill(p) { p.ctl.abort(); for (const m of p.el.querySelectorAll("video,audio")) { m.pause(); m.removeAttribute("src"); m.load(); } for (const u of p.urls) URL.revokeObjectURL(u); Stream.drop(p.key); p.el.remove(); },
   show() {
@@ -4818,7 +4986,7 @@ const View = {
     $("dview").querySelector(".l").style.visibility = this.i ? "" : "hidden"; $("dview").querySelector(".r").style.visibility = this.i < this.list.length - 1 ? "" : "hidden";
     for (const [k, p] of this.pages) if (Math.abs(k - this.i) > 1) { this.kill(p); this.pages.delete(k); }
     for (const [k, p] of this.pages) if (k !== this.i) for (const m of p.el.querySelectorAll("video,audio")) m.pause();
-    this.page(this.i); this.zoom(); this.lay(0, false);
+    this.page(this.i); this.zoom(); this.lay(0, false); this.tools();
     clearTimeout(this.nt); this.nt = setTimeout(() => { if (this.on) for (const k of [this.i + 1, this.i - 1]) if (this.list[k] && /^(pic|web)$/.test(kindOf(this.list[k]))) { this.page(k); this.lay(0, false); } }, 250); // the ones beside it are there before the swipe
   },
   page(k) {
@@ -4853,11 +5021,12 @@ const View = {
       const b = await L.blob("read", { path, len: 512 << 10 }, "", sig), u8 = new Uint8Array(await b.arrayBuffer());
       const enc = u8[0] === 0xff && u8[1] === 0xfe ? "utf-16le" : u8[0] === 0xfe && u8[1] === 0xff ? "utf-16be" : "utf-8";
       if (enc === "utf-8" && u8.subarray(0, 4096).includes(0)) return this.card(p, e, "There is no preview for this kind of file.");
-      let t = new TextDecoder(enc).decode(u8); if (enc === "utf-8" && (e.s > 512 << 10 ? t.slice(0, -4) : t).includes("\ufffd")) t = new TextDecoder("windows-1252").decode(u8); // older Windows files
+      let t = new TextDecoder(enc).decode(u8), old = false; if (enc === "utf-8" && (e.s > 512 << 10 ? t.slice(0, -4) : t).includes("\ufffd")) old = true, t = new TextDecoder("windows-1252").decode(u8); // older Windows files
       p.el.replaceChildren(el("pre", { tabindex: "0", text: t + (e.s > 512 << 10 ? `\n\n[The first 512 KB of ${fmtSize(e.s)}]` : "") || "(empty)" }));
+      if (enc === "utf-8" && !old && u8.length === b.head.size && u8.length <= 512 << 10 && Drive.can() && !e.c && (k === "txt" || e.s > 0)) { p.text = { t, mod: b.head.mod, bom: u8[0] === 0xef && u8[1] === 0xbb && u8[2] === 0xbf, crlf: t.includes("\r\n") }; this.tools(); }
     } else this.card(p, e, k === "heic" ? "This browser can't show this kind of picture." : "There is no preview for this kind of file.");
   },
-  step(d) { const to = this.i + d; if (to < 0 || to >= this.list.length) { this.lay(0, true); return; } this.page(to); this.lay(0, false); void $("dvstage").offsetWidth; const w = innerWidth; for (const [k, p] of this.pages) { p.el.style.transition = "transform .26s var(--ease)"; p.el.style.transform = `translateX(${(k - to) * (w + 16)}px)`; } const old = this.pic(); if (old) { old.style.transform = old.style.transition = ""; } this.i = to; this.z = { s: 1, x: 0, y: 0 }; clearTimeout(this.st); this.st = setTimeout(() => this.on && this.show(), 270); },
+  step(d) { if (this.ed) return; const to = this.i + d; if (to < 0 || to >= this.list.length) { this.lay(0, true); return; } this.page(to); this.lay(0, false); void $("dvstage").offsetWidth; const w = innerWidth; for (const [k, p] of this.pages) { p.el.style.transition = "transform .26s var(--ease)"; p.el.style.transform = `translateX(${(k - to) * (w + 16)}px)`; } const old = this.pic(); if (old) { old.style.transform = old.style.transition = ""; } this.i = to; this.z = { s: 1, x: 0, y: 0 }; clearTimeout(this.st); this.st = setTimeout(() => this.on && this.show(), 270); },
   lay(dx, ease) { for (const [k, p] of this.pages) { p.el.style.transition = ease ? "transform .24s var(--ease)" : ""; p.el.style.transform = `translateX(${(k - this.i) * (innerWidth + 16) + dx}px)`; } },
   pic() { return this.pages.get(this.i)?.el.querySelector(":scope>img"); },
   zoom(ease) {
@@ -4871,7 +5040,7 @@ const View = {
 {
   const v = $("dview"), P = new Map(); let mode = "", x0 = 0, y0 = 0, t0 = 0, d0 = 1, s0 = 1, mid = null, tap = 0, tapT = 0, vx = 0, lx = 0, lt = 0;
   const pts = () => [...P.values()], z = () => View.z;
-  v.addEventListener("pointerdown", (e) => { if (e.target.closest("button,a,pre,video,audio,iframe,footer")) return; P.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { v.setPointerCapture(e.pointerId); } catch { /* gone */ }
+  v.addEventListener("pointerdown", (e) => { if (e.target.closest("button,a,pre,textarea,video,audio,iframe,footer")) return; P.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { v.setPointerCapture(e.pointerId); } catch { /* gone */ }
     if (P.size === 1) { mode = ""; x0 = lx = e.clientX; y0 = e.clientY; t0 = lt = e.timeStamp; vx = 0; } else if (P.size === 2 && View.pic()) { const [a, b] = pts(); mode = "pinch"; d0 = Math.hypot(a.x - b.x, a.y - b.y) || 1; s0 = z().s; mid = midOf(a, b); View.lay(0, true); } });
   v.addEventListener("pointermove", (e) => { const p = P.get(e.pointerId); if (!p) return; const px = p.x, py = p.y; p.x = e.clientX; p.y = e.clientY;
     if (mode === "pinch" && P.size === 2) { const [a, b] = pts(), m = midOf(a, b), s = clamp(s0 * Math.hypot(a.x - b.x, a.y - b.y) / d0, 1, 8), q = z(); q.x = m.x - (mid.x - q.x) * s / q.s; q.y = m.y - (mid.y - q.y) * s / q.s; q.s = s; mid = m; View.zoom(); return; }
@@ -4890,7 +5059,7 @@ const View = {
   v.addEventListener("pointerup", up); v.addEventListener("pointercancel", up);
   v.addEventListener("wheel", (e) => { if (!View.pic()) return; e.preventDefault(); const q = z(), s = clamp(q.s * Math.exp(-e.deltaY / 400), 1, 8); q.x = e.clientX - (e.clientX - q.x) * s / q.s; q.y = e.clientY - (e.clientY - q.y) * s / q.s; q.s = s; View.zoom(); }, { passive: false });
   addEventListener("resize", () => { if (View.on) { View.lay(0, false); View.zoom(); } });
-  $("drive").addEventListener("keydown", (e) => { if (!View.on || e.target.closest("video,audio,input,pre")) return; if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); View.step(e.key === "ArrowRight" ? 1 : -1); } });
+  $("drive").addEventListener("keydown", (e) => { if (!View.on || e.target.closest("video,audio,input,textarea,pre")) return; if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); View.step(e.key === "ArrowRight" ? 1 : -1); } });
 }
 // Films play while they come: the service worker hands the player's requests for a piece of the file to this page.
 const Stream = {
@@ -4919,25 +5088,32 @@ const DX = {
     if (size > 64 << 20 && window.showSaveFilePicker) try { out = await (await window.showSaveFilePicker({ suggestedName: name })).createWritable(); } catch (e) { if (e.name === "AbortError") return; }
     this.add({ h, link, path, name, size, out });
   },
+  // Something the PC does on its own drive. A second try could do it twice, so a broken connection ends it.
+  job(h, link, op, args, name, verb) { this.add({ h, link, op, args, name, verb, size: 0, job: true }); },
+  async work(t) {
+    const m = await t.link.ask(t.op, t.args, { signal: t.ctl.signal, until: (m) => m.ok || m.clash, msg: (m) => { if (m.total >= 0) { t.size = Math.max(m.total, 1); t.got = m.done; t.now = m.name; t.n = m.n; } } });
+    if (m.clash) throw new Error("Something with that name is there now. Try it once more.");
+    t.size = m.done || 0; t.n = m.files; if (m.skipped) t.err = t.args.how === "skip" && !m.why ? `${m.skipped} ${m.skipped === 1 ? "was" : "were"} there already` : `${m.skipped} didn't work${m.why ? ": " + m.why : ""}`;
+  },
   zip(h, link, paths, name, size) { this.add({ h, link, paths, name: name + ".zip", size, zip: true }); },
   // Three big ones at once, and many small ones: those mostly wait for an answer.
-  pump() { for (;;) { const run = this.all.filter((t) => t.st === "run"), big = run.filter((t) => t.zip || !(t.size < 1 << 20)).length, t = run.length < 10 && this.all.find((x) => x.st === "wait" && (big < 3 || !x.zip && x.size < 1 << 20)); if (!t) break; t.st = "run"; this.run(t); } this.draw(); clearInterval(this.t); if (this.all.some((t) => t.st === "run")) this.t = setInterval(() => this.draw(), 300); },
+  pump() { for (;;) { const run = this.all.filter((t) => t.st === "run"), big = run.filter((t) => t.zip || t.job || !(t.size < 1 << 20)).length, t = run.length < 10 && this.all.find((x) => x.st === "wait" && (big < 3 || !x.zip && !x.job && x.size < 1 << 20)); if (!t) break; t.st = "run"; this.run(t); } this.draw(); clearInterval(this.t); if (this.all.some((t) => t.st === "run")) this.t = setInterval(() => this.draw(), 300); },
   async run(t) {
     try {
       for (let n = 0; ; ) {
         const was = t.got;
-        try { await (t.up ? this.send(t) : this.fetch(t)); break; }
-        catch (e) { if (e.code !== "gone") throw e; if (t.got > was) n = 0; if (++n > 8) throw Object.assign(new Error("The connection kept dropping."), { dropped: true }); await t.link.ready(); if (t.zip) { t.got = 0; t.parts = []; } }
+        try { await (t.job ? this.work(t) : t.up ? this.send(t) : this.fetch(t)); break; }
+        catch (e) { if (e.code !== "gone") throw e; if (t.job) throw new Error("The connection dropped. Look at what is there before you start it again."); if (t.got > was) n = 0; if (++n > 8) throw Object.assign(new Error("The connection kept dropping."), { dropped: true }); await t.link.ready(); if (t.zip) { t.got = 0; t.parts = []; } }
       }
       t.st = "ok"; t.got = t.size;
-      if (t.up && Drive.on && !Drive.q && Drive.h?.id === t.h.id && Drive.path === t.dir) { clearTimeout(this.rt); this.rt = setTimeout(() => { if (Drive.on && Drive.path === t.dir && !Drive.pick.size && !View.on && $("dmenu").hidden) Drive.go(t.dir, { keep: true }); }, 500); }
+      if ((t.up && Drive.path === t.dir || t.job) && Drive.on && !Drive.q && Drive.h?.id === t.h.id) { const at = Drive.path; clearTimeout(this.rt); this.rt = setTimeout(() => { if (Drive.on && at && Drive.path === at && !Drive.pick.size && !View.on && $("dmenu").hidden) Drive.go(at, { keep: true }); }, t.job ? 150 : 500); }
     } catch (e) { t.st = isStop(e) ? "off" : "bad"; t.err = e.message; t.gone = !!t.link.dead || e.dropped; if (!t.gone && t.out) { t.out.abort().catch(() => {}); t.out = null; t.lostOut = true; } }
     if (t.st !== "bad" || !t.gone || t.up || t.zip) t.parts = null; this.pump(); // what came stays, to go on from there
     if (!this.all.some((x) => x.st === "wait" || x.st === "run")) this.finished();
   },
   async send(t) {
     const L = t.link, f = t.file, sig = t.ctl.signal; await L.ready(); const id = ++L.n;
-    t.got = (await L.ask("put", { dir: t.dir, name: t.name, size: f.size, mod: f.lastModified || 0 }, { id, signal: sig })).have;
+    t.got = (await L.ask("put", { dir: t.dir, name: t.name, size: f.size, mod: f.lastModified || 0, ...(t.over ? { over: true, was: t.was } : {}) }, { id, signal: sig })).have;
     let bad = null; L.reqs.set(id, { until: () => false, ok() {}, no(e) { bad = e; } }); // it may say no at any time
     const stop = () => L.say({ id, op: "stop" }); sig.addEventListener("abort", stop, { once: true });
     try {
@@ -4953,7 +5129,7 @@ const DX = {
         }
         off += buf.length;
       }
-      L.reqs.delete(id); if (bad) throw bad; const r = await L.ask("fin", {}, { id }); t.name = r.name || t.name;
+      L.reqs.delete(id); if (bad) throw bad; const r = await L.ask("fin", {}, { id }); t.name = r.name || t.name; t.mod = r.mod;
     } finally { sig.removeEventListener("abort", stop); L.reqs.delete(id); }
   },
   async fetch(t) {
@@ -4966,7 +5142,7 @@ const DX = {
   },
   lost(why) { for (const t of this.all) if (t.link.dead && t.st === "wait") { t.st = "bad"; t.err = why; } this.draw(); },
   again() {
-    const ts = this.all.filter((t) => t.st === "bad"); let L = null;
+    const ts = this.all.filter((t) => t.st === "bad" && !t.job); let L = null; this.all = this.all.filter((t) => !(t.st === "bad" && t.job));
     for (const t of ts) {
       if (t.link.dead) { if (Drive.on && Drive.h?.id === t.h.id) { Drive.hook(); L = Drive.link; } t.link = L && L.h.id === t.h.id ? L : (L = new FsLink(t.h)); }
       if (!t.gone) { t.got = 0; t.mod = 0; t.parts = null; }
@@ -4989,13 +5165,13 @@ const DX = {
     const E = this.els, size = ts.reduce((a, t) => a + (t.size || 0), 0), got = ts.reduce((a, t) => a + Math.min(t.got || 0, t.size || t.got || 0), 0), open = run.some((t) => t.zip && !t.size), T = now();
     this.last.push([T, ts.reduce((a, t) => a + (t.st === "bad" ? 0 : t.got || 0), 0)]); while (this.last.length > 2 && T - this.last[0][0] > 4000) this.last.shift();
     const [t1, g1] = this.last[0], sp = T > t1 + 800 ? Math.max(0, this.last.at(-1)[1] - g1) / (T - t1) * 1000 : 0, left = sp > 1000 && size ? (size - got) / sp : 0;
-    const one = ts.length === 1 ? ts[0].name.split("/").pop() : `${ts.length} files`, up = ts[0].up, dn = ts.filter((t) => t.st === "ok").length;
-    E.b.textContent = run.length ? (up ? `Sending ${one}` : `Getting ${one}`) : bad.length ? (bad.length === 1 ? `${bad[0].name} didn't work` : `${bad.length} didn't work`) : up ? `Sent ${one}` : `Got ${one}`;
+    const one = ts.length === 1 ? ts[0].name.split("/").pop() : ts.every((t) => t.job) ? `${ts.length} things` : `${ts.length} files`, up = ts[0].up, vb = ts.every((t) => t.job) ? ts[0].verb : up ? ["Sending", "Sent"] : ["Getting", "Got"], dn = ts.filter((t) => t.st === "ok").length;
+    E.b.textContent = run.length ? `${vb[0]} ${one}` : bad.length ? (bad.length === 1 ? `${bad[0].name} didn't work` : `${bad.length} didn't work`) : `${vb[1]} ${one}`;
     const waits = run.length && run.every((t) => !t.link.up);
-    E.s.textContent = waits ? "Waiting for the connection…" : run.length ? [ts.length > 1 ? `${dn} of ${ts.length} done` : "", open ? fmtSize(got) : `${fmtSize(got)} of ${fmtSize(size)}`, sp ? fmtSize(sp) + "/s" : "", left > 3 && !open ? (left < 90 ? `${Math.ceil(left)} s left` : `${Math.round(left / 60)} min left`) : ""].filter(Boolean).join(" · ") : bad[0]?.err?.replace(/\. (Try|Send it) again\.?$/, "") || ts.find((t) => t.err)?.err || fmtSize(size);
+    E.s.textContent = waits ? "Waiting for the connection…" : run.length ? [ts.length > 1 ? `${dn} of ${ts.length} done` : run[0]?.job && run[0].now && run[0].now !== run[0].name ? run[0].now : "", run.every((t) => t.job && !t.size) ? "Counting…" : open ? fmtSize(got) : `${fmtSize(got)} of ${fmtSize(size)}`, sp ? fmtSize(sp) + "/s" : "", left > 3 && !open ? (left < 90 ? `${Math.ceil(left)} s left` : `${Math.round(left / 60)} min left`) : ""].filter(Boolean).join(" · ") : bad.length && bad[0].err?.replace(/\. (Try|Send it) again\.?$/, "") || ts.find((t) => t.err)?.err || fmtSize(size);
     E.i.style.transform = `scaleX(${open ? .5 : size ? clamp(got / size, 0, 1) : run.length ? 0 : 1})`; E.i.style.background = !run.length && bad.length ? "var(--bad)" : "";
-    E.x.setAttribute("aria-label", run.length ? "Stop" : "Close"); E.r.hidden = !!run.length || !bad.length;
-    E.ul.hidden = !this.wide; if (this.wide) E.ul.replaceChildren(...ts.slice(-60).reverse().map((t) => el("li", { class: t.st }, icon(t.up ? "upload" : "download", "sm"), el("span", { text: t.name, title: t.err || "" }), el("em", { text: t.st === "ok" ? "Done" : t.st === "bad" ? t.err : t.st === "wait" ? "Waiting" : t.size ? Math.floor(t.got / t.size * 100) + "%" : fmtSize(t.got) }))));
+    E.x.setAttribute("aria-label", run.length ? "Stop" : "Close"); E.r.hidden = !!run.length || !bad.some((t) => !t.job);
+    E.ul.hidden = !this.wide; if (this.wide) E.ul.replaceChildren(...ts.slice(-60).reverse().map((t) => el("li", { class: t.st }, icon(t.job ? "folder" : t.up ? "upload" : "download", "sm"), el("span", { text: t.name, title: t.err || "" }), el("em", { text: t.st === "ok" ? "Done" : t.st === "bad" ? t.err : t.st === "wait" ? "Waiting" : t.size ? Math.floor(t.got / t.size * 100) + "%" : fmtSize(t.got) }))));
   },
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = document.title.replace(/^Done: /, ""); });
@@ -5042,6 +5218,19 @@ const Term = {
   size() { if (this.x && this.shown()) try { this.fit.fit(); } catch { /* not laid out yet */ } },
   say(o) { if (this.dc?.readyState === "open") this.dc.send(JSON.stringify(o)); },
   key(d) { if (this.dc?.readyState === "open") this.dc.send(new TextEncoder().encode(d)); },
+  // What it shows, as text. Lines that only go on because the window is narrow are put together again.
+  text() { const b = this.x?.buffer.active, out = []; if (!b) return []; for (let i = 0; i < b.length; i++) { const l = b.getLine(i), t = l.translateToString(!b.getLine(i + 1)?.isWrapped); if (l.isWrapped && out.length) out[out.length - 1] += t; else out.push(t); } while (out.length && !out.at(-1).trim()) out.pop(); return out.map((l) => l.trimEnd()); },
+  PROMPT: /^(PS [^>\n]*>+|[A-Za-z]:\\[^>\n]*>|[^\s@]+@[^\s:]+:[^$#\n]*[$#]|\[[^\]]+\][$#]|(?:ba)?sh-[\d.]+[$#]) ?/,
+  // The last command that has answered, without the line that waits for the next one.
+  last() { const l = this.text(), at = []; l.forEach((t, i) => { if (this.PROMPT.test(t)) at.push(i); }); for (let k = at.length - 1; k >= 0; k--) { const a = at[k], z = at[k + 1] ?? l.length, t = l.slice(a + 1, z).join("\n").trim(); if (t && l[a].replace(this.PROMPT, "").trim()) return { cmd: l[a].replace(this.PROMPT, "").trim(), t }; } return null; },
+  copy() {
+    const all = this.text().join("\n"), last = this.last(), sel = this.x?.getSelection(), d = $("gen"); if (!all.trim()) { notify("There is nothing in the terminal yet"); return; }
+    const put = (t, what) => navigator.clipboard?.writeText(t).then(() => { d.close(); notify(what); }, () => notify("This browser didn't allow it. Hold the text to select it instead.", { level: "warn", ms: 6000 }));
+    const pre = el("pre", { class: "tcopy", tabindex: "0", text: all });
+    d.replaceChildren(el("div", { class: "dhead" }, el("h2", { class: "dtitle", id: "genT", text: "Copy from the terminal" }), el("button", { type: "button", class: "btn ibtn ghost", "aria-label": "Close", on: { click: () => d.close() } }, icon("x"))), pre,
+      el("div", { class: "dbtns" }, sel ? el("button", { type: "button", class: "btn", text: "Copy what is marked", on: { click: () => put(sel, "Copied") } }) : "", el("button", { type: "button", class: "btn", text: "Copy all", on: { click: () => put(String(getSelection()).trim() && pre.contains(getSelection().anchorNode) ? String(getSelection()) : all, "Copied") } }), last ? el("button", { type: "button", class: "btn pri", text: "Copy the last answer", on: { click: () => put(last.t, `Copied what ${last.cmd.length > 24 ? last.cmd.slice(0, 24) + "…" : last.cmd} said`) } }) : ""));
+    showGen(); pre.scrollTop = pre.scrollHeight;
+  },
   note(t) { this.x?.write(`\r\n\x1b[0;2m${t}\x1b[0m\r\n`); },
   link() {
     if (!S.connected || !S.pc) return;
@@ -5075,7 +5264,7 @@ const Term = {
     if (this.x) this.fresh(); // still loading: it opens with this choice
   },
 };
-$("termHide").addEventListener("click", () => Term.hide()); $("termEnd").addEventListener("click", () => Term.end());
+$("termHide").addEventListener("click", () => Term.hide()); $("termCopy").addEventListener("click", () => Term.copy()); $("termEnd").addEventListener("click", () => Term.end());
 $("termAs").addEventListener("change", (e) => Term.change(e.target, "as")); $("termShell").addEventListener("change", (e) => Term.change(e.target, "shell"));
 for (const [t, k, tip] of [["Esc", "\x1b"], ["Tab", "\t"], ["Ctrl+C", "\x03", "Stops what is running"], ["↑", "\x1b[A", "Earlier command"], ["↓", "\x1b[B", "Later command"], ["←", "\x1b[D"], ["→", "\x1b[C"]])
   $("termKeys").append(el("button", { type: "button", class: "btn", text: t, "data-tip": tip || null, "aria-label": { "↑": "Up", "↓": "Down", "←": "Left", "→": "Right" }[t] || null, on: { mousedown: (e) => e.preventDefault(), click: () => { if (!Term.over) Term.key(k); Term.x?.focus(); } } }));

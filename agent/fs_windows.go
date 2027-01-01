@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -197,4 +200,155 @@ func trashMain() error {
 // stayAwake keeps the PC from falling asleep while somebody uses its files without watching the screen.
 func stayAwake() {
 	windows.NewLazySystemDLL("kernel32.dll").NewProc("SetThreadExecutionState").Call(1 /*ES_SYSTEM_REQUIRED*/)
+}
+
+// ---------------------------------------------------------------- for fsmore.go
+
+var (
+	procCopyFileEx  = windows.NewLazySystemDLL("kernel32.dll").NewProc("CopyFileExW")
+	procReplaceFile = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReplaceFileW")
+)
+
+// Windows copies best itself: with the marks of where a file came from, its attributes, and fast on drives that can.
+type fsCopying struct {
+	ctx  context.Context
+	tick func(int64)
+	was  int64
+}
+
+var (
+	fsCopiesMu sync.Mutex
+	fsCopies   = map[uintptr]*fsCopying{}
+	fsCopiesN  uintptr
+	fsCopyCB   = sync.OnceValue(func() uintptr {
+		return windows.NewCallback(func(total, done, _, _ int64, _, _ uint32, _, _, data uintptr) uintptr {
+			fsCopiesMu.Lock()
+			c := fsCopies[data]
+			fsCopiesMu.Unlock()
+			if c == nil || c.ctx.Err() != nil {
+				return 1 // PROGRESS_CANCEL: the unfinished copy is taken away again
+			}
+			c.tick(done - c.was)
+			c.was = done
+			return 0
+		})
+	})
+)
+
+func fsCopyFile(ctx context.Context, from, to string, _ os.FileInfo, tick func(int64)) error {
+	a, err := windows.UTF16PtrFromString(fsLong(from))
+	if err != nil {
+		return err
+	}
+	b, err := windows.UTF16PtrFromString(fsLong(to))
+	if err != nil {
+		return err
+	}
+	fsCopiesMu.Lock()
+	fsCopiesN++
+	id := fsCopiesN
+	fsCopies[id] = &fsCopying{ctx: ctx, tick: tick}
+	fsCopiesMu.Unlock()
+	defer func() { fsCopiesMu.Lock(); delete(fsCopies, id); fsCopiesMu.Unlock() }()
+	if r, _, e := procCopyFileEx.Call(uintptr(unsafe.Pointer(a)), uintptr(unsafe.Pointer(b)), fsCopyCB(), id, 0, 1 /*COPY_FILE_FAIL_IF_EXISTS*/); r == 0 {
+		return e
+	}
+	return nil
+}
+
+// fsLong lets a path be longer than 260 letters.
+func fsLong(p string) string {
+	if len(p) < 240 || strings.HasPrefix(p, `\\`) {
+		return p
+	}
+	return `\\?\` + p
+}
+
+func fsCopyLink(string, string) error { return fsSaid("A link isn't copied") }
+
+func fsOther(err error) bool { return errors.Is(err, windows.ERROR_NOT_SAME_DEVICE) }
+
+func fsFull(err error) bool {
+	return errors.Is(err, windows.ERROR_DISK_FULL) || errors.Is(err, windows.ERROR_HANDLE_DISK_FULL)
+}
+
+func fsOneDrive(paths []string, dir string) bool {
+	for _, p := range paths {
+		if !strings.EqualFold(filepath.VolumeName(p), filepath.VolumeName(dir)) {
+			return false
+		}
+	}
+	return true
+}
+
+func fsBorn(i os.FileInfo) int64 {
+	if d, ok := i.Sys().(*syscall.Win32FileAttributeData); ok {
+		return d.CreationTime.Nanoseconds() / 1e9
+	}
+	return 0
+}
+
+func fsOwner(os.FileInfo) string { return "" }
+
+// fsMark is the note Windows puts on what came from the internet. What is unpacked from such a file gets it too, as in the
+// Explorer: otherwise a program in it would start without the usual warning.
+func fsMark(p string) (b []byte) {
+	fsAs(func() error { b, _ = os.ReadFile(p + ":Zone.Identifier"); return nil })
+	if len(b) > 4096 {
+		b = []byte("[ZoneTransfer]\r\nZoneId=3\r\n")
+	}
+	return b
+}
+
+func fsSetMark(p string, b []byte) {
+	if len(b) > 0 {
+		os.WriteFile(p+":Zone.Identifier", b, 0o644)
+	}
+}
+
+// fsReplace puts part in the place of to, which keeps its rights and its date of birth.
+func fsReplace(part, to string, _ os.FileInfo) error {
+	a, err := windows.UTF16PtrFromString(to)
+	if err != nil {
+		return err
+	}
+	b, err := windows.UTF16PtrFromString(part)
+	if err != nil {
+		return err
+	}
+	if r, _, e := procReplaceFile.Call(uintptr(unsafe.Pointer(a)), uintptr(unsafe.Pointer(b)), 0, 0, 0, 0); r == 0 {
+		return e
+	}
+	return nil
+}
+
+// fsShow opens something on that PC's screen, as the person there would with a double click.
+func fsShow(p string) error {
+	p = filepath.Clean(p)
+	if _, err := fsLstat(p); err != nil {
+		return err
+	}
+	if !filepath.IsAbs(p) || strings.ContainsAny(p, `"`) {
+		return os.ErrNotExist
+	}
+	exe := filepath.Join(filepath.Dir(filepath.Dir(sys32("cmd.exe"))), "explorer.exe")
+	cmd := exec.Command(exe)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: `"` + exe + `" "` + p + `"`}
+	if isSystem() {
+		tok, err := consoleUserToken()
+		if err != nil {
+			return errNoUser
+		}
+		defer tok.Close()
+		cmd.SysProcAttr.Token = syscall.Token(tok)
+		cmd.Dir = filepath.Dir(sys32("cmd.exe"))
+		if cmd.Env, err = tok.Environ(false); err != nil {
+			return err
+		}
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
 }

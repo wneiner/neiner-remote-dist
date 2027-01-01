@@ -16,6 +16,7 @@ package main
 //	put dir name size mod      -> {"have":n}: how much is there from before; then bytes from there on, and fin
 //	fin                        -> {"ok":true,"path","name"}
 //	mkdir path name, ren path name, del paths -> {"ok":true}
+//	info, du, copy, move, pack, unzip, open: see fsmore.go
 //	stop                       ends the request with that id. An upload that is stopped is deleted, one that is cut off stays to be continued
 
 import (
@@ -86,6 +87,9 @@ type fsReq struct {
 	Size  int64    `json:"size"`
 	Mod   int64    `json:"mod"` // milliseconds
 	Px    int      `json:"px"`
+	How   string   `json:"how"`
+	Over  bool     `json:"over"` // put: in place of the file with that name, if it is still the one from Was
+	Was   int64    `json:"was"`
 }
 
 type fsUp struct {
@@ -94,6 +98,8 @@ type fsUp struct {
 	dir, name string
 	got, size int64
 	mod       int64
+	over      bool
+	was       int64
 	dead      bool
 	shut      bool // under fsPartsMu
 }
@@ -104,7 +110,8 @@ type fsServer struct {
 	low   chan struct{}
 	pics  chan struct{} // pictures are made two at a time
 	pace  fsPace
-	swept map[string]bool // folders where old leftovers were looked for; only touched like ups
+	tell  func(map[string]any) // tests listen here
+	swept map[string]bool      // folders where old leftovers were looked for; only touched like ups
 
 	mu   sync.Mutex
 	jobs map[uint32]context.CancelFunc
@@ -242,6 +249,10 @@ func ServeFS(dc *webrtc.DataChannel) {
 
 func (s *fsServer) say(id uint32, v map[string]any) {
 	v["id"] = id
+	if s.tell != nil {
+		s.tell(v)
+		return
+	}
 	b, _ := json.Marshal(v)
 	if err := s.dc.SendText(string(b)); err != nil && s.ctx.Err() == nil {
 		log.Printf("files: %v (%d bytes)", err, len(b))
@@ -324,6 +335,19 @@ func (s *fsServer) ask(b []byte) {
 			err = s.view(ctx, r)
 		case "zip":
 			err = s.zip(ctx, r)
+		case "info":
+			err = s.info(ctx, r)
+		case "du":
+			err = s.du(ctx, r)
+		case "copy", "move":
+			err = s.carry(ctx, r)
+		case "pack":
+			err = s.pack(ctx, r)
+		case "unzip":
+			err = s.unzip(ctx, r)
+		case "open":
+			err = fsShow(r.Path)
+			s.okay(r.ID, err)
 		case "mkdir":
 			err = fsAs(func() error {
 				p := filepath.Join(r.Path, cleanName(r.Name))
@@ -641,11 +665,22 @@ func (s *fsServer) zip(ctx context.Context, r fsReq) error {
 	}
 	s.say(r.ID, map[string]any{"name": name + ".zip", "size": -1})
 	o := &fsOut{s: s, ctx: ctx, id: r.ID}
-	z := zip.NewWriter(o)
+	skipped, err := zipInto(ctx, o, r.Paths, func(string, int64) {})
+	if err == nil {
+		err = o.Flush()
+	}
+	if err == nil {
+		s.say(r.ID, map[string]any{"end": true, "skipped": skipped})
+	}
+	return err
+}
+
+// zipInto packs files and whole folders. tick hears of every new name and of every bit that went in.
+func zipInto(ctx context.Context, out io.Writer, paths []string, tick func(string, int64)) (skipped int, err error) {
+	z := zip.NewWriter(out)
 	z.RegisterCompressor(zip.Deflate, func(w io.Writer) (io.WriteCloser, error) { return flate.NewWriter(w, flate.BestSpeed) })
-	skipped, buf := 0, make([]byte, 256<<10)
 	used := map[string]bool{}
-	for _, root := range r.Paths {
+	for _, root := range paths {
 		root = filepath.Clean(root)
 		top := filepath.Base(root)
 		fsAs(func() error { // a link that was picked: what it leads to is meant
@@ -677,7 +712,7 @@ func (s *fsServer) zip(ctx context.Context, r fsReq) error {
 			})
 		})
 		if err != nil {
-			return err
+			return skipped, err
 		}
 		for _, p := range walk {
 			rel, _ := filepath.Rel(root, p)
@@ -687,7 +722,7 @@ func (s *fsServer) zip(ctx context.Context, r fsReq) error {
 				var said fsSaid
 				if errors.As(err, &said) { // a folder
 					if _, err = z.Create(in + "/"); err != nil {
-						return err
+						return skipped, err
 					}
 				} else {
 					skipped++
@@ -702,25 +737,19 @@ func (s *fsServer) zip(ctx context.Context, r fsReq) error {
 			if err == nil {
 				// what is written is counted, what can't be read any more only makes this one file short
 				src := &fsSource{f: f}
-				_, err = io.CopyBuffer(struct{ io.Writer }{w}, src, buf)
+				tick(filepath.Base(p), 0)
+				err = fsPour(ctx, w, src, func(n int64) { tick("", n) })
 				if src.err != nil {
 					skipped++
 				}
 			}
 			f.Close()
 			if err != nil {
-				return err
+				return skipped, err
 			}
 		}
 	}
-	err := z.Close()
-	if err == nil {
-		err = o.Flush()
-	}
-	if err == nil {
-		s.say(r.ID, map[string]any{"end": true, "skipped": skipped})
-	}
-	return err
+	return skipped, z.Close()
 }
 
 type fsSource struct {
@@ -759,7 +788,7 @@ func (s *fsServer) put(r fsReq) error {
 	dir = filepath.Join(append([]string{dir}, parts[:len(parts)-1]...)...)
 	h := fnv.New64a()
 	fmt.Fprintf(h, "%s|%d|%d", name, r.Size, r.Mod)
-	u := &fsUp{dir: dir, name: name, size: r.Size, mod: r.Mod, part: filepath.Join(dir, fmt.Sprintf("%.60s.%x%s", strings.ToValidUTF8(name[:min(len(name), 60)], ""), h.Sum64(), fsPart))}
+	u := &fsUp{dir: dir, name: name, size: r.Size, mod: r.Mod, over: r.Over, was: r.Was, part: filepath.Join(dir, fmt.Sprintf("%.60s.%x%s", strings.ToValidUTF8(name[:min(len(name), 60)], ""), h.Sum64(), fsPart))}
 	s.mu.Lock()
 	for id, o := range s.ups { // the same file twice at once
 		if o.part == u.part || id == r.ID {
@@ -880,6 +909,21 @@ func (s *fsServer) fin(id uint32) error {
 	}
 	var p string
 	err := fsAs(func() error {
+		if u.over { // a text that was changed in the browser
+			to := filepath.Join(u.dir, u.name)
+			i, err := os.Stat(to)
+			if err == nil && i.ModTime().UnixMilli() != u.was {
+				err = fsSaid("That file was changed on that PC in the meantime, so it wasn't saved")
+			}
+			if err == nil {
+				err = fsReplace(u.part, to, i)
+			}
+			if err != nil {
+				os.Remove(u.part)
+			}
+			p = to
+			return err
+		}
 		f, to, err := createNew(u.dir, u.name) // takes the name, "name (1)" if it is there
 		if err != nil {
 			return err
@@ -899,7 +943,16 @@ func (s *fsServer) fin(id uint32) error {
 		return err
 	}
 	fsArrived(p)
-	s.say(id, map[string]any{"ok": true, "path": p, "name": filepath.Base(p)})
+	m := map[string]any{"ok": true, "path": p, "name": filepath.Base(p)}
+	if u.over {
+		fsAs(func() error {
+			if i, err := os.Stat(p); err == nil {
+				m["mod"] = i.ModTime().UnixMilli()
+			}
+			return nil
+		})
+	}
+	s.say(id, m)
 	return nil
 }
 
