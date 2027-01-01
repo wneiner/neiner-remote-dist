@@ -1,7 +1,7 @@
 # What the real Windows app and the page use while nothing happens, and while something does.
 import sys,os,time,json,subprocess,psutil
 sys.path.insert(0,os.path.join(os.path.dirname(__file__),'..','web')); import qa; from qa import *
-qa.U=U=os.environ['NR_URL']; SECS=int(os.environ.get('SECS','40')); MAX=json.loads(os.environ.get('MAX','{}'))
+qa.U=U=os.environ['NR_URL']; SECS=int(os.environ.get('SECS','40')); MAX={'nobody there':1,'session, nothing moves at all':6,'after the session':1} # a slow rented machine; a real PC needs less
 def snap():
     o={}
     for x in psutil.process_iter(['name']):

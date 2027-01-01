@@ -108,9 +108,9 @@ type Injector struct {
 	lastRespawn  time.Time // rate-limits fresh-thread restarts (mu)
 	ownSAS       time.Time // when a viewer last sent Ctrl+Alt+Del (mu)
 	locks        [2]lockWish
-	refused      time.Time // when keys last wouldn't go through at all (injector thread)
+	refused      time.Time   // when keys last wouldn't go through at all (injector thread)
 	watched      atomic.Bool // somebody is connected
-	onUnblock    func()    // the person at the PC got their mouse and keyboard back
+	onUnblock    func()      // the person at the PC got their mouse and keyboard back
 }
 
 func NewInjector(onUnblock func()) *Injector {

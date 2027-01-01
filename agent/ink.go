@@ -112,7 +112,6 @@ func (k *Ink) loop() {
 	k.mu.Lock()
 	k.hwnd = hwnd
 	k.mu.Unlock()
-	procSetTimer.Call(hwnd, 1, 250, 0)
 	var m winMsg
 	for {
 		r, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
@@ -133,6 +132,7 @@ func (k *Ink) refresh(hwnd uintptr) {
 		procSetWindowPos.Call(hwnd, hwndTopmost, uintptr(mon.X), uintptr(mon.Y), uintptr(mon.W), uintptr(mon.H), swpNoActivate|swpShowWindow)
 	}
 	procInvalidateRect.Call(hwnd, 0, 0)
+	procSetTimer.Call(hwnd, 1, 250, 0) // runs as long as something is drawn there
 }
 
 // expire removes strokes whose time is up and hides the window when none are left.
@@ -161,6 +161,7 @@ func (k *Ink) expire(hwnd uintptr) {
 	}
 	if empty {
 		procShowWindow.Call(hwnd, swHide)
+		procKillTimer.Call(hwnd, 1)
 	}
 }
 

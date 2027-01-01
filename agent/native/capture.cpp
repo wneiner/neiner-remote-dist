@@ -1043,10 +1043,18 @@ static void full_speed(bool on) {
     if (spi) spi(GetCurrentProcess(), 4 /*ProcessPowerThrottling*/, &t, sizeof t);
 }
 
+// Windows' clock runs faster while pictures are on their way. That keeps every program on the PC busier, so not while nothing moves.
+static void quick_clock(bool on) {
+    if (on == S.timerPeriod || !S.open) return;
+    if (on) timeBeginPeriod(1); else timeEndPeriod(1);
+    S.timerPeriod = on;
+}
+
 extern "C" void nr_close(void) {
     release_video();
     if (S.mmTask) { AvRevertMmThreadCharacteristics(S.mmTask); S.mmTask = nullptr; }
-    if (S.timerPeriod) { timeEndPeriod(1); full_speed(false); S.timerPeriod = false; }
+    if (S.timerPeriod) { timeEndPeriod(1); S.timerPeriod = false; }
+    full_speed(false);
 }
 
 // For 90/270 rotation we assume the duplicated texture is the transpose of the desktop size.
@@ -1510,13 +1518,14 @@ static HRESULT encode_dirty_now() {
 static const int TILE = NR_TILE;
 
 static void mark_tiles(const RECT& r, LONGLONG now) {
+    S.changedPx += (LONGLONG)(r.right - r.left) * (r.bottom - r.top);
     int x0 = r.left < 0 ? 0 : r.left / TILE, y0 = r.top < 0 ? 0 : r.top / TILE;
     int x1 = (r.right + TILE - 1) / TILE, y1 = (r.bottom + TILE - 1) / TILE;
     if (x1 > S.tcols) x1 = S.tcols;
     if (y1 > S.trows) y1 = S.trows;
     for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
         int i = y * S.tcols + x;
-        S.tileAt[i] = now; S.changedPx += TILE * TILE;
+        S.tileAt[i] = now;
         if (S.tileSent[i]) { S.tileSent[i] = 0; S.tileStale.push_back((uint16_t)i); }
     }
 }
@@ -1627,6 +1636,7 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
 
     LONGLONG nextSlot = due();
     LONGLONG now = now_hns();
+    { LONGLONG busy = S.lastNewFrameHns > g_kick.load() ? S.lastNewFrameHns : g_kick.load(); quick_clock(now - busy < 30000000LL); }
     if (S.dirty) {
         LONGLONG waitMs = (nextSlot - now + HNS_PER_MS - 1) / HNS_PER_MS;
         if (waitMs < 0) waitMs = 0;
@@ -1709,6 +1719,7 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
     if (fresh) {
         S.dirty = true;
         S.lastNewFrameHns = now;
+        quick_clock(true);
     }
     if (S.secure && !S.lookDone && (fresh || S.lastNv12 >= 0) && now - S.lastLookHns > 3000000LL) {
         S.lastLookHns = now;

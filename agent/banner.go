@@ -265,7 +265,6 @@ func (b *Banner) loop(ready chan struct{}) {
 	b.hwnd = hwnd
 	b.mu.Unlock()
 	b.makeFont()
-	procSetTimer.Call(hwnd, 1, 2000, 0)
 	ready <- struct{}{}
 
 	var m winMsg
@@ -445,6 +444,15 @@ func bannerProc(hwnd, msg, wparam, lparam uintptr) uintptr {
 	switch msg {
 	case bannerUpdateMsg:
 		b.update()
+		b.mu.Lock()
+		shown := b.shown
+		b.mu.Unlock()
+		keepAwake(shown)
+		if shown {
+			procSetTimer.Call(hwnd, 1, 2000, 0)
+		} else {
+			procKillTimer.Call(hwnd, 1) // nothing to look after while nobody is here
+		}
 		return 0
 	case bannerThroughMsg:
 		b.setThrough(true)
