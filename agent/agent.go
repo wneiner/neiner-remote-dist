@@ -1722,6 +1722,7 @@ func (p *Peer) restartICE() {
 		return // both sides noticed; one is enough
 	}
 	p.restarted.Store(time.Now().UnixNano())
+	p.way.again()
 	offer, err := p.pc.CreateOffer(&webrtc.OfferOptions{ICERestart: true})
 	if err != nil {
 		log.Printf("peer %s: ice-restart offer: %v", p.sid, err)

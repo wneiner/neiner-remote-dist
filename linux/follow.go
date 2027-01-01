@@ -40,6 +40,14 @@ func (f *follow) picked(c *webrtc.ICECandidatePair) {
 	f.mu.Unlock()
 }
 
+// again: a new search begins. The library settles on a way first, and only then is there one to leave: jumping on the
+// browser's first question would skip telling it which way was chosen, and it waits a second for that.
+func (f *follow) again() {
+	f.mu.Lock()
+	f.on, f.heard, f.quiet = "", nil, false
+	f.mu.Unlock()
+}
+
 func (f *follow) state(st webrtc.PeerConnectionState) {
 	f.mu.Lock()
 	f.quiet = st == webrtc.PeerConnectionStateDisconnected

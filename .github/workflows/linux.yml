@@ -44,7 +44,7 @@ jobs:
           (cd tests/web; npm install --no-audit --no-fund --silent; nohup node srv.mjs >/tmp/srv.log 2>&1 &)
           for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:8790/ && break; sleep .5; done
           NR_BIN=/tmp/lab-app python3 -u tests/lab/lines.py
-          for i in 1 2 3; do ONLY=dead NR_BIN=/tmp/lab-app python3 -u tests/lab/lines.py || exit 1; done
+          for i in 1 2 3 4; do ONLY=dead NR_BIN=/tmp/lab-app python3 -u tests/lab/lines.py || exit 1; done
         env: { BROWSER: "${{ matrix.browser }}" }
   update:
     needs: build
