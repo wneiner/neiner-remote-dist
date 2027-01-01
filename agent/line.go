@@ -182,8 +182,11 @@ func holdLine(cfg *Config, st *Streamer, up, onRecord func(), handle func(hostMs
 			}
 			continue
 		}
-		info, _ := json.Marshal(heartbeat(cfg, st))
-		if since := now.Sub(sent); (!bytes.Equal(info, last) && since >= 10*time.Second) || since >= 5*time.Minute {
+		since := now.Sub(sent)
+		if since < 10*time.Second {
+			continue
+		}
+		if info, _ := json.Marshal(heartbeat(cfg, st)); !bytes.Equal(info, last) || since >= 5*time.Minute {
 			sent = now
 			if last, err = beat(false); err != nil {
 				return err

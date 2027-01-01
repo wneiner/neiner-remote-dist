@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"runtime"
+	"runtime/debug"
 	"sync/atomic"
 	"time"
 
@@ -42,6 +43,14 @@ func alive() {
 	if aliveEv != 0 {
 		windows.SetEvent(aliveEv)
 	}
+}
+
+var procSetWorkingSet = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetProcessWorkingSetSize")
+
+// restMemory gives back what a session needed, and lets Windows have the pages that nobody looks at while nothing happens.
+func restMemory() {
+	debug.FreeOSMemory()
+	procSetWorkingSet.Call(uintptr(windows.CurrentProcess()), ^uintptr(0), ^uintptr(0))
 }
 
 func watchNetwork() {

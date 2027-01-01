@@ -28,6 +28,7 @@ static struct {
     std::vector<float> pcm;     // 48 kHz interleaved stereo pending
     std::vector<float> gainL, gainR;  // per input channel downmix gains
     ULONGLONG lastData = 0;     // tick of the last captured packet (or inserted silence)
+    int quiet = 0;              // packets of silence in a row
 } A;
 
 // Speaker position bits (ksmedia.h SPEAKER_*), in channel order.
@@ -114,7 +115,7 @@ extern "C" int nr_audio_open(int kbps) {
     opus_encoder_ctl(A.enc, OPUS_SET_COMPLEXITY(5));
     opus_encoder_ctl(A.enc, OPUS_SET_SIGNAL(OPUS_SIGNAL_MUSIC));
     if (FAILED(A.client->Start())) return -8;
-    A.lastData = GetTickCount64();
+    A.lastData = GetTickCount64(); A.quiet = 0;
     return 0;
 }
 
@@ -172,7 +173,7 @@ extern "C" int nr_audio_read(uint8_t* out, int cap, int timeout_ms) {
                 continue;
             }
             if ((int)(now - start) >= timeout_ms) return 0;
-            Sleep(2);
+            Sleep(A.quiet > 20 ? 8 : 3);
             continue;
         }
         A.lastData = GetTickCount64();
@@ -182,6 +183,11 @@ extern "C" int nr_audio_read(uint8_t* out, int cap, int timeout_ms) {
         push_frames(data, frames, (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0);
         A.cap->ReleaseBuffer(frames);
     }
+    // Silence: after a fifth of a second only one packet in forty goes out, as Opus itself does it. The player stays quiet by itself.
+    bool sound = false;
+    for (size_t i = 0; i < FRAME && !sound; i++) sound = A.pcm[i] != 0.0f;
+    if (sound) A.quiet = 0;
+    else if (++A.quiet > 20 && A.quiet % 40) { A.pcm.erase(A.pcm.begin(), A.pcm.begin() + FRAME); return -100; }
     int len = opus_encode_float(A.enc, A.pcm.data(), 480, out, cap);
     A.pcm.erase(A.pcm.begin(), A.pcm.begin() + FRAME);
     return len < 0 ? 0 : len;

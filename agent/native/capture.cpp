@@ -118,6 +118,8 @@ static struct State {
     LONGLONG wantTs = -1;           // sample time of the frame we are waiting to come out
     LONGLONG lastOutTs = -1;        // sample time of the newest output
     LONGLONG lastEncHns = 0, lastNewFrameHns = 0;
+    LONGLONG settle = 0;            // how long after the last picture it goes out once more, sharper
+    LONGLONG changedPx = 0;         // how much of the screen the picture just taken has changed
     LONGLONG slotHns = 0;           // when the next picture is due, see due()
     double perf[6] = {};            // see nr_perf
     bool dirty = false;             // bgra holds a frame that has not been encoded yet
@@ -1053,6 +1055,19 @@ static bool g_flipTex = false;
 
 static HRESULT encode_dirty(); // defined after nr_open
 
+// After something changed, the same picture goes out a few more times, each time sharper, and then less and less often: until
+// it is as good as it gets, and so that a viewer who lost the last one gets it. Something tiny, like a text cursor that blinks,
+// is sharp right away. It doesn't start all that over, or a screen with a blinking cursor would be encoded ten times a second forever.
+static void unsettle(LONGLONG px) {
+    bool big = px * 25 > (LONGLONG)S.texW * S.texH;
+    LONGLONG first = (big ? 100 : 600) * HNS_PER_MS;
+    if (!S.settle || S.settle > first) S.settle = first;
+}
+static void settled() { S.settle = S.settle * 2 > 4000 * HNS_PER_MS ? 4000 * HNS_PER_MS : S.settle * 2; }
+
+static std::atomic<long long> g_kick{0};   // when a viewer last did something
+extern "C" void nr_kick(void) { g_kick = now_hns(); }
+
 // gdi_setup allocates a top-down 32-bit BGRA DIB the size of the secure desktop,
 // so the GDI BitBlt fallback can copy the sign-in screen into it and reuse the
 // existing D3D11/encoder pipeline.
@@ -1153,19 +1168,27 @@ static int gdi_tick() {
     if (black_check(visible_pct((const uint8_t*)S.gdiBits, S.texW, S.texH, S.texW * 4))) return -2;
     LONGLONG t = now_hns(), cost = t - S.lastGrabHns;
     S.grabCost = S.grabCost ? (S.grabCost * 7 + cost) / 8 : cost;
-    // Nothing new: like the fast way, a few more to sharpen the picture, then one a second.
-    LONGLONG every = t - S.lastNewFrameHns < 20000000LL ? 1000000LL : 10000000LL;
     size_t bytes = (size_t)S.texW * S.texH * 4;
-    if (S.gdiLast.size() != bytes || memcmp(S.gdiLast.data(), S.gdiBits, bytes)) {
+    const size_t row = (size_t)S.texW * 4;
+    const uint8_t *was = S.gdiLast.data(), *is = (const uint8_t*)S.gdiBits;
+    int from = 0, to = S.texH;                       // the rows that changed
+    bool all = S.gdiLast.size() != bytes;
+    if (!all) {
+        while (from < to && !memcmp(was + from * row, is + from * row, row)) from++;
+        while (to > from && !memcmp(was + (to - 1) * row, is + (to - 1) * row, row)) to--;
+    }
+    if (from < to) {
         if (g_playMute.load() && S.gdiLast.size() == bytes) { // the test on a real PC wants to know what moved
             const uint32_t *a = (const uint32_t*)S.gdiLast.data(), *b = (const uint32_t*)S.gdiBits; int n = 0, x0 = S.texW, y0 = S.texH, x1 = 0, y1 = 0; uint32_t was = 0, is = 0;
             for (int y = 0; y < S.texH; y++) for (int x = 0; x < S.texW; x++, a++, b++) if (*a != *b) { if (!n++) { was = *a; is = *b; } if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; y1 = y; }
             set_stat("gdi on %s, moved: %d dots in %d,%d-%d,%d (%08x to %08x), %d ms a picture; %s", S.openDesk, n, x0, y0, x1, y1, was, is, (int)(S.grabCost / 10000), G.note);
         }
-        S.gdiLast.assign((const uint8_t*)S.gdiBits, (const uint8_t*)S.gdiBits + bytes);
+        if (all) S.gdiLast.assign(is, is + bytes); else memcpy(S.gdiLast.data() + from * row, is + from * row, (to - from) * row);
         S.lastNewFrameHns = t;
-    } else if (t - S.lastEncHns < every && !g_forceKey.load()) {
-        return 0;
+        unsettle((LONGLONG)(to - from) * S.texW);
+    } else if (!g_forceKey.load()) {
+        if (S.lastEncHns && t - S.lastEncHns < S.settle) return 0;
+        settled();
     }
     S.ctx->UpdateSubresource(S.bgra, 0, nullptr, S.gdiBits, S.texW * 4, 0);
     if (FAILED(encode_dirty())) return -2;
@@ -1373,6 +1396,7 @@ extern "C" int nr_open(int monitor, int fps, int kbps, int max_w, int max_h, nr_
     set_stat("%s on %s%s, dup hr=0x%08lx", S.gdi ? "gdi" : "dxgi", S.openDesk, S.nomon ? " (no monitor)" : S.muted ? " (the fast way delivers nothing, is the monitor off?)" : "", (unsigned long)dupHr);
     S.open = true;
     S.lastEncHns = S.slotHns = 0;
+    S.settle = 0; unsettle((LONGLONG)S.texW * S.texH);
     S.lastNewFrameHns = now_hns();
     S.dirty = false;
     g_forceKey = 1;
@@ -1492,7 +1516,7 @@ static void mark_tiles(const RECT& r, LONGLONG now) {
     if (y1 > S.trows) y1 = S.trows;
     for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
         int i = y * S.tcols + x;
-        S.tileAt[i] = now;
+        S.tileAt[i] = now; S.changedPx += TILE * TILE;
         if (S.tileSent[i]) { S.tileSent[i] = 0; S.tileStale.push_back((uint16_t)i); }
     }
 }
@@ -1510,6 +1534,7 @@ static void note_changes(const DXGI_OUTDUPL_FRAME_INFO& fi, LONGLONG now) {
     if (!fi.TotalMetadataBufferSize) { mark_tiles(all, now); return; }
     if (S.meta.size() < fi.TotalMetadataBufferSize) S.meta.resize(fi.TotalMetadataBufferSize);
     UINT n = 0;
+    S.changedPx = 0;
     if (FAILED(S.dup->GetFrameMoveRects((UINT)S.meta.size(), (DXGI_OUTDUPL_MOVE_RECT*)S.meta.data(), &n))) { mark_tiles(all, now); return; }
     for (UINT i = 0; i < n / sizeof(DXGI_OUTDUPL_MOVE_RECT); i++) mark_tiles(((DXGI_OUTDUPL_MOVE_RECT*)S.meta.data())[i].DestinationRect, now);
     if (FAILED(S.dup->GetFrameDirtyRects((UINT)S.meta.size(), (RECT*)S.meta.data(), &n))) { mark_tiles(all, now); return; }
@@ -1572,6 +1597,9 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
         LONGLONG gnow = now_hns();
         // The normal desktop deserves more than the sign-in screen, as long as copying it is cheap.
         int most = !S.secure && S.grabCost < 120000 ? 30 : 15, gfps = S.fps < most ? S.fps : most;
+        // Nothing moves and nobody does anything: looking ten times a second is enough. What a viewer does brings it back at once.
+        LONGLONG busy = S.lastNewFrameHns > g_kick.load() ? S.lastNewFrameHns : g_kick.load();
+        if (gnow - busy > 15000000LL && gfps > 10) gfps = 10;
         LONGLONG ginterval = 10000000LL / (gfps > 0 ? gfps : 10);
         if (gnow - S.lastGrabHns < ginterval && !g_forceKey.load()) {
             int sl = timeout_ms > 50 ? 50 : timeout_ms, left = (int)((ginterval - (gnow - S.lastGrabHns)) / HNS_PER_MS) + 1;
@@ -1635,9 +1663,8 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
         } else if (S.lastNv12 >= 0) {
             // Static screen: re-send the last frame now and then so quality converges and
             // keyframe requests are honored without new desktop activity.
-            LONGLONG idle = now - S.lastNewFrameHns;
-            LONGLONG every = (idle < 2000 * HNS_PER_MS ? 100 : 1000) * HNS_PER_MS;
-            if (now - S.lastEncHns >= every || g_forceKey.load()) encode_texture(S.lastNv12);
+            if (g_forceKey.load()) encode_texture(S.lastNv12);
+            else if (now - S.lastEncHns >= S.settle) { settled(); encode_texture(S.lastNv12); }
         }
         return pop_packet(data, len, key);
     }
@@ -1675,7 +1702,7 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
         }
     }
     if (res) res->Release();
-    if (fresh) { note_changes(fi, now); S.perf[0] += fi.AccumulatedFrames; S.perf[1]++; }
+    if (fresh) { S.changedPx = (LONGLONG)S.texW * S.texH; note_changes(fi, now); unsettle(S.changedPx); S.perf[0] += fi.AccumulatedFrames; S.perf[1]++; }
     S.dup->ReleaseFrame();
     S.perf[5] += (double)(now_hns() - now) / HNS_PER_MS;
 

@@ -236,6 +236,7 @@ const (
 )
 
 type Streamer struct {
+	blocking chan struct{} // somebody paused the keyboard and mouse there, or let go of them
 	mu       sync.Mutex
 	video    *webrtc.TrackLocalStaticSample
 	audio    *webrtc.TrackLocalStaticSample
@@ -299,6 +300,7 @@ func NewStreamer(cfg *Config) *Streamer {
 	s.clip = NewClipboard(func() bool { return s.viewers.Load() > 0 }, func() bool { return s.richClip() != nil }, s.sendClip, s.sendClipPicture, s.sendClipFiles)
 	stopHelp, viewing = s.localStop, func() bool { return s.viewers.Load() > 0 }
 	s.banner = NewBanner(cfg.Helper, s.localStop)
+	s.blocking = make(chan struct{}, 1)
 	go s.watchdog()
 	return s
 }
@@ -466,6 +468,7 @@ func (s *Streamer) join(p *Peer) {
 		go s.videoLoop(s.stopV, prev, s.doneV)
 	}
 	s.mu.Unlock()
+	s.busy()
 	s.updateAudio()
 	s.showViewers()
 	native.ForceKeyframe()
@@ -496,6 +499,7 @@ func (s *Streamer) leave(sid string) {
 		s.stopV = nil
 	}
 	s.mu.Unlock()
+	s.busy()
 	s.updateAudio()
 	s.inj.ReleaseAll()
 	s.showViewers()
@@ -507,22 +511,41 @@ func (s *Streamer) leave(sid string) {
 	s.broadcastInfo()
 }
 
+// busy tells the parts that look around a few times a second whether anybody is here. With nobody they rest, and a while
+// later the memory goes back to Windows.
+func (s *Streamer) busy() {
+	on := s.viewers.Load() > 0
+	s.inj.Watched(on)
+	s.clip.Look()
+	if !on {
+		time.AfterFunc(20*time.Second, func() {
+			if s.viewers.Load() == 0 {
+				restMemory()
+			}
+		})
+	}
+}
+
 // setBlock changes the local input block and tells every viewer.
 func (s *Streamer) setBlock(on bool, sid string) bool {
 	got := s.inj.BlockLocal(on, sid)
+	select {
+	case s.blocking <- struct{}{}: // the watchdog looks after it
+	default:
+	}
 	s.broadcastInfo()
 	return got == on
 }
 
 // watchdog releases blocked input when nobody is watching or no viewer has pinged for 5 s.
 func (s *Streamer) watchdog() {
-	t := time.NewTicker(time.Second)
-	defer t.Stop()
-	for range t.C {
+	for {
 		blocked, by := s.inj.Blocked()
 		if !blocked {
+			<-s.blocking
 			continue
 		}
+		time.Sleep(time.Second)
 		s.mu.Lock()
 		n := len(s.peers)
 		var newest int64
@@ -818,6 +841,7 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 			s.target.Store(int64(target))
 		}
 	}
+	moved := time.Now() // when something last happened on the screen, as far as this can tell
 	for {
 		select {
 		case <-stop:
@@ -834,7 +858,11 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 			continue
 		}
 		held = time.Now()
-		pkt, _, err := native.Frame(20)
+		wait := 20 // Windows says at once when something changes; this is only how often we look around in between
+		if held.Sub(moved) > 2*time.Second {
+			wait = 50
+		}
+		pkt, _, err := native.Frame(wait)
 		if err != nil {
 			log.Printf("capture: %v", err)
 			time.Sleep(20 * time.Millisecond)
@@ -854,6 +882,9 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 			s.countRTP(len(pkt))
 			s.frames.Add(1)
 			s.bytes.Add(int64(len(pkt)))
+			if len(pkt) > 3000 {
+				moved = now
+			}
 		}
 
 		// cursor shape
@@ -883,7 +914,14 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 		}
 		// cursor position: hotspot, re-sent every 250 ms (the input channel is lossy)
 		hx, hy := c.X+c.HotX, c.Y+c.HotY
-		if hx != lastX || hy != lastY || c.Visible != lastVis || now.Sub(lastPosSent) >= cursorRefresh {
+		refresh := cursorRefresh
+		if now.Sub(moved) > 2*time.Second {
+			refresh = 4 * cursorRefresh
+		}
+		if hx != lastX || hy != lastY || c.Visible != lastVis || now.Sub(lastPosSent) >= refresh {
+			if hx != lastX || hy != lastY {
+				moved = now
+			}
 			lastX, lastY, lastVis, lastPosSent = hx, hy, c.Visible, now
 			b := make([]byte, 14)
 			b[0] = 0x81
@@ -2060,6 +2098,11 @@ func runAgent(foreground bool) {
 		return r.Told, err
 	}
 	go keepHistory()
+	time.AfterFunc(90*time.Second, func() {
+		if st.viewers.Load() == 0 {
+			restMemory()
+		}
+	})
 	go watchHealth(cfg, sig)
 	go refreshHelpIcon(cfg.Helper)
 

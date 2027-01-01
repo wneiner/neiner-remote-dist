@@ -1543,8 +1543,12 @@ async function loadHosts() {
     if (allHosts.length) { $("hostSum").textContent = "Can't refresh right now"; $("hostSum").classList.add("old"); }
     else $("hostlist").replaceChildren(el("p", { class: "empty", text: e.message }));
   }
-  if (!$("hosts").hidden && !document.hidden) loadHosts.t = setTimeout(loadHosts, 10000);
+  if (!$("hosts").hidden && !document.hidden) loadHosts.t = setTimeout(loadHosts, listPace());
 }
+// Somebody is looking: every 10 seconds. A page that was left open asks less and less, and a touch or the mouse brings it back at once.
+let touchedAt = performance.now();
+const listPace = () => { const idle = now() - touchedAt; return idle < 120000 ? 10000 : idle < 900000 ? 30000 : 120000; };
+for (const ev of ["pointerdown", "pointermove", "keydown", "wheel", "focus"]) addEventListener(ev, () => { const was = listPace(); touchedAt = now(); if (was > 10000 && !inSession) loadHosts(); }, { passive: true, capture: true });
 // Puts items ({ id, key, make }) into box and touches only those whose key changed, so focus, the
 // place you scrolled to and a screen reader's place all survive a refresh.
 function syncKids(box, items) {
@@ -5208,7 +5212,7 @@ const Term = {
   make(XT) {
     if (!document.getElementById("xtcss")) document.head.append(el("style", { id: "xtcss", text: XT.css }));
     const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
-    const x = (this.x = new XT.Terminal({ fontFamily: v("--mono"), fontSize: touchOnly ? 12 : 13, lineHeight: 1.15, cursorBlink: true, scrollback: 10000, macOptionIsMeta: true, rightClickSelectsWord: true,
+    const x = (this.x = new XT.Terminal({ fontFamily: v("--mono"), fontSize: touchOnly ? 12 : 13, lineHeight: 1.15, cursorBlink: false, scrollback: 10000, macOptionIsMeta: true, rightClickSelectsWord: true,
       theme: { background: v("--bg"), foreground: v("--text"), cursor: v("--acc"), cursorAccent: v("--bg"), selectionBackground: "#2f6d55", black: "#1b1f26", red: "#ff6b79", green: "#4de0a0", yellow: "#ffcf70", blue: "#6aa8ff", magenta: "#d79bff", cyan: "#5fd7e8", white: "#d7dce3",
         brightBlack: "#7d8794", brightRed: "#ff94a0", brightGreen: "#8af0c4", brightYellow: "#ffe0a3", brightBlue: "#9cc5ff", brightMagenta: "#e7c3ff", brightCyan: "#9ae9f4", brightWhite: "#ffffff" } }));
     x.loadAddon((this.fit = new XT.FitAddon())); x.open($("termBox"));

@@ -241,6 +241,8 @@ const sidFor = async (env, sid, host) => { const u = String(sid || "").slice(0, 
 // PC costs next to nothing, and a request reaches the PC in milliseconds instead of waiting for
 // its next check-in. D1 stays the record of everything, and plain check-ins still work whenever
 // a WebSocket can't get through.
+// A short stand-in for a long text, to see whether it changed.
+const brief = (t) => { let a = 0x811c9dc5, b = 0x1b873593; for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b + c, 0x5bd1e995) ^ b >>> 13; } return (a >>> 0).toString(36) + (b >>> 0).toString(36) + t.length; };
 export class Hub {
   constructor(state, env) {
     this.state = state; this.env = env;
@@ -257,7 +259,8 @@ export class Hub {
     }
     if (url.pathname === "/all") { const text = await req.text(); for (const ws of this.state.getWebSockets()) try { ws.send(text); } catch { /* closing */ } return json({ ok: true }); }
     if (url.pathname === "/online") {
-      return json({ ids: [...new Set(this.state.getWebSockets().filter((w) => this.fresh(w)).map((w) => this.state.getTags(w)[0]))] });
+      const on = this.state.getWebSockets().filter((w) => this.fresh(w));
+      return json({ ids: [...new Set(on.map((w) => this.state.getTags(w)[0]))], stats: Object.fromEntries(on.map((w) => w.deserializeAttachment()).filter((a) => a?.stats).map((a) => [a.id, a.stats])) });
     }
     if (url.pathname === "/drop") { for (const ws of this.state.getWebSockets(url.searchParams.get("id"))) ws.close(4001, "removed"); return json({ ok: true }); }
     const id = req.headers.get("x-pc-id");
@@ -277,8 +280,13 @@ export class Hub {
     let m; try { m = JSON.parse(data); } catch { return; }
     const { id, ip, own } = ws.deserializeAttachment();
     if (m?.t !== "hb") return;
+    // How busy the PC is changes every minute, and is kept right here, with its line. The database only hears of what matters: who is
+    // signed in, the version, trouble. And of all of it every ten minutes.
+    const { stats, ...rest } = m.info && typeof m.info === "object" && !Array.isArray(m.info) ? m.info : {}, a = ws.deserializeAttachment(), now = Date.now(), said = brief(JSON.stringify([m.name, rest]));
+    const keep = (more) => { try { ws.serializeAttachment({ ...a, at: now, stats: stats && JSON.stringify(stats).length < 1000 ? stats : undefined, ...more }); } catch { /* too long: then the database has it */ } };
+    if (!m.first && stats && a.said === said && now - (a.saved || 0) < 600000) return keep();
     try { // a hiccup in the database must not cost the PC its line; the next heartbeat makes up for it
-      await saveHost(this.env.DB, id, m.name, m.info, ip, own).run();
+      await saveHost(this.env.DB, id, m.name, m.info, ip, own).run(); keep({ said, saved: now });
       ws.send('{"msgs":[],"cmds":[],"ok":true}'); // it is on record: only now may a new version call itself working
       if (m.first) { const me = await setting(this.env.DB, "me"); if (me?.name) ws.send(JSON.stringify({ msgs: [], cmds: [], helper: me.name })); }
       if (m.first) await backOn(this.env, id, await this.env.DB.prepare(BACK).bind(id).all());
@@ -291,10 +299,10 @@ export class Hub {
     } catch (e) { console.error("heartbeat", id, e?.stack || e); }
   }
   async webSocketClose(ws, code) {
-    const { id } = ws.deserializeAttachment();
+    const { id, at } = ws.deserializeAttachment(), heard = Math.max(at || 0, this.state.getWebSocketAutoResponseTimestamp(ws)?.getTime() || 0);
     if (code === 4000 || this.live(id).some((w) => w !== ws)) return;
     // Give it 15 s to come back before the dashboard calls it offline.
-    await this.env.DB.prepare("UPDATE hosts SET last_seen = MIN(last_seen, ?2), " + GAP("?4 - COALESCE(gap_at, 0) > ?3") + " WHERE id = ?1").bind(id, Date.now() - ONLINE_MS + 15000, 60000, Date.now()).run();
+    await this.env.DB.prepare("UPDATE hosts SET last_seen = MIN(MAX(last_seen, ?5), ?2), " + GAP("?4 - COALESCE(gap_at, 0) > ?3") + " WHERE id = ?1").bind(id, Date.now() - ONLINE_MS + 15000, 60000, Date.now(), heard).run();
   }
   webSocketError() { /* close follows */ }
 }
@@ -339,7 +347,10 @@ async function waiting(db, id) {
 // Who is on right now: PCs with an open line, plus those that checked in lately.
 async function markOnline(env, rows) {
   if (!env.HUB) return rows;
-  try { const now = Date.now(), ids = new Set((await hubCall(env, "/online")).ids); for (const h of rows) if (ids.has(h.id)) h.last_seen = Math.max(h.last_seen, now); } catch { /* check-in times still tell */ }
+  try {
+    const now = Date.now(), on = await hubCall(env, "/online"), ids = new Set(on.ids);
+    for (const h of rows) if (ids.has(h.id)) { h.last_seen = Math.max(h.last_seen, now); if (on.stats?.[h.id] && h.info && typeof h.info === "object") h.info.stats = on.stats[h.id]; }
+  } catch { /* check-in times still tell */ }
   return rows;
 }
 
@@ -1051,7 +1062,7 @@ async function route(req, env, ctx) {
         let allowed = av ? vge(av) : false;
         if (!av) {
           const cip = req.headers.get("cf-connecting-ip") || "";
-          const { results: same } = await db.prepare("SELECT info FROM hosts WHERE ip = ? AND last_seen > ?").bind(cip, Date.now() - 10 * 60000).all();
+          const { results: same } = await db.prepare("SELECT info FROM hosts WHERE ip = ? AND last_seen > ?").bind(cip, Date.now() - 25 * 60000).all();
           allowed = same.length > 0 && same.every((h) => { try { return vge(parseInfo(h.info).version); } catch { return false; } });
         }
         if (!allowed) return json({ error: "no release for this agent" }, 404);

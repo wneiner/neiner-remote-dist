@@ -128,6 +128,9 @@ func Status() string {
 }
 func ForceKeyframe() { C.nr_force_key() }
 
+// Kick says that a viewer does something, so the screen is about to change.
+func Kick() { C.nr_kick() }
+
 // Perf tells, since the last call: pictures Windows drew, picked up, encoded, and the milliseconds spent
 // encoding, waiting for the next picture and copying it.
 func Perf() (o [6]float64) {
@@ -171,9 +174,12 @@ func AudioOpen(kbps int) error {
 	return nil
 }
 
-// AudioRead returns one 10 ms Opus packet, nil on timeout.
+// AudioRead returns one 10 ms Opus packet, nil on timeout, an empty one for 10 ms of silence that needn't be sent.
 func AudioRead(buf []byte, timeoutMs int) ([]byte, error) {
 	n := C.nr_audio_read((*C.uint8_t)(unsafe.Pointer(&buf[0])), C.int(len(buf)), C.int(timeoutMs))
+	if n == -100 {
+		return buf[:0], nil
+	}
 	if n < 0 {
 		return nil, errors.New("audio device lost")
 	}

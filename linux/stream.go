@@ -250,6 +250,7 @@ func (s *Streamer) wcBacklog() float64 {
 // ============================================================ streamer
 
 type Streamer struct {
+	kick                 chan struct{} // a viewer does something, so the screen is about to change
 	mu                   sync.Mutex
 	video                *webrtc.TrackLocalStaticSample
 	peers                map[string]*Peer
@@ -287,7 +288,7 @@ type Streamer struct {
 
 func NewStreamer(cfg *Config) *Streamer {
 	v, _ := webrtc.NewTrackLocalStaticSample(webrtc.RTPCodecCapability{MimeType: webrtc.MimeTypeH264}, "video", "neiner")
-	s := &Streamer{video: v, peers: map[string]*Peer{}, reopen: make(chan struct{}, 1), name: cfg.Name, helper: cfg.Helper, settings: Settings{}.norm(), inj: NewInjector(), clipIn: setClipboard}
+	s := &Streamer{video: v, peers: map[string]*Peer{}, reopen: make(chan struct{}, 1), kick: make(chan struct{}, 1), name: cfg.Name, helper: cfg.Helper, settings: Settings{}.norm(), inj: NewInjector(), clipIn: setClipboard}
 	go s.watchdog()
 	return s
 }
@@ -559,6 +560,7 @@ func (s *Streamer) capture(stop chan struct{}) error {
 	lastRef, lastBR, lastStats, lastPos, lastText := time.Now(), time.Now(), time.Now(), time.Time{}, time.Now()
 	wasText := onTextConsole()
 	var posWas [3]int
+	moved := time.Now() // when something last changed or a viewer did something
 	var busyGrab, busyEnc time.Duration
 	grabs, changedN, encs, fails := 0, 0, 0, 0
 	next := time.Now()
@@ -570,11 +572,29 @@ func (s *Streamer) capture(stop chan struct{}) error {
 			return nil
 		default:
 		}
-		if d := time.Until(next); d > 0 {
+		pace := step // nothing moves and nobody does anything: fewer looks are enough, and what a viewer does ends the wait
+		if time.Since(moved) > 2*time.Second {
+			pace = max(step, 50*time.Millisecond)
+		}
+		if d := time.Until(next); d > 0 && pace == step {
 			time.Sleep(d)
 			next = next.Add(step)
+		} else if d > 0 {
+			t := time.NewTimer(d)
+			select {
+			case <-t.C:
+			case <-s.kick:
+				moved = time.Now()
+				t.Stop()
+			}
+			next = time.Now().Add(pace)
 		} else {
-			next = time.Now().Add(step)
+			next = time.Now().Add(pace)
+		}
+		select {
+		case <-s.kick:
+			moved = time.Now()
+		default:
 		}
 		t0 := time.Now()
 		in, changed, err := native.Grab()
@@ -593,6 +613,7 @@ func (s *Streamer) capture(stop chan struct{}) error {
 		grabs++
 		if changed {
 			changedN++
+			moved = now
 			refine = 6 // the picture gets a few more rounds, until it is sharp
 		}
 		held := s.jammed(now) || s.wcBacklog() > rateHoldMs && !wantKey.Load()
@@ -648,7 +669,7 @@ func (s *Streamer) capture(stop chan struct{}) error {
 		} else if wasText {
 			vis = 0
 		}
-		if p := [3]int{px, py, vis}; p != posWas || now.Sub(lastPos) > 250*time.Millisecond {
+		if p := [3]int{px, py, vis}; p != posWas || now.Sub(lastPos) > time.Second || now.Sub(moved) < 2*time.Second && now.Sub(lastPos) > 250*time.Millisecond {
 			posWas, lastPos = p, now
 			b := make([]byte, 6)
 			b[0] = 0x81

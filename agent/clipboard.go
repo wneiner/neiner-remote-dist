@@ -70,12 +70,21 @@ type Clipboard struct {
 	active    func() bool
 	rich      func() bool // someone is watching who can take pictures and files
 	user      clipUser
+	look      chan struct{}
 }
 
 func NewClipboard(active, rich func() bool, onLocal func(string, bool), onPicture func([]byte, int, int, bool), onFiles func([]string, bool)) *Clipboard {
-	c := &Clipboard{set: make(chan clipItem, 4), OnLocal: onLocal, OnPicture: onPicture, OnFiles: onFiles, active: active, rich: rich, user: clipUser{seen: make(chan clipSeen)}}
+	c := &Clipboard{set: make(chan clipItem, 4), OnLocal: onLocal, OnPicture: onPicture, OnFiles: onFiles, active: active, rich: rich, user: clipUser{seen: make(chan clipSeen)}, look: make(chan struct{}, 1)}
 	go c.loop()
 	return c
+}
+
+// Look: somebody came or went.
+func (c *Clipboard) Look() {
+	select {
+	case c.look <- struct{}{}:
+	default:
+	}
 }
 
 func (c *Clipboard) Set(s string) {
@@ -168,9 +177,11 @@ func (c *Clipboard) loop() {
 			}()
 		}
 	}
-	tick := time.NewTicker(300 * time.Millisecond)
+	tick := time.NewTicker(300 * time.Millisecond) // only runs while somebody is here
 	for {
 		select {
+		case <-c.look:
+			tick.Reset(300 * time.Millisecond)
 		case it := <-c.set:
 			ok := false
 			if it.data != nil {
@@ -196,6 +207,7 @@ func (c *Clipboard) loop() {
 			if !c.active() {
 				c.user.stop()
 				on = false
+				tick.Stop()
 				continue
 			}
 			if !on {

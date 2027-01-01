@@ -374,6 +374,10 @@ func (s *Streamer) newPeer(sid string, opts Settings, ice []webrtc.ICEServer, si
 			return
 		}
 		s.inj.Handle(m.Data)
+		select {
+		case s.kick <- struct{}{}:
+		default:
+		}
 	})
 	p.inp.OnOpen(func() {
 		s.mu.Lock()

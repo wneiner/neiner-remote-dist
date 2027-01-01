@@ -8,6 +8,7 @@ import (
 	"math"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -108,6 +109,7 @@ type Injector struct {
 	ownSAS       time.Time // when a viewer last sent Ctrl+Alt+Del (mu)
 	locks        [2]lockWish
 	refused      time.Time // when keys last wouldn't go through at all (injector thread)
+	watched      atomic.Bool // somebody is connected
 	onUnblock    func()    // the person at the PC got their mouse and keyboard back
 }
 
@@ -115,6 +117,15 @@ func NewInjector(onUnblock func()) *Injector {
 	in := &Injector{onUnblock: onUnblock, ch: make(chan func(), 512), pressed: map[uint16]bool{}, buttons: map[byte]bool{}}
 	go in.loop()
 	return in
+}
+
+// Watched says whether somebody is connected.
+func (in *Injector) Watched(on bool) {
+	in.watched.Store(on)
+	select {
+	case in.ch <- func() { in.attach() }: // and looks where things are right now
+	default:
+	}
 }
 
 // Wake nudges the mouse one pixel and back, which turns on a sleeping display.
@@ -139,9 +150,21 @@ func (in *Injector) loop() {
 	// No UnlockOSThread: if this goroutine returns (to respawn), Go retires the OS
 	// thread, and the replacement loop starts on a clean thread.
 	in.attach()
-	tick := time.NewTicker(500 * time.Millisecond)
+	// Twice a second while somebody is here. Otherwise it's only for what the dashboard says.
+	every := func() time.Duration {
+		if in.watched.Load() {
+			return 500 * time.Millisecond
+		}
+		return 15 * time.Second
+	}
+	pace := every()
+	tick := time.NewTicker(pace)
 	defer tick.Stop()
 	for {
+		if n := every(); n != pace {
+			pace = n
+			tick.Reset(n)
+		}
 		select {
 		case f := <-in.ch:
 			f()
@@ -380,7 +403,7 @@ func (in *Injector) Handle(b []byte) {
 		return
 	}
 	msg := append([]byte(nil), b...)
-	f := func() { in.handle(msg) }
+	f := func() { in.handle(msg); native.Kick() }
 	select {
 	case in.ch <- f:
 		return

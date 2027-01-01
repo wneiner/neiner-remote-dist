@@ -562,6 +562,7 @@ func (s *service) Execute(args []string, req <-chan svc.ChangeRequest, status ch
 	status <- svc.Status{State: svc.StartPending}
 	stop := make(chan struct{})
 	go sasPipeServer(stop)
+	time.AfterFunc(time.Minute, restMemory)
 	done := make(chan struct{})
 	go func() { sessionLoop(stop); close(done) }()
 	status <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange | svc.AcceptPowerEvent}
