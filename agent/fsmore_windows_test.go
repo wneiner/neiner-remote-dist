@@ -83,8 +83,7 @@ func TestFsMore(t *testing.T) {
 	ok(do(s.carry, fsReq{Op: "copy", Paths: []string{in(`src\A.txt`)}, Dir: in("to"), How: "both"}))
 	has(`to\A (1).txt`, "one")
 	has(`to\a.TXT`, "old")
-	ok(do(s.carry, fsReq{Op: "copy", Paths: []string{in(`src\A.txt`)}, Dir: in("to"), How: "replace"}))
-	has(`to\A.txt`, "one")
+	// replace needs the app itself for the Recycle Bin: tests/deep/files.py
 	if err := do(s.carry, fsReq{Op: "copy", Paths: []string{in("SRC")}, Dir: in(`src\sub`), How: "both"}); err == nil {
 		t.Error("into itself")
 	}
