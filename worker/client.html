@@ -4659,7 +4659,7 @@ const Drive = {
   forget() { this.ctl?.abort(); if (this.link && !DX.busy(this.link)) this.link.close(); this.link = null; this.path = null; this.places = null; this.trail = []; this.pick.clear(); this.top.clear(); for (const u of this.thumbs.values()) if (typeof u === "string") URL.revokeObjectURL(u); this.thumbs.clear(); },
   // The X, or Back at the very beginning. What is still on its way goes on.
   closed() {
-    View.close(); this.menu(); this.endFind(); this.ctl?.abort(); document.body.append($("dx"));
+    View.ed = null; View.close(); this.menu(); this.endFind(); this.ctl?.abort(); document.body.append($("dx"));
     if (!DX.busy(this.link)) { clearTimeout(this.idle); this.idle = setTimeout(() => { if (!this.on && !DX.busy(this.link)) this.forget(); }, 45000); }
     if (!inSession && !PANE) popEntry(); else if (history.state?.nr === 3) history.replaceState({ nr: 1 }, "");
     refocus();
@@ -4667,6 +4667,7 @@ const Drive = {
   close() { if (this.on) $("drive").close(); },
   // Back goes one step back in here. False: there was none, and it closed.
   back() {
+    const over = $$("dialog[open]").find((d) => d !== $("drive")); if (over) { over.close(); return true; } // a question that is open goes first
     if (View.on) { View.close(); return true; }
     if (!$("dmenu").hidden) { this.menu(); return true; }
     if (this.pick.size) { this.pickNone(); return true; }
@@ -5175,7 +5176,7 @@ const DX = {
   },
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = document.title.replace(/^Done: /, ""); });
-addEventListener("beforeunload", (e) => { if (DX.busyAny()) e.preventDefault(); });
+addEventListener("beforeunload", (e) => { if (DX.busyAny() || View.ed?.dirty) e.preventDefault(); });
 
 // ================================================================ a terminal on their PC
 // A shell over there, drawn here by xterm.js. That is loaded the first time it is needed. If the connection breaks the

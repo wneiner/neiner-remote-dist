@@ -52,6 +52,7 @@ $c.Left=20;$c.Top=$y;$c.Width=600;$c.Height=50;$c.Text=$k;$f.Controls.Add($c);$y
     g.evaluate(f"startSession({H})"); ok('connected to the screen',until(g,"S.connected&&!!S.info&&S.info.w>0",30000)); g.wait_for_timeout(1500)
     g.evaluate("""()=>{const o=onTyping;window.__ty={};onTyping=m=>{__ty[m.n]=m.on};window.askAt=async(x,y)=>{const p=[Math.round(x/S.info.w*65535),Math.round(y/S.info.h*65535)];sendButton(0,true,p);sendButton(0,false,p);const n=Kb.asked=(Kb.asked||0)+1,t=performance.now();ctl({cmd:'typing?',id:n});while(!(n in __ty)&&performance.now()-t<6000)await sleep(20);return [__ty[n],Math.round(performance.now()-t)]}}""")
     pic('form')
+    r=g.evaluate("p=>Drive.link.ask('open',{path:p},{until:m=>m.ok}).then(()=>1,e=>e.message)",W+'\\note ü.txt'); ok('a file opens on their screen',r==1 and wait(lambda:'note ü' in subprocess.run(['powershell','-NoProfile','-Command',"[Console]::OutputEncoding=[Text.Encoding]::UTF8;Get-Process|%{$_.MainWindowTitle}"],capture_output=True,encoding='utf-8').stdout,20),r); subprocess.run(['taskkill','/f','/im','notepad.exe'],capture_output=True); time.sleep(1)
     class PT(ctypes.Structure): _fields_=[('x',ctypes.c_long),('y',ctypes.c_long)]
     o=PT(0,0); u32.ClientToScreen(ctypes.c_void_p(u32.FindWindowW(None,'nrform')),ctypes.byref(o))
     for i,(k,want) in enumerate((('text',True),('readonly',False),('password',True),('button',False),('rich',True),('label',False))):
