@@ -9,6 +9,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
@@ -72,4 +73,14 @@ func (f *follow) ask(key string, remote ice.Candidate, now time.Time) bool {
 		log.Printf("line: the viewer is on another way now, going along")
 	}
 	return true
+}
+
+// offerNo is the number an offer carries: "o=- 123 4 IN IP4 0.0.0.0" is the fourth. Every new one has a higher one.
+func offerNo(sdp string) string {
+	if _, l, ok := strings.Cut(sdp, "o="); ok {
+		if f := strings.Fields(l); len(f) > 2 {
+			return f[2]
+		}
+	}
+	return ""
 }

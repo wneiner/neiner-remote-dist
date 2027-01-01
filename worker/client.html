@@ -2656,11 +2656,17 @@ function startReofferListen() {
   })();
 }
 // The PC looks for a new way. It says so through the server, and when this page is still heard over there, right here too.
-async function takeOffer(sdp) {
-  const pc = S.pc, sid = S.sid, gen = S.gen; if (!pc || S.offered === sdp) return; S.offered = sdp;
-  await pc.setRemoteDescription({ type: "offer", sdp }); lateCands(pc);
-  await pc.setLocalDescription(await pc.createAnswer()); if (gen !== S.gen || pc !== S.pc) return;
-  signal(sid, { type: "answer", sdp: pc.localDescription.sdp });
+// The same one comes twice then, and an old one that was stuck in a dead connection can arrive after a newer one: only newer
+// ones count, one after the other. Taking an old one would leave the two ends with different keys, and the line dead.
+const offerNo = (sdp) => { const m = /^o=\S+ \d+ (\d{1,20}) /m.exec(sdp); return m ? BigInt(m[1]) : 0n; };
+function takeOffer(sdp) {
+  const pc = S.pc, sid = S.sid, gen = S.gen, n = offerNo(sdp); if (!pc || n <= (pc.offerNo ?? offerNo(pc.remoteDescription?.sdp || ""))) return Promise.resolve(); pc.offerNo = n;
+  return pc.taking = (pc.taking || Promise.resolve()).catch(() => {}).then(async () => {
+    if (gen !== S.gen || pc !== S.pc || n !== pc.offerNo) return;
+    await pc.setRemoteDescription({ type: "offer", sdp }); lateCands(pc);
+    await pc.setLocalDescription(await pc.createAnswer()); if (gen !== S.gen || pc !== S.pc) return;
+    signal(sid, { type: "answer", sdp: pc.localDescription.sdp, no: String(n) });
+  });
 }
 function stopReofferListen() { S.reofferAbort?.abort(); S.reofferAbort = null; }
 // From Wi-Fi to mobile, or a router that forgot the way: a browser takes five seconds and more to notice, and the picture

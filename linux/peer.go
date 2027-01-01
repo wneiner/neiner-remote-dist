@@ -574,7 +574,7 @@ func (p *Peer) sendOffer(sig *Signal, offer webrtc.SessionDescription) error {
 	sdp := p.pc.LocalDescription().SDP
 	mu.Unlock()
 	log.Printf("peer %s: offer after %d ms, %d addresses", p.sid, time.Since(p.born).Milliseconds(), strings.Count(sdp, "a=candidate:"))
-	if p.connected.Load() && time.Since(time.Unix(0, p.lastPing.Load())) < 4*time.Second { // it's still heard: then this way is quicker, and a page that noticed nothing gets it too
+	if p.connected.Load() && time.Since(time.Unix(0, p.lastPing.Load())) < 2*time.Second { // it's still heard: then this way is quicker, and a page that noticed nothing gets it too
 		p.sendCtl(map[string]any{"t": "offer", "sdp": sdp})
 	}
 	sig.Send(p.sid, map[string]any{"type": "offer", "sdp": sdp})
@@ -619,6 +619,7 @@ func (p *Peer) handleSignal(raw json.RawMessage) {
 		Type string                   `json:"type"`
 		SDP  string                   `json:"sdp"`
 		C    *webrtc.ICECandidateInit `json:"c"`
+		No   string                   `json:"no"` // which offer an answer is for
 	}
 	if json.Unmarshal(raw, &d) != nil {
 		return
@@ -631,6 +632,10 @@ func (p *Peer) handleSignal(raw json.RawMessage) {
 		go p.restartICE()
 	case "answer":
 		if p.remoteSet {
+			return
+		}
+		if l := p.pc.LocalDescription(); d.No != "" && l != nil && d.No != offerNo(l.SDP) {
+			log.Printf("answer %s: for an offer that is no longer wanted", p.sid)
 			return
 		}
 		if err := p.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: d.SDP}); err != nil {
