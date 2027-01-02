@@ -1703,7 +1703,7 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
                         if (r < hold.top) hold.top = r;
                         if (r >= hold.bottom) hold.bottom = r + 1;
                     }
-                    S.spots.push_back(((uint32_t)y << 16) | (uint32_t)(k * SPOT_W) | (go ? 1u : 0u) | (again ? 2u : 0u));
+                    S.spots.push_back(((uint32_t)y << 16) | (uint32_t)(k * SPOT_W) | (go ? 1u : 0u) | (again ? 2u : 0u) | (wide && !go ? 4u : 0u));
                     held[k] = 0;
                 }
             }
@@ -1718,14 +1718,14 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
             if (!(s & 1) && c >= hold.left && c < hold.right && r >= hold.top && r < hold.bottom) {
                 S.held[(size_t)r * cols + c] = s & 2 ? 2 : 1;
                 S.heldAt = since ? since : now;
-                all++; plain += one_color(px, m.RowPitch, c * SPOT_W, r * SPOT_H);
+                if (s & 4) { all++; plain += one_color(px, m.RowPitch, c * SPOT_W, r * SPOT_H); }
             } else S.spots[n++] = s;
         }
         S.spots.resize(n);
-        S.heldPlain = plain * 10 >= all * 8;
+        S.heldPlain = plain * 10 >= all * 6;
         if (S.heldAt) g_spotHolds++;
     }
-    for (uint32_t& s : S.spots) s &= ~3u;
+    for (uint32_t& s : S.spots) s &= ~7u;
     LONGLONG changed = take_spots(m, now);
     S.ctx->Unmap(S.look, 0);
     return changed;
