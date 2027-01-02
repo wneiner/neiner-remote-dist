@@ -1594,6 +1594,32 @@ extern "C" int nr_sharp_next(int still_ms, int max, nr_tile* out, uint8_t* rgba)
     return n;
 }
 
+static std::atomic<int> g_sync{0};
+extern "C" void nr_play_sync(int m) { g_sync = m; }
+// Waits until the graphics side has really done what it was told.
+static void finish_copy() {
+    static ID3D11Query* q = nullptr; static ID3D11Device* of = nullptr;
+    if (of != S.dev) { SafeRelease(q); of = S.dev; D3D11_QUERY_DESC d{D3D11_QUERY_EVENT, 0}; if (FAILED(S.dev->CreateQuery(&d, &q))) q = nullptr; }
+    if (!q) { S.ctx->Flush(); return; }
+    S.ctx->End(q); S.ctx->Flush();
+    BOOL done = FALSE; LONGLONG t = now_hns();
+    while (S.ctx->GetData(q, &done, sizeof done, 0) == S_FALSE && now_hns() - t < 30 * HNS_PER_MS) SwitchToThread();
+}
+// For the test: how many dots of a part of the picture are not the color they should be.
+extern "C" int nr_look(int x, int y, int w, int h, int r, int g, int b, int tol, int* x0, int* y0, int* x1, int* y1, int* seen) {
+    if (!S.open || !S.bgra) return -1;
+    D3D11_TEXTURE2D_DESC d; S.bgra->GetDesc(&d); d.Width = w; d.Height = h; d.MipLevels = d.ArraySize = 1; d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.MiscFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D* t = nullptr; if (FAILED(S.dev->CreateTexture2D(&d, nullptr, &t))) return -2;
+    D3D11_BOX bx{(UINT)x, (UINT)y, 0, (UINT)(x + w), (UINT)(y + h), 1}; S.ctx->CopySubresourceRegion(t, 0, 0, 0, 0, S.bgra, 0, &bx);
+    D3D11_MAPPED_SUBRESOURCE m{}; int n = 0; *x0 = *y0 = 99999; *x1 = *y1 = -1; *seen = 0;
+    if (SUCCEEDED(S.ctx->Map(t, 0, D3D11_MAP_READ, 0, &m))) {
+        for (int j = 0; j < h; j++) { const uint8_t* p = (const uint8_t*)m.pData + (size_t)j * m.RowPitch; for (int i = 0; i < w; i++, p += 4)
+            if (abs(p[2] - r) > tol || abs(p[1] - g) > tol || abs(p[0] - b) > tol) { if (!n++) *seen = p[2] << 16 | p[1] << 8 | p[0]; if (i < *x0) *x0 = i; if (i > *x1) *x1 = i; if (j < *y0) *y0 = j; *y1 = j; } }
+        S.ctx->Unmap(t, 0);
+    }
+    t->Release(); return n;
+}
+
 extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
     if (!S.open) return -2;
     // Collect anything the async encoder finished in the meantime, and hand out queued packets first.
@@ -1713,6 +1739,7 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
     }
     if (res) res->Release();
     if (fresh) { S.changedPx = (LONGLONG)S.texW * S.texH; note_changes(fi, now); unsettle(S.changedPx); S.perf[0] += fi.AccumulatedFrames; S.perf[1]++; }
+    if (fresh && g_sync.load() == 1) finish_copy();
     S.dup->ReleaseFrame();
     S.perf[5] += (double)(now_hns() - now) / HNS_PER_MS;
 

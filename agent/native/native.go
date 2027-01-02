@@ -118,6 +118,15 @@ func DXGITest() string {
 }
 
 // PlayMute makes fast capture deliver nothing, as on a PC whose monitor is off. Only for tests.
+func PlaySync(m int) { C.nr_play_sync(C.int(m)) }
+
+// Look counts the dots in a part of the picture that aren't the color they should be, for the tests.
+func Look(x, y, w, h, r, g, b, tol int) (n int, box [4]int, seen int) {
+	var x0, y0, x1, y1, s C.int
+	n = int(C.nr_look(C.int(x), C.int(y), C.int(w), C.int(h), C.int(r), C.int(g), C.int(b), C.int(tol), &x0, &y0, &x1, &y1, &s))
+	return n, [4]int{int(x0), int(y0), int(x1), int(y1)}, int(s)
+}
+
 func PlayMute(on int) { C.nr_play_mute(C.int(on)) }
 
 // Status says which capture method is in use and whether its picture is real.
