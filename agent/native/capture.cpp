@@ -84,6 +84,7 @@ static struct State {
     ID3D11Texture2D* look = nullptr;                 // see steady_copy
     std::vector<uint8_t> held;                       // spots whose change waits for the next picture
     LONGLONG heldAt = 0;                             // since when, 0 = none
+    RECT freeArea{}; LONGLONG freeUntil = 0;
     std::vector<uint8_t> seen;                       // the picture as it was last taken, same as bgra
     std::vector<uint32_t> spots;
     bool secure = false;                             // opened on a desktop other than Default
@@ -1022,7 +1023,7 @@ static void release_video() {
     SafeRelease(S.inView);
     SafeRelease(S.bgra);
     SafeRelease(S.look);
-    S.seen.clear(); S.held.clear(); S.heldAt = 0;
+    S.seen.clear(); S.held.clear(); S.heldAt = S.freeUntil = 0;
     SafeRelease(S.tileTex);
     S.tcols = S.trows = 0; S.tileAt.clear(); S.tileSent.clear(); S.tileStale.clear();
     SafeRelease(S.vp);
@@ -1567,12 +1568,14 @@ static void note_changes(const DXGI_OUTDUPL_FRAME_INFO& fi, LONGLONG now) {
 // then it hands out a picture that isn't finished: what lies behind a window shows through it, a
 // strip of some title bar across the words in front of it. The next picture is right again. So on
 // such PCs a wide change only counts once the next picture still has it, or once no next picture
-// came for a moment. Small changes (typing) count at once, and so does all that keeps changing.
+// came for a moment. Small changes (typing) count at once, and so does everything around something
+// that has turned out to be moving, so that a window being dragged stays in one piece.
 static const int SPOT_W = 64, SPOT_H = 8;            // in dots
 static const int SPOT_WIDE = 3;                      // so many changed spots side by side are wide
 static const LONGLONG SPOT_WAIT = 40 * 10000LL;      // how long to wait for the next picture
+static const LONGLONG SPOT_FREE = 300 * 10000LL;     // how long the surroundings of something moving go through at once
 static std::atomic<int> g_spotOff{0};                // for the tests
-static std::atomic<long long> g_spotCaught{0};
+static std::atomic<long long> g_spotCaught{0}, g_spotHolds{0};
 
 // Takes over the spots listed in S.spots from the picture in S.look.
 static LONGLONG take_spots(const D3D11_MAPPED_SUBRESOURCE& m, LONGLONG now) {
@@ -1612,7 +1615,19 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
         return (LONGLONG)W * H;
     }
     S.spots.clear();
-    bool off = g_spotOff.load() != 0, wait = false;
+    bool off = g_spotOff.load() != 0;
+    bool moving = now < S.freeUntil;
+    const RECT area = S.freeArea;                     // where something is known to be moving, in spots
+    auto within = [](const RECT& q, int c, int r) { return c >= q.left && c < q.right && r >= q.top && r < q.bottom; };
+    auto widen = [](RECT& q, int c, int r, int by) {
+        RECT n{c - by, r - by * SPOT_W / SPOT_H, c + 1 + by, r + 1 + by * SPOT_W / SPOT_H};
+        if (q.right <= q.left) { q = n; return; }
+        if (n.left < q.left) q.left = n.left;
+        if (n.top < q.top) q.top = n.top;
+        if (n.right > q.right) q.right = n.right;
+        if (n.bottom > q.bottom) q.bottom = n.bottom;
+    };
+    RECT hold{}, moved{};
     for (int y = 0, r = 0; y < H; y += SPOT_H, r++) {
         int h = H - y < SPOT_H ? H - y : SPOT_H;
         uint8_t* held = &S.held[(size_t)r * cols];
@@ -1628,15 +1643,29 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
             int x = c * SPOT_W;
             if (c < cols && !same(x, W - x < SPOT_W ? W - x : SPOT_W)) continue;
             if (c < cols && held[c]) { held[c] = 0; g_spotCaught++; }
-            bool wide = c - from >= SPOT_WIDE && !off;
+            bool wide = c - from >= SPOT_WIDE;
             for (int k = from; k < c; k++) {
-                if (wide && !held[k]) { held[k] = 1; wait = true; }
-                else { held[k] = 0; S.spots.push_back(((uint32_t)y << 16) | (uint32_t)(k * SPOT_W)); }
+                if (wide && (held[k] || (moving && within(area, k, r)))) widen(moved, k, r, 2);
+                else if (wide && !off) widen(hold, k, r, 0);
+                S.spots.push_back(((uint32_t)y << 16) | (uint32_t)(k * SPOT_W) | (held[k] ? 1u : 0u));
+                held[k] = 0;
             }
             from = c + 1;
         }
     }
-    S.heldAt = wait ? now : 0;                        // what was held before has been decided just now
+    if (moved.right > moved.left) { S.freeArea = moved; S.freeUntil = now + SPOT_FREE; }
+    S.heldAt = 0;                                     // what was held before has been decided just now
+    if (hold.right > hold.left) {                     // hold everything new in there, so that it comes in one piece
+        size_t n = 0;
+        for (uint32_t s : S.spots) {
+            int c = (int)((s & 0xfffe) / SPOT_W), r = (int)(s >> 16) / SPOT_H;
+            if (!(s & 1) && within(hold, c, r) && !(moving && within(area, c, r))) { S.held[(size_t)r * cols + c] = 1; S.heldAt = now; }
+            else S.spots[n++] = s;
+        }
+        S.spots.resize(n);
+        if (S.heldAt) g_spotHolds++;
+    }
+    for (uint32_t& s : S.spots) s &= ~1u;
     LONGLONG changed = take_spots(m, now);
     S.ctx->Unmap(S.look, 0);
     return changed;
@@ -1656,7 +1685,7 @@ static bool held_due(LONGLONG now) {
     if (changed) { S.changedPx = changed; unsettle(changed); S.dirty = true; S.lastNewFrameHns = now; }
     return changed != 0;
 }
-extern "C" long long nr_play_spots(int off) { g_spotOff = off; return g_spotCaught.exchange(0); }
+extern "C" long long nr_play_spots(int off) { if (off == 2) return g_spotHolds.exchange(0); g_spotOff = off; return g_spotCaught.exchange(0); }
 
 // Tiles sent earlier that have changed since; clears the list. Capture thread only.
 extern "C" int nr_sharp_stale(uint16_t* idx, int cap) {

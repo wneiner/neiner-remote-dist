@@ -48,7 +48,7 @@ Set-Content "$env:TEMP\nrtear.txt" "$h"
 $a=New-Object Windows.Forms.Form;$a.StartPosition='Manual';$a.SetBounds(40,40,900,690);$a.BackColor=[Drawing.Color]::FromArgb(33,33,33);$a.Text='behind'
 $t=New-Object Windows.Forms.Timer;$t.Interval=700;$t.add_Tick({$a.WindowState=if($a.WindowState -eq 'Normal'){'Minimized'}else{'Normal'}});$a.add_Shown({$t.Start()});
 $fs=@();$k=0;foreach($q in 0..7){$f=New-Object Windows.Forms.Form;$f.StartPosition='Manual';$f.SetBounds(20+20*$q,60+40*$q,820,300);$f.BackColor=[Drawing.Color]::FromArgb(33,33,33);$f.Text="b$q";$f.Show();$fs+=$f}
-$u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;foreach($f in $fs){$n++;if($script:k%12 -eq 0){[void][W]::SetWindowPos($h,[IntPtr](-1),150,120,640,520,0x10)};$f.Top=80+34*$n+[int](60*[Math]::Sin($script:k/5+$n))}});$u.Start()
+$u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;foreach($f in $fs){$n++;if($script:k%12 -eq 0){$h=[W]::FindWindow('Chrome_WidgetWin_1','nrtear');[void][W]::SetWindowPos($h,[IntPtr](-1),150,120,640,520,0x10)};$f.Top=80+34*$n+[int](60*[Math]::Sin($script:k/5+$n))}});$u.Start()
 [Windows.Forms.Application]::Run($a)`)
 	mark := filepath.Join(os.Getenv("TEMP"), "nrtear.txt")
 	os.Remove(mark)
@@ -70,9 +70,11 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 			c.Start()
 			busy = append(busy, c)
 		}
+		pshell(t, `Get-Process wsl, WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force`)
 		time.Sleep(3 * time.Second)
-		for mode := 0; mode < 12; mode++ {
+		for mode := 0; mode < 14; mode++ {
 			off := 1 - mode%2
+			drag := mode >= 12
 			name := []string{"held back", "as it is"}[off]
 			done := make(chan struct{})
 			go func() {
@@ -80,8 +82,12 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 				runtime.LockOSThread()
 				defer native.Close()
 				native.PlaySpots(off)
+				native.PlaySpots(2)
+				if drag {
+					x, y, w, h = 790, 100, 130, 500 // where the moving windows can be seen
+				}
 				defer native.PlaySpots(0)
-				const x, y, w, h = 170, 190, 590, 145 // the words that stand still
+				x, y, w, h := 170, 190, 590, 145 // the words that stand still
 				open, n := false, 0
 				seen := map[string]int{}
 				for t0 := time.Now(); time.Since(t0) < 8*time.Second; {
@@ -104,6 +110,16 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 						n++
 						seen[string(p)]++
 					}
+				}
+				if drag {
+					t.Logf("RESULT load %d, %s: windows moving in plain sight, %d pictures, %d different, held back %d times", load, name, n, len(seen), native.PlaySpots(2))
+					i := 0
+					for k := range seen {
+						if i++; i < 7 {
+							shown(t, "drag", []byte(k), w, h)
+						}
+					}
+					return
 				}
 				most, kinds := "", 0
 				for k, c := range seen {
