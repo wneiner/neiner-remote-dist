@@ -81,6 +81,9 @@ static struct State {
     int gdiCur = 0;                                  // the pointer shape that was taken over from the grabber
     bool cpu = false;                                // no GPU video support: convert on the CPU
     std::vector<uint8_t> cpuNv12;
+    ID3D11Texture2D* look[2] = {};                   // see steady_copy
+    std::vector<uint8_t> seen;                       // the picture as it was last taken, same as bgra
+    std::vector<uint32_t> spots;
     bool secure = false;                             // opened on a desktop other than Default
     bool nomon = false;                              // opened with no monitor attached (display asleep)
     bool muted = false;                              // duplication delivers nothing here: GDI on the normal desktop
@@ -141,6 +144,7 @@ static struct State {
 static std::atomic<int> g_forceKey{0};
 static std::atomic<int> g_newKbps{0};
 
+static std::atomic<int> g_sync{0};
 // ---------------------------------------------------------------- desktop
 
 // ---------------------------------------------------------------- secure-desktop grabber
@@ -1015,6 +1019,8 @@ static void release_video() {
     SafeRelease(S.staging);
     SafeRelease(S.inView);
     SafeRelease(S.bgra);
+    for (auto& t : S.look) SafeRelease(t);
+    S.seen.clear();
     SafeRelease(S.tileTex);
     S.tcols = S.trows = 0; S.tileAt.clear(); S.tileSent.clear(); S.tileStale.clear();
     SafeRelease(S.vp);
@@ -1487,12 +1493,16 @@ static HRESULT encode_dirty() {
 static HRESULT encode_dirty_now() {
     if (S.cpu) {
         S.dirty = false;
+        HRESULT hr = S_OK;
+        if (!S.seen.empty()) bgra_to_nv12(S.seen.data(), S.texW, S.texH, S.texW * 4, S.cpuNv12.data(), S.outW, S.outH);
+        else {
         S.ctx->CopyResource(S.staging, S.bgra);
         D3D11_MAPPED_SUBRESOURCE m{};
-        HRESULT hr = S.ctx->Map(S.staging, 0, D3D11_MAP_READ, 0, &m);
+        hr = S.ctx->Map(S.staging, 0, D3D11_MAP_READ, 0, &m);
         if (FAILED(hr)) { seterr("readback", hr); return hr; }
         bgra_to_nv12((const uint8_t*)m.pData, S.texW, S.texH, m.RowPitch, S.cpuNv12.data(), S.outW, S.outH);
         S.ctx->Unmap(S.staging, 0);
+        }
         S.lastNv12 = 0;
         hr = encode_texture(0);
         if (FAILED(hr)) seterr("encode", hr);
@@ -1550,6 +1560,86 @@ static void note_changes(const DXGI_OUTDUPL_FRAME_INFO& fi, LONGLONG now) {
     for (UINT i = 0; i < n / sizeof(RECT); i++) mark_tiles(((RECT*)S.meta.data())[i], now);
 }
 
+// ---------------------------------------------------------------- a steady look
+// Without a graphics card Windows paints the screen on the processor, back to front, and it goes on
+// painting the next picture into the very surface we are reading. What lies behind a window then
+// shows through it for one picture: a strip of some title bar across the words in front of it.
+// So there a changed spot only counts once it has looked the same twice, a moment apart. A spot
+// that is back to what it was had only been painted over. What keeps moving is taken as it is.
+static const int SPOT_W = 64, SPOT_H = 8;            // in dots
+static const int SPOT_LOOKS = 4, SPOT_WAIT = 2;      // at most so many looks, so many ms apart
+static std::atomic<int> g_spotOff{0};                // for the tests
+static std::atomic<long long> g_spotCaught{0};
+
+// Brings S.bgra and S.seen up to date. Returns how many dots changed, or -1 if it can't be done this way.
+static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
+    const int W = S.texW, H = S.texH; const size_t pitch = (size_t)W * 4;
+    for (auto& t : S.look) if (!t) {
+        D3D11_TEXTURE2D_DESC d{}; d.Width = W; d.Height = H; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(S.dev->CreateTexture2D(&d, nullptr, &t))) return -1;
+    }
+    D3D11_MAPPED_SUBRESOURCE m[2]{};
+    S.ctx->CopyResource(S.look[0], tex);
+    if (FAILED(S.ctx->Map(S.look[0], 0, D3D11_MAP_READ, 0, &m[0]))) return -1;
+    if (S.seen.empty()) {
+        S.seen.resize(pitch * H);
+        for (int y = 0; y < H; y++) memcpy(&S.seen[y * pitch], (const uint8_t*)m[0].pData + (size_t)y * m[0].RowPitch, pitch);
+        S.ctx->Unmap(S.look[0], 0);
+        S.ctx->UpdateSubresource(S.bgra, 0, nullptr, S.seen.data(), (UINT)pitch, 0);
+        if (S.tcols) mark_tiles(RECT{0, 0, W, H}, now);
+        return (LONGLONG)W * H;
+    }
+    auto at = [&](const D3D11_MAPPED_SUBRESOURCE& q, int x, int y) { return (const uint8_t*)q.pData + (size_t)y * q.RowPitch + (size_t)x * 4; };
+    auto same = [&](const uint8_t* a, size_t ap, const uint8_t* b, size_t bp, int w, int h) {
+        for (int i = 0; i < h; i++) if (memcmp(a + i * ap, b + i * bp, (size_t)w * 4)) return false;
+        return true;
+    };
+    auto wide = [&](int x) { return W - x < SPOT_W ? W - x : SPOT_W; };
+    auto high = [&](int y) { return H - y < SPOT_H ? H - y : SPOT_H; };
+    S.spots.clear();
+    for (int y = 0; y < H; y += SPOT_H) {
+        int h = high(y);
+        if (same(at(m[0], 0, y), m[0].RowPitch, &S.seen[y * pitch], pitch, W, h)) continue;
+        for (int x = 0; x < W; x += SPOT_W)
+            if (!same(at(m[0], x, y), m[0].RowPitch, &S.seen[y * pitch + (size_t)x * 4], pitch, wide(x), h)) S.spots.push_back(((uint32_t)y << 16) | (uint32_t)x);
+    }
+    LONGLONG changed = 0;
+    int cur = 0, y0 = H, y1 = 0;
+    auto take = [&](int x, int y) {
+        int w = wide(x), h = high(y);
+        for (int i = 0; i < h; i++) memcpy(&S.seen[(y + i) * pitch + (size_t)x * 4], at(m[cur], x, y + i), (size_t)w * 4);
+        if (y < y0) y0 = y;
+        if (y + h > y1) y1 = y + h;
+        if (S.tcols) mark_tiles(RECT{x, y, x + w, y + h}, now);
+        changed += (LONGLONG)w * h;
+    };
+    for (int n = 2; !S.spots.empty(); n++) {
+        if (g_spotOff.load()) { for (uint32_t s : S.spots) take(s & 0xffff, s >> 16); break; }
+        int top = S.spots.front() >> 16, bottom = (int)(S.spots.back() >> 16) + SPOT_H;
+        if (bottom > H) bottom = H;
+        Sleep(SPOT_WAIT);
+        int old = cur; cur ^= 1;
+        D3D11_BOX b{0, (UINT)top, 0, (UINT)W, (UINT)bottom, 1};
+        S.ctx->CopySubresourceRegion(S.look[cur], 0, 0, top, 0, tex, 0, &b);
+        if (FAILED(S.ctx->Map(S.look[cur], 0, D3D11_MAP_READ, 0, &m[cur]))) { cur = old; for (uint32_t s : S.spots) take(s & 0xffff, s >> 16); break; }
+        size_t left = 0;
+        for (uint32_t s : S.spots) {
+            int x = s & 0xffff, y = s >> 16, w = wide(x), h = high(y);
+            if (same(at(m[cur], x, y), m[cur].RowPitch, at(m[old], x, y), m[old].RowPitch, w, h)) take(x, y);
+            else if (same(at(m[cur], x, y), m[cur].RowPitch, &S.seen[y * pitch + (size_t)x * 4], pitch, w, h)) g_spotCaught++;
+            else if (n >= SPOT_LOOKS) take(x, y);
+            else S.spots[left++] = s;
+        }
+        S.spots.resize(left);
+        S.ctx->Unmap(S.look[old], 0);
+    }
+    S.ctx->Unmap(S.look[cur], 0);
+    if (y1 > y0) { D3D11_BOX b{0, (UINT)y0, 0, (UINT)W, (UINT)y1, 1}; S.ctx->UpdateSubresource(S.bgra, 0, &b, &S.seen[y0 * pitch], (UINT)pitch, 0); }
+    return changed;
+}
+extern "C" long long nr_play_spots(int off) { g_spotOff = off; return g_spotCaught.exchange(0); }
+
 // Tiles sent earlier that have changed since; clears the list. Capture thread only.
 extern "C" int nr_sharp_stale(uint16_t* idx, int cap) {
     int n = 0;
@@ -1594,17 +1684,7 @@ extern "C" int nr_sharp_next(int still_ms, int max, nr_tile* out, uint8_t* rgba)
     return n;
 }
 
-static std::atomic<int> g_sync{0};
 extern "C" void nr_play_sync(int m) { g_sync = m; }
-// Waits until the graphics side has really done what it was told.
-static void finish_copy() {
-    static ID3D11Query* q = nullptr; static ID3D11Device* of = nullptr;
-    if (of != S.dev) { SafeRelease(q); of = S.dev; D3D11_QUERY_DESC d{D3D11_QUERY_EVENT, 0}; if (FAILED(S.dev->CreateQuery(&d, &q))) q = nullptr; }
-    if (!q) { S.ctx->Flush(); return; }
-    S.ctx->End(q); S.ctx->Flush();
-    BOOL done = FALSE; LONGLONG t = now_hns();
-    while (S.ctx->GetData(q, &done, sizeof done, 0) == S_FALSE && now_hns() - t < 30 * HNS_PER_MS) SwitchToThread();
-}
 extern "C" int nr_region(int x, int y, int w, int h, uint8_t* out) {
     if (!S.open || !S.bgra || x + w > S.texW || y + h > S.texH) return -1;
     D3D11_TEXTURE2D_DESC d; S.bgra->GetDesc(&d); d.Width = w; d.Height = h; d.MipLevels = d.ArraySize = 1; d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.MiscFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
@@ -1722,14 +1802,17 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
 
     update_cursor(fi);
     bool fresh = false;
+    LONGLONG steady = -1;
     if (fi.LastPresentTime.QuadPart != 0 && res) {
         ID3D11Texture2D* tex = nullptr;
         if (SUCCEEDED(res->QueryInterface(IID_PPV_ARGS(&tex)))) {
             D3D11_TEXTURE2D_DESC d;
             tex->GetDesc(&d);
             if ((int)d.Width == S.texW && (int)d.Height == S.texH) {
-                S.ctx->CopyResource(S.bgra, tex);
-                fresh = true;
+                if (g_sync.load()) Sleep(g_sync.load());
+                if (S.cpu && !S.gdi) steady = steady_copy(tex, now);
+                if (steady < 0) { S.ctx->CopyResource(S.bgra, tex); S.seen.clear(); }
+                fresh = steady != 0;
             } else if (S.rotated && (int)d.Width == S.texH && (int)d.Height == S.texW) {
                 tex->Release();
                 res->Release();
@@ -1741,20 +1824,14 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
                 // Unexpected size (mode change in flight): copy what overlaps, the reopen follows.
                 D3D11_BOX box{0, 0, 0, (UINT)(d.Width < (UINT)S.texW ? d.Width : S.texW), (UINT)(d.Height < (UINT)S.texH ? d.Height : S.texH), 1};
                 S.ctx->CopySubresourceRegion(S.bgra, 0, 0, 0, 0, tex, 0, &box);
+                S.seen.clear();
                 fresh = true;
             }
             tex->Release();
         }
     }
-    IDXGIResource* res2 = res;
-    if (fresh) { S.changedPx = (LONGLONG)S.texW * S.texH; note_changes(fi, now); unsettle(S.changedPx); S.perf[0] += fi.AccumulatedFrames; S.perf[1]++; }
-    if (fresh && g_sync.load() == 1) finish_copy();
-    if (fresh && g_sync.load() > 1) {          // look again a little later, with the frame still held
-        finish_copy(); Sleep(g_sync.load());
-        ID3D11Texture2D* t2 = nullptr;
-        if (res2 && SUCCEEDED(res2->QueryInterface(IID_PPV_ARGS(&t2)))) { S.ctx->CopyResource(S.bgra, t2); t2->Release(); finish_copy(); }
-    }
-    SafeRelease(res2);
+    if (res) res->Release();
+    if (fresh) { S.changedPx = (LONGLONG)S.texW * S.texH; if (steady <= 0 || !S.tcols) note_changes(fi, now); else S.changedPx = steady; unsettle(S.changedPx); S.perf[0] += fi.AccumulatedFrames; S.perf[1]++; }
     S.dup->ReleaseFrame();
     S.perf[5] += (double)(now_hns() - now) / HNS_PER_MS;
 

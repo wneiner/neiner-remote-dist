@@ -120,6 +120,9 @@ func DXGITest() string {
 // PlayMute makes fast capture deliver nothing, as on a PC whose monitor is off. Only for tests.
 func PlaySync(m int) { C.nr_play_sync(C.int(m)) }
 
+// PlaySpots turns the second look off (tests), and says how many spots it has caught since it was last asked.
+func PlaySpots(off int) int { return int(C.nr_play_spots(C.int(off))) }
+
 // Region reads a part of the picture (BGRA), for the tests.
 func Region(x, y, w, h int) []byte {
 	b := make([]byte, w*h*4)

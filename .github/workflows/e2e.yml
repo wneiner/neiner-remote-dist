@@ -40,7 +40,7 @@ jobs:
         with: { name: b, path: b }
   parts:
     needs: build
-    strategy: { fail-fast: false, matrix: { os: [windows-11-arm], n: [1, 2, 3] } }
+    strategy: { fail-fast: false, matrix: { os: [windows-11-arm], n: [1, 2, 3, 4, 5, 6] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:

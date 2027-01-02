@@ -47,8 +47,8 @@ for($i=0;$i -lt 90;$i++){$h=[W]::FindWindow('Chrome_WidgetWin_1','nrtear');if($h
 Set-Content "$env:TEMP\nrtear.txt" "$h"
 $a=New-Object Windows.Forms.Form;$a.StartPosition='Manual';$a.SetBounds(40,40,900,690);$a.BackColor=[Drawing.Color]::FromArgb(33,33,33);$a.Text='behind'
 $t=New-Object Windows.Forms.Timer;$t.Interval=700;$t.add_Tick({$a.WindowState=if($a.WindowState -eq 'Normal'){'Minimized'}else{'Normal'}});$a.add_Shown({$t.Start()});
-$fs=@();$k=0;foreach($q in 0..3){$f=New-Object Windows.Forms.Form;$f.StartPosition='Manual';$f.SetBounds(20+40*$q,60+60*$q,820,300);$f.BackColor=[Drawing.Color]::FromArgb(33,33,33);$f.Text="b$q";$f.Show();$fs+=$f}
-$u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;foreach($f in $fs){$n++;$f.Top=100+50*$n+[int](60*[Math]::Sin($script:k/5+$n))}});$u.Start()
+$fs=@();$k=0;foreach($q in 0..7){$f=New-Object Windows.Forms.Form;$f.StartPosition='Manual';$f.SetBounds(20+20*$q,60+40*$q,820,300);$f.BackColor=[Drawing.Color]::FromArgb(33,33,33);$f.Text="b$q";$f.Show();$fs+=$f}
+$u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;foreach($f in $fs){$n++;if($script:k%12 -eq 0){[void][W]::SetWindowPos($h,[IntPtr](-1),150,120,640,520,0x10)};$f.Top=80+34*$n+[int](60*[Math]::Sin($script:k/5+$n))}});$u.Start()
 [Windows.Forms.Application]::Run($a)`)
 	mark := filepath.Join(os.Getenv("TEMP"), "nrtear.txt")
 	os.Remove(mark)
@@ -62,6 +62,7 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 		time.Sleep(time.Second)
 	}
 	time.Sleep(6 * time.Second)
+	total := map[string][3]int{}
 	for load := 0; load < 2; load++ {
 		var busy []*exec.Cmd
 		for i := 0; i < load*(runtime.NumCPU()-1); i++ {
@@ -70,22 +71,21 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 			busy = append(busy, c)
 		}
 		time.Sleep(3 * time.Second)
-		for mode, name := range []string{"as it is", "waiting", "3 ms", "8 ms", "16 ms", "gdi"} {
+		for mode := 0; mode < 12; mode++ {
+			off, hold := 1-mode%2, []int{0, 4, 12}[mode/2%3]
+			name := []string{"two looks", "one look"}[off]
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
 				runtime.LockOSThread()
 				defer native.Close()
-				native.PlaySync([]int{0, 1, 3, 8, 16, 0}[mode])
-				if mode == 5 {
-					native.PlayMute(1)
-					defer native.PlayMute(0)
-				}
+				native.PlaySync(hold)
+				native.PlaySpots(off)
+				defer native.PlaySpots(0)
 				const x, y, w, h = 170, 190, 590, 145 // the words that stand still
 				open, n := false, 0
 				seen := map[string]int{}
-				var last []byte
-				for t0 := time.Now(); time.Since(t0) < 11*time.Second; {
+				for t0 := time.Now(); time.Since(t0) < 8*time.Second; {
 					if !open {
 						if _, err := native.Open(0, 60, 4000, 1920, 1080); err != nil {
 							time.Sleep(50 * time.Millisecond)
@@ -104,7 +104,6 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 					if p := native.Region(x, y, w, h); p != nil {
 						n++
 						seen[string(p)]++
-						last = p
 					}
 				}
 				most, kinds := "", 0
@@ -123,15 +122,14 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 					}
 					if d > 300 {
 						bad += c
-						if kinds++; kinds < 4 {
+						if kinds++; kinds < 2 {
 							shown(t, "odd", []byte(k), w, h)
 						}
 					}
 				}
-				t.Logf("RESULT load %d, %s: %d of %d pictures odd, %d kinds; %s", load, name, bad, n, kinds, native.Status())
-				if last != nil && load == 0 {
-					shown(t, "usual", []byte(most), w, h)
-				}
+				x3 := total[name]
+				total[name] = [3]int{x3[0] + bad, x3[1] + n, x3[2] + native.PlaySpots(off)}
+				t.Logf("RESULT load %d, held %d ms, %s: %d of %d pictures odd; %s", load, hold, name, bad, n, native.Status())
 			}()
 			<-done
 		}
@@ -140,4 +138,5 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 			c.Wait()
 		}
 	}
+	t.Logf("RESULT odd, pictures, spots caught: %v", total)
 }
