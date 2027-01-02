@@ -42,11 +42,18 @@ with sync_playwright() as p:
           takeOffer=(s)=>{n('offer in',String(offerNo(s)),S.pc?.connectionState,String(S.pc?.offerNo));const r=o(s);r.then(()=>n('taken'),(e)=>n('not taken',e));return r};
           signal=(a,m)=>{n('out',m.type,m.no||'');return i(a,m)}; onPcState=(s)=>{n('state',s);return c(s)};
           S.pc.addEventListener('iceconnectionstatechange',()=>n('ice',S.pc?.iceConnectionState))}''')
-        if os.environ.get('CHAOS'): # the server is unwell at the same time: every third question gets no answer, or a wrong one
+        if os.environ.get('CHAOS')=='lost': # every first answer vanishes on its way: the PC asks again, the page says it again
+            seen=set()
+            def lose(r):
+                d=json.loads(r.request.post_data or '{}').get('data') or {}
+                if d.get('type')=='answer' and d.get('no') and d['no'] not in seen: seen.add(d['no']); print('   (an answer lost)'); return r.fulfill(json={'ok':True})
+                r.continue_()
+            g.route('**/api/client/send',lose)
+        elif os.environ.get('CHAOS'): # the server is unwell at the same time: every third question gets no answer, or a wrong one
             import random; g.route('**/api/client/*',lambda r: r.abort() if random.random()<.2 else r.fulfill(status=502,body='<html>bad gateway') if random.random()<.15 else r.continue_())
         for d in [float(x) for x in os.environ.get('DEADS','0.7 1.5 3 6 12').split()]:
             g.evaluate('sigs.push([new Date().toISOString().slice(14,23),"== dead"])'); open(DEAD,'w').close(); time.sleep(d); g.evaluate('sigs.push([new Date().toISOString().slice(14,23),"== alive"])'); PN="seenN" if VID else "WC.stat.painted"; n=g.evaluate(f"[S.gen,{PN}]"); os.remove(DEAD); t=time.time(); b=until(g,f"S.connected&&{PN}>({str(VID).lower()}||S.gen==={n[0]}?{n[1]}:0)+3",25000); t=time.time()-t; same=g.evaluate("S.pc===pc0"); g.evaluate("()=>{pc0=S.pc}")
-            print(f'   dead for {d} s: back {t:.1f} s after it lives again, same session: {same}'); same or print('      why:',g.evaluate('JSON.stringify(Object.values(Log.all()).sort((a,b)=>b.start-a.start).slice(0,2).map(x=>x.ev))')[:1500],'\n'+open(D+'/agent.log').read()[-5000:],g.evaluate('sigs.map(x=>x.join(" ")).join("\\n")')); ok(f'nothing gets through for {d} s: back soon, in the same session',b and t<4 and same,(t,same)); g.wait_for_timeout(8000)
+            print(f'   dead for {d} s: back {t:.1f} s after it lives again, same session: {same}'); same or print('      why:',g.evaluate('JSON.stringify(Object.values(Log.all()).sort((a,b)=>b.start-a.start).slice(0,2).map(x=>x.ev))')[:1500],'\n'+open(D+'/agent.log').read()[-5000:],g.evaluate('sigs.map(x=>x.join(" ")).join("\\n")')); ok(f'nothing gets through for {d} s: back soon, in the same session',b and t<(12 if os.environ.get('CHAOS')=='lost' else 4) and same,(t,same)); g.wait_for_timeout(8000)
             if not(b and t<4 and same): print('\n'.join(l for l in open(D+'/out.log',errors='replace').read().split('\n')[-60:]))
     # a phone that goes on over another way while the old one falls silent: the PC goes along instead of hanging up
     if not only or only=='two':

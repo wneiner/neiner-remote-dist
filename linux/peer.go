@@ -604,6 +604,12 @@ func (p *Peer) restartICE() {
 		return // both sides noticed; one is enough
 	}
 	p.restarted.Store(time.Now().UnixNano())
+	if l := p.pc.LocalDescription(); l != nil && p.pc.SignalingState() == webrtc.SignalingStateHaveLocalOffer {
+		// The last offer has had no answer yet: either of them got lost. Until one comes there can't be another offer, so it goes out again.
+		log.Printf("peer %s: no answer yet, asking again", p.sid)
+		p.sig.Send(p.sid, map[string]any{"type": "offer", "sdp": l.SDP})
+		return
+	}
 	p.way.again()
 	offer, err := p.pc.CreateOffer(&webrtc.OfferOptions{ICERestart: true})
 	if err != nil {
