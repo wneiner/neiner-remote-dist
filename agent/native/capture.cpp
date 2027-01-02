@@ -1726,7 +1726,7 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
 // No next picture came: then what is held back is how the screen looks now.
 // Plain bars wait longer, as the strips come just when Windows is stuck for a moment. What follows
 // on something the viewer did (a row lights up, a page turns) has to feel immediate.
-static LONGLONG held_wait(LONGLONG now) { return (now - g_kick.load() < 3000000LL ? 25 : S.heldPlain ? 250 : 40) * HNS_PER_MS; }
+static LONGLONG held_wait(LONGLONG now) { return (now - g_kick.load() < 3000000LL ? 25 : S.heldPlain ? 400 : 40) * HNS_PER_MS; }
 static bool held_due(LONGLONG now) {
     if (!S.heldAt || now - S.heldAt < held_wait(now) || !S.look || S.seen.empty()) return false;
     S.heldAt = 0;
@@ -1734,7 +1734,7 @@ static bool held_due(LONGLONG now) {
     if (FAILED(S.ctx->Map(S.look, 0, D3D11_MAP_READ, 0, &m))) { S.seen.clear(); return false; }
     const int cols = (S.texW + SPOT_W - 1) / SPOT_W;
     S.spots.clear();
-    for (size_t i = 0; i < S.held.size(); i++) if (S.held[i]) { S.held[i] = 0; S.spots.push_back(((uint32_t)(i / cols * SPOT_H) << 16) | (uint32_t)(i % cols * SPOT_W)); }
+    for (size_t i = 0; i < S.held.size(); i++) if (S.held[i]) { S.held[i] = 0; S.moved[i] = now; S.spots.push_back(((uint32_t)(i / cols * SPOT_H) << 16) | (uint32_t)(i % cols * SPOT_W)); }
     LONGLONG changed = take_spots(m, now);
     S.ctx->Unmap(S.look, 0);
     if (changed) { S.changedPx = changed; unsettle(changed); S.dirty = true; S.lastNewFrameHns = now; }
