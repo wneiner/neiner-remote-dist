@@ -81,6 +81,13 @@ static struct State {
     int gdiCur = 0;                                  // the pointer shape that was taken over from the grabber
     bool cpu = false;                                // no GPU video support: convert on the CPU
     std::vector<uint8_t> cpuNv12;
+    ID3D11Texture2D* look = nullptr;                 // see steady_copy
+    std::vector<uint8_t> held;                       // spots whose change waits for the next picture
+    bool heldPlain = false;                          // and nearly all of it is of a single color
+    LONGLONG heldAt = 0;                             // since when, 0 = none
+    std::vector<LONGLONG> moved;                     // when each spot last was part of a wide change
+    std::vector<uint8_t> seen;                       // the picture as it was last taken, same as bgra
+    std::vector<uint32_t> spots;
     bool secure = false;                             // opened on a desktop other than Default
     bool nomon = false;                              // opened with no monitor attached (display asleep)
     bool muted = false;                              // duplication delivers nothing here: GDI on the normal desktop
@@ -1015,6 +1022,8 @@ static void release_video() {
     SafeRelease(S.staging);
     SafeRelease(S.inView);
     SafeRelease(S.bgra);
+    SafeRelease(S.look);
+    S.seen.clear(); S.held.clear(); S.heldAt = 0;
     SafeRelease(S.tileTex);
     S.tcols = S.trows = 0; S.tileAt.clear(); S.tileSent.clear(); S.tileStale.clear();
     SafeRelease(S.vp);
@@ -1487,12 +1496,16 @@ static HRESULT encode_dirty() {
 static HRESULT encode_dirty_now() {
     if (S.cpu) {
         S.dirty = false;
+        HRESULT hr = S_OK;
+        if (!S.seen.empty()) bgra_to_nv12(S.seen.data(), S.texW, S.texH, S.texW * 4, S.cpuNv12.data(), S.outW, S.outH);
+        else {
         S.ctx->CopyResource(S.staging, S.bgra);
         D3D11_MAPPED_SUBRESOURCE m{};
-        HRESULT hr = S.ctx->Map(S.staging, 0, D3D11_MAP_READ, 0, &m);
+        hr = S.ctx->Map(S.staging, 0, D3D11_MAP_READ, 0, &m);
         if (FAILED(hr)) { seterr("readback", hr); return hr; }
         bgra_to_nv12((const uint8_t*)m.pData, S.texW, S.texH, m.RowPitch, S.cpuNv12.data(), S.outW, S.outH);
         S.ctx->Unmap(S.staging, 0);
+        }
         S.lastNv12 = 0;
         hr = encode_texture(0);
         if (FAILED(hr)) seterr("encode", hr);
@@ -1550,6 +1563,185 @@ static void note_changes(const DXGI_OUTDUPL_FRAME_INFO& fi, LONGLONG now) {
     for (UINT i = 0; i < n / sizeof(RECT); i++) mark_tiles(((RECT*)S.meta.data())[i], now);
 }
 
+// ---------------------------------------------------------------- a steady look
+// Without a graphics card Windows paints the screen on the processor, back to front, and now and
+// then it hands out a picture that isn't finished: what lies behind a window shows through it, a
+// strip of some title bar across the words in front of it. The next picture is right again. So on
+// such PCs a wide change in a window that stands still only counts once the next picture still has it, or once no next picture
+// came for a moment. Small changes (typing) count at once, and so does what has just been
+// changing anyway (scrolling, a video) and windows that are being moved.
+static const int SPOT_W = 64, SPOT_H = 8;            // in dots
+static const int SPOT_WIDE = 3;                      // so many changed spots side by side are wide
+static const LONGLONG SPOT_FREE = 300 * 10000LL;     // how long what moves goes through at once
+static std::atomic<int> g_spotOff{0};                // for the tests
+static std::atomic<long long> g_spotCaught{0}, g_spotHolds{0};
+
+// The windows on the screen from front to back, and since when each has been where it is.
+struct Pane { HWND w; RECT r; LONGLONG since; };
+static BOOL CALLBACK one_pane(HWND w, LPARAM p) {
+    typedef HRESULT (WINAPI *Get)(HWND, DWORD, PVOID, DWORD);
+    static Get get = [] { HMODULE m = LoadLibraryW(L"dwmapi.dll"); return m ? (Get)(void*)GetProcAddress(m, "DwmGetWindowAttribute") : nullptr; }();
+    if (!IsWindowVisible(w) || IsIconic(w) || (GetWindowLongW(w, GWL_EXSTYLE) & WS_EX_TRANSPARENT)) return TRUE;
+    RECT r; DWORD cloaked = 0;
+    if (!GetWindowRect(w, &r) || r.right - r.left < SPOT_W || r.bottom - r.top < SPOT_H) return TRUE;
+    if (get && SUCCEEDED(get(w, 14 /* DWMWA_CLOAKED */, &cloaked, sizeof cloaked)) && cloaked) return TRUE;
+    OffsetRect(&r, -S.left, -S.top);
+    ((std::vector<Pane>*)p)->push_back({w, r, 0});
+    return TRUE;
+}
+static std::vector<Pane> g_panes;
+static void look_at_panes(LONGLONG now) {
+    std::vector<Pane> v; v.reserve(64);
+    EnumWindows(one_pane, (LPARAM)&v);
+    size_t last = 0;                                  // a window that is further front than before counts as moved
+    for (auto& n : v) {
+        n.since = now;
+        for (size_t i = 0; i < g_panes.size(); i++) if (g_panes[i].w == n.w) {
+            if (EqualRect(&g_panes[i].r, &n.r) && i >= last) { n.since = g_panes[i].since; last = i; }
+            break;
+        }
+    }
+    g_panes.swap(v);
+}
+static int pane_at(int x, int y) {
+    for (size_t i = 0; i < g_panes.size(); i++) if (PtInRect(&g_panes[i].r, POINT{x, y})) return (int)i;
+    return -1;
+}
+
+// Takes over the spots listed in S.spots from the picture in S.look.
+static LONGLONG take_spots(const D3D11_MAPPED_SUBRESOURCE& m, LONGLONG now) {
+    const size_t pitch = (size_t)S.texW * 4;
+    LONGLONG changed = 0; int y0 = S.texH, y1 = 0;
+    for (uint32_t s : S.spots) {
+        int x = s & 0xffff, y = s >> 16, w = S.texW - x < SPOT_W ? S.texW - x : SPOT_W, h = S.texH - y < SPOT_H ? S.texH - y : SPOT_H;
+        for (int i = y; i < y + h; i++) memcpy(&S.seen[i * pitch + (size_t)x * 4], (const uint8_t*)m.pData + (size_t)i * m.RowPitch + (size_t)x * 4, (size_t)w * 4);
+        if (y < y0) y0 = y;
+        if (y + h > y1) y1 = y + h;
+        if (S.tcols) mark_tiles(RECT{x, y, x + w, y + h}, now);
+        changed += (LONGLONG)w * h;
+    }
+    S.spots.clear();
+    if (y1 > y0) { D3D11_BOX b{0, (UINT)y0, 0, (UINT)S.texW, (UINT)y1, 1}; S.ctx->UpdateSubresource(S.bgra, 0, &b, &S.seen[y0 * pitch], (UINT)pitch, 0); }
+    return changed;
+}
+
+// Whether the middle line of a spot has a single color.
+static bool one_color(const uint8_t* px, UINT pitch, int x, int y) {
+    int i = y + SPOT_H / 2 < S.texH ? y + SPOT_H / 2 : S.texH - 1, w = S.texW - x < SPOT_W ? S.texW - x : SPOT_W;
+    const uint32_t* q = (const uint32_t*)(px + (size_t)i * pitch) + x;
+    for (int k = 1; k < w; k++) if (q[k] != q[0]) return false;
+    return true;
+}
+
+// Brings S.bgra and S.seen up to date. Returns how many dots changed, or -1 if it can't be done this way.
+static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
+    const int W = S.texW, H = S.texH, cols = (W + SPOT_W - 1) / SPOT_W; const size_t pitch = (size_t)W * 4;
+    if (!S.look) {
+        D3D11_TEXTURE2D_DESC d{}; d.Width = W; d.Height = H; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(S.dev->CreateTexture2D(&d, nullptr, &S.look))) return -1;
+    }
+    D3D11_MAPPED_SUBRESOURCE m{};
+    S.ctx->CopyResource(S.look, tex);
+    if (FAILED(S.ctx->Map(S.look, 0, D3D11_MAP_READ, 0, &m))) return -1;
+    const uint8_t* px = (const uint8_t*)m.pData;
+    if (S.seen.empty()) {
+        S.seen.resize(pitch * H); S.held.assign((size_t)cols * ((H + SPOT_H - 1) / SPOT_H), 0); S.heldAt = 0;
+        S.moved.assign(S.held.size(), 0);
+        for (int y = 0; y < H; y++) memcpy(&S.seen[y * pitch], px + (size_t)y * m.RowPitch, pitch);
+        S.ctx->Unmap(S.look, 0);
+        S.ctx->UpdateSubresource(S.bgra, 0, nullptr, S.seen.data(), (UINT)pitch, 0);
+        if (S.tcols) mark_tiles(RECT{0, 0, W, H}, now);
+        return (LONGLONG)W * H;
+    }
+    S.spots.clear();
+    bool off = g_spotOff.load() != 0;
+    bool looked = false;
+    RECT hold{W, H, 0, 0};
+    for (int y = 0, r = 0; y < H; y += SPOT_H, r++) {
+        int h = H - y < SPOT_H ? H - y : SPOT_H;
+        uint8_t* held = &S.held[(size_t)r * cols]; LONGLONG* moved = &S.moved[(size_t)r * cols];
+        auto same = [&](int x, int w) {
+            for (int i = y; i < y + h; i++) if (memcmp(px + (size_t)i * m.RowPitch + (size_t)x * 4, &S.seen[i * pitch + (size_t)x * 4], (size_t)w * 4)) return false;
+            return true;
+        };
+        if (same(0, W)) {
+            if (S.heldAt) for (int c = 0; c < cols; c++) if (held[c]) { held[c] = 0; g_spotCaught++; }
+            continue;
+        }
+        for (int c = 0, from = 0; c <= cols; c++) {    // from: where the run of changed spots began
+            int x = c * SPOT_W;
+            if (c < cols && !same(x, W - x < SPOT_W ? W - x : SPOT_W)) continue;
+            if (c < cols && held[c]) { held[c] = 0; g_spotCaught++; }
+            if (c - from >= SPOT_WIDE && !off && !looked) { look_at_panes(now); looked = true; }
+            for (int a = from, e; a < c; a = e) {     // the run, window by window
+                int pane = -1;
+                e = c;
+                if (looked) {
+                    pane = pane_at(a * SPOT_W + SPOT_W / 2, y);
+                    for (e = a + 1; e < c && pane_at(e * SPOT_W + SPOT_W / 2, y) == pane; e++) {}
+                }
+                bool wide = looked && e - a >= SPOT_WIDE && pane >= 0 && now - g_panes[pane].since >= SPOT_FREE;
+                int free = 0;
+                if (wide) for (int k = a; k < e; k++) if (held[k] || moved[k] > now - SPOT_FREE) free++;   // it has been changing just now
+                bool pass = !wide || free * 2 >= e - a;
+                for (int k = a; k < e; k++) {
+                    bool again = held[k] == 1 && S.heldPlain;   // plain bars have to be there once more
+                    bool go = !again && (pass || held[k]);
+                    if (wide && go) moved[k] = now;
+                    if (!go) {
+                        if (k < hold.left) hold.left = k;
+                        if (k >= hold.right) hold.right = k + 1;
+                        if (r < hold.top) hold.top = r;
+                        if (r >= hold.bottom) hold.bottom = r + 1;
+                    }
+                    S.spots.push_back(((uint32_t)y << 16) | (uint32_t)(k * SPOT_W) | (go ? 1u : 0u) | (again ? 2u : 0u) | (wide && !go ? 4u : 0u));
+                    held[k] = 0;
+                }
+            }
+            from = c + 1;
+        }
+    }
+    LONGLONG since = S.heldAt; S.heldAt = 0;
+    if (hold.right > hold.left) {                     // hold everything new in there, so that it comes in one piece
+        size_t n = 0, plain = 0, all = 0;
+        for (uint32_t s : S.spots) {
+            int c = (int)((s & 0xffc0) / SPOT_W), r = (int)(s >> 16) / SPOT_H;
+            if (!(s & 1) && c >= hold.left && c < hold.right && r >= hold.top && r < hold.bottom) {
+                S.held[(size_t)r * cols + c] = s & 2 ? 2 : 1;
+                S.heldAt = since ? since : now;
+                if (s & 4) { all++; plain += one_color(px, m.RowPitch, c * SPOT_W, r * SPOT_H); }
+            } else S.spots[n++] = s;
+        }
+        S.spots.resize(n);
+        S.heldPlain = plain * 10 >= all * 6;
+        if (S.heldAt) g_spotHolds++;
+    }
+    for (uint32_t& s : S.spots) s &= ~7u;
+    LONGLONG changed = take_spots(m, now);
+    S.ctx->Unmap(S.look, 0);
+    return changed;
+}
+
+// No next picture came: then what is held back is how the screen looks now.
+// Plain bars wait longer, as the strips come just when Windows is stuck for a moment. What follows
+// on something the viewer did (a row lights up, a page turns) has to feel immediate.
+static LONGLONG held_wait(LONGLONG now) { return (now - g_kick.load() < 3000000LL ? 25 : S.heldPlain ? 250 : 40) * HNS_PER_MS; }
+static bool held_due(LONGLONG now) {
+    if (!S.heldAt || now - S.heldAt < held_wait(now) || !S.look || S.seen.empty()) return false;
+    S.heldAt = 0;
+    D3D11_MAPPED_SUBRESOURCE m{};
+    if (FAILED(S.ctx->Map(S.look, 0, D3D11_MAP_READ, 0, &m))) { S.seen.clear(); return false; }
+    const int cols = (S.texW + SPOT_W - 1) / SPOT_W;
+    S.spots.clear();
+    for (size_t i = 0; i < S.held.size(); i++) if (S.held[i]) { S.held[i] = 0; S.spots.push_back(((uint32_t)(i / cols * SPOT_H) << 16) | (uint32_t)(i % cols * SPOT_W)); }
+    LONGLONG changed = take_spots(m, now);
+    S.ctx->Unmap(S.look, 0);
+    if (changed) { S.changedPx = changed; unsettle(changed); S.dirty = true; S.lastNewFrameHns = now; }
+    return changed != 0;
+}
+extern "C" long long nr_play_spots(int off) { if (off == 2) return g_spotHolds.exchange(0); g_spotOff = off; return g_spotCaught.exchange(0); }
+
 // Tiles sent earlier that have changed since; clears the list. Capture thread only.
 extern "C" int nr_sharp_stale(uint16_t* idx, int cap) {
     int n = 0;
@@ -1594,6 +1786,16 @@ extern "C" int nr_sharp_next(int still_ms, int max, nr_tile* out, uint8_t* rgba)
     return n;
 }
 
+// Reads a part of the picture, for the tests.
+extern "C" int nr_region(int x, int y, int w, int h, uint8_t* out) {
+    if (!S.open || !S.bgra || x + w > S.texW || y + h > S.texH) return -1;
+    D3D11_TEXTURE2D_DESC d; S.bgra->GetDesc(&d); d.Width = w; d.Height = h; d.MipLevels = d.ArraySize = 1; d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.MiscFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D* t = nullptr; if (FAILED(S.dev->CreateTexture2D(&d, nullptr, &t))) return -2;
+    D3D11_BOX bx{(UINT)x, (UINT)y, 0, (UINT)(x + w), (UINT)(y + h), 1}; S.ctx->CopySubresourceRegion(t, 0, 0, 0, 0, S.bgra, 0, &bx);
+    D3D11_MAPPED_SUBRESOURCE m{}; int r = -3;
+    if (SUCCEEDED(S.ctx->Map(t, 0, D3D11_MAP_READ, 0, &m))) { for (int j = 0; j < h; j++) memcpy(out + (size_t)j * w * 4, (const uint8_t*)m.pData + (size_t)j * m.RowPitch, (size_t)w * 4); S.ctx->Unmap(t, 0); r = 0; }
+    t->Release(); return r;
+}
 extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
     if (!S.open) return -2;
     // Collect anything the async encoder finished in the meantime, and hand out queued packets first.
@@ -1642,6 +1844,10 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
         if (waitMs < 0) waitMs = 0;
         if (waitMs < timeout_ms) timeout_ms = (int)waitMs;
     }
+    if (S.heldAt) {
+        LONGLONG w = (S.heldAt + held_wait(now) - now + HNS_PER_MS - 1) / HNS_PER_MS;
+        if (w < timeout_ms) timeout_ms = (int)w;
+    }
     if (timeout_ms < 0) timeout_ms = 0;
 
     DXGI_OUTDUPL_FRAME_INFO fi{};
@@ -1665,6 +1871,7 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
         seterr("fast capture delivers nothing here, going on without it", 0);
         return -2;                                   // the first picture comes at once where it works
     }
+    if (S.heldAt && (hr == DXGI_ERROR_WAIT_TIMEOUT || (SUCCEEDED(hr) && !fi.LastPresentTime.QuadPart))) held_due(now);
     if (hr == DXGI_ERROR_WAIT_TIMEOUT) {
         if (S.dirty) {
             if (now >= nextSlot || g_forceKey.load()) {
@@ -1687,14 +1894,16 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
 
     update_cursor(fi);
     bool fresh = false;
+    LONGLONG steady = -1;
     if (fi.LastPresentTime.QuadPart != 0 && res) {
         ID3D11Texture2D* tex = nullptr;
         if (SUCCEEDED(res->QueryInterface(IID_PPV_ARGS(&tex)))) {
             D3D11_TEXTURE2D_DESC d;
             tex->GetDesc(&d);
             if ((int)d.Width == S.texW && (int)d.Height == S.texH) {
-                S.ctx->CopyResource(S.bgra, tex);
-                fresh = true;
+                if (S.cpu && !S.gdi) steady = steady_copy(tex, now);
+                if (steady < 0) { S.ctx->CopyResource(S.bgra, tex); S.seen.clear(); }
+                fresh = steady != 0;
             } else if (S.rotated && (int)d.Width == S.texH && (int)d.Height == S.texW) {
                 tex->Release();
                 res->Release();
@@ -1706,13 +1915,14 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
                 // Unexpected size (mode change in flight): copy what overlaps, the reopen follows.
                 D3D11_BOX box{0, 0, 0, (UINT)(d.Width < (UINT)S.texW ? d.Width : S.texW), (UINT)(d.Height < (UINT)S.texH ? d.Height : S.texH), 1};
                 S.ctx->CopySubresourceRegion(S.bgra, 0, 0, 0, 0, tex, 0, &box);
+                S.seen.clear();
                 fresh = true;
             }
             tex->Release();
         }
     }
     if (res) res->Release();
-    if (fresh) { S.changedPx = (LONGLONG)S.texW * S.texH; note_changes(fi, now); unsettle(S.changedPx); S.perf[0] += fi.AccumulatedFrames; S.perf[1]++; }
+    if (fresh) { S.changedPx = (LONGLONG)S.texW * S.texH; if (steady <= 0 || !S.tcols) note_changes(fi, now); else S.changedPx = steady; unsettle(S.changedPx); S.perf[0] += fi.AccumulatedFrames; S.perf[1]++; }
     S.dup->ReleaseFrame();
     S.perf[5] += (double)(now_hns() - now) / HNS_PER_MS;
 

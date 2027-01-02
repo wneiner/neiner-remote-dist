@@ -48,6 +48,18 @@ jobs:
       - run: ./b/agent-test.exe '-test.v' '-test.run' 'Real|Seen|Cloud|FsMore'
         shell: pwsh
         env: { REAL_WINDOWS: '1' }
+  strips:                 # nothing behind a window shows through it (Windows 11, no graphics card)
+    needs: build
+    if: "contains(github.event.head_commit.message, '[strips]')"
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4, 5, 6] } }
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: b, path: b }
+      - run: ./b/agent-test.exe '-test.v' '-test.run' 'TestStrips'
+        shell: pwsh
+        env: { REAL_STRIPS: '1' }
   gone:
     needs: build
     runs-on: windows-latest

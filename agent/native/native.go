@@ -252,3 +252,16 @@ func Editing(desk uintptr) bool { return C.nr_editing(unsafe.Pointer(desk)) == 1
 
 // KeyOn tells whether a lock key (Caps Lock, Num Lock) is on.
 func KeyOn(desk, vk uintptr) bool { return C.nr_key_on(unsafe.Pointer(desk), C.int(vk)) != 0 }
+
+// PlaySpots turns the holding back of wide changes off, for the tests. It says how many spots were
+// caught since it was last asked; with 2 how many pictures had something held back.
+func PlaySpots(off int) int { return int(C.nr_play_spots(C.int(off))) }
+
+// Region reads a part of the picture (BGRA), for the tests.
+func Region(x, y, w, h int) []byte {
+	b := make([]byte, w*h*4)
+	if C.nr_region(C.int(x), C.int(y), C.int(w), C.int(h), (*C.uint8_t)(unsafe.Pointer(&b[0]))) != 0 {
+		return nil
+	}
+	return b
+}
