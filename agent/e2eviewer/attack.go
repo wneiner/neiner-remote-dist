@@ -413,8 +413,16 @@ func (a *attack) run(ctl, keys, inp *webrtc.DataChannel, frames func() int64, de
 	check(aim > 3500, fmt.Sprintf("on a perfect line it doesn't slow itself down: %.0f kbps", aim))
 
 	// ---- somebody else connects too, then disappears without a word
+	moving := exec.Command("powershell", "-NoProfile", "-STA", "-Command", `Add-Type -AssemblyName System.Windows.Forms; $f=New-Object Windows.Forms.Form; $f.TopMost=$true; $f.Text='moving'; $l=New-Object Windows.Forms.Label; $l.Dock='Fill'; $l.Font=New-Object Drawing.Font('Consolas',40); $f.Controls.Add($l); $k=0; $t=New-Object Windows.Forms.Timer; $t.Interval=100; $t.add_Tick({$script:k++; $l.Text="$k"}); $f.add_Shown({$t.Start()}); [Windows.Forms.Application]::Run($f)`)
+	merr := moving.Start() // both count pictures, and a screen on which nothing happens has none
+	moves := frames()
+	wait(20*time.Second, func() bool { return frames() > moves+10 })
 	f0 := frames()
 	out, serr := exec.Command(os.Args[0], server, "second").CombinedOutput()
+	if merr == nil {
+		moving.Process.Kill()
+		moving.Wait()
+	}
 	say("second viewer: %s", strings.TrimSpace(string(out)))
 	check(serr == nil, "a second viewer gets its own picture")
 	check(frames() > f0+20, "and the first one's goes on")
