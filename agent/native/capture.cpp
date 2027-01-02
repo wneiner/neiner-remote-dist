@@ -1619,7 +1619,7 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
     S.spots.clear();
     bool off = g_spotOff.load() != 0;
     const int down = SPOT_W / SPOT_H, rows = (H + SPOT_W - 1) / SPOT_W;
-    auto near = [&](int c, int r) {                   // has anything wide been moving next to this spot?
+    auto beside = [&](int c, int r) {                   // has anything wide been moving next to this spot?
         for (int j = r / down - 1; j <= r / down + 1; j++) for (int i = c - 1; i <= c + 1; i++)
             if (i >= 0 && j >= 0 && i < cols && j < rows && S.moved[(size_t)j * cols + i] > now - SPOT_FREE) return true;
         return false;
@@ -1643,7 +1643,7 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
             if (c < cols && held[c]) { held[c] = 0; g_spotCaught++; }
             int len = c - from, free = 0;
             bool wide = len >= SPOT_WIDE;
-            if (wide && !off) for (int k = from; k < c; k++) if (held[k] || near(k, r)) free++;
+            if (wide && !off) for (int k = from; k < c; k++) if (held[k] || beside(k, r)) free++;
             bool pass = !wide || off || free * 2 >= len;
             for (int k = from; k < c; k++) {
                 bool go = pass || held[k];
