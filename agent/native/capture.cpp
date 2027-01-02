@@ -84,9 +84,7 @@ static struct State {
     ID3D11Texture2D* look = nullptr;                 // see steady_copy
     std::vector<uint8_t> held;                       // spots whose change waits for the next picture
     LONGLONG heldAt = 0;                             // since when, 0 = none
-    struct Move { LONGLONG at; HWND in; };
-    std::vector<Move> moved;                         // when something wide last moved in each square of 64 dots, and in which window
-    std::vector<std::pair<uint32_t, HWND>> movedNow;
+    std::vector<LONGLONG> moved;                     // when each spot last was part of a wide change
     std::vector<uint8_t> seen;                       // the picture as it was last taken, same as bgra
     std::vector<uint32_t> spots;
     bool secure = false;                             // opened on a desktop other than Default
@@ -1570,12 +1568,12 @@ static void note_changes(const DXGI_OUTDUPL_FRAME_INFO& fi, LONGLONG now) {
 // then it hands out a picture that isn't finished: what lies behind a window shows through it, a
 // strip of some title bar across the words in front of it. The next picture is right again. So on
 // such PCs a wide change in a window that stands still only counts once the next picture still has it, or once no next picture
-// came for a moment. Small changes (typing) count at once, and so does everything around something
-// that has turned out to be moving, so that a window being dragged stays in one piece.
+// came for a moment. Small changes (typing) count at once, and so does what has just been
+// changing anyway (scrolling, a video) and windows that are being moved.
 static const int SPOT_W = 64, SPOT_H = 8;            // in dots
 static const int SPOT_WIDE = 3;                      // so many changed spots side by side are wide
 static const LONGLONG SPOT_WAIT = 40 * 10000LL;      // how long to wait for the next picture
-static const LONGLONG SPOT_FREE = 300 * 10000LL;     // how long the surroundings of something moving go through at once
+static const LONGLONG SPOT_FREE = 300 * 10000LL;     // how long what moves goes through at once
 static std::atomic<int> g_spotOff{0};                // for the tests
 static std::atomic<long long> g_spotCaught{0}, g_spotHolds{0};
 
@@ -1642,7 +1640,7 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
     const uint8_t* px = (const uint8_t*)m.pData;
     if (S.seen.empty()) {
         S.seen.resize(pitch * H); S.held.assign((size_t)cols * ((H + SPOT_H - 1) / SPOT_H), 0); S.heldAt = 0;
-        S.moved.assign((size_t)cols * ((H + SPOT_W - 1) / SPOT_W), State::Move{0, nullptr});
+        S.moved.assign(S.held.size(), 0);
         for (int y = 0; y < H; y++) memcpy(&S.seen[y * pitch], px + (size_t)y * m.RowPitch, pitch);
         S.ctx->Unmap(S.look, 0);
         S.ctx->UpdateSubresource(S.bgra, 0, nullptr, S.seen.data(), (UINT)pitch, 0);
@@ -1651,18 +1649,11 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
     }
     S.spots.clear();
     bool off = g_spotOff.load() != 0;
-    const int down = SPOT_W / SPOT_H, rows = (H + SPOT_W - 1) / SPOT_W;
-    auto beside = [&](int c, int r, HWND w) {         // has anything wide been moving next to this spot, in the same window?
-        for (int j = r / down - 1; j <= r / down + 1; j++) for (int i = c - 1; i <= c + 1; i++)
-            if (i >= 0 && j >= 0 && i < cols && j < rows && S.moved[(size_t)j * cols + i].at > now - SPOT_FREE && S.moved[(size_t)j * cols + i].in == w) return true;
-        return false;
-    };
     bool looked = false;
-    std::vector<std::pair<uint32_t, HWND>>& moved = S.movedNow; moved.clear();
     RECT hold{W, H, 0, 0};
     for (int y = 0, r = 0; y < H; y += SPOT_H, r++) {
         int h = H - y < SPOT_H ? H - y : SPOT_H;
-        uint8_t* held = &S.held[(size_t)r * cols];
+        uint8_t* held = &S.held[(size_t)r * cols]; LONGLONG* moved = &S.moved[(size_t)r * cols];
         auto same = [&](int x, int w) {
             for (int i = y; i < y + h; i++) if (memcmp(px + (size_t)i * m.RowPitch + (size_t)x * 4, &S.seen[i * pitch + (size_t)x * 4], (size_t)w * 4)) return false;
             return true;
@@ -1677,20 +1668,19 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
             if (c < cols && held[c]) { held[c] = 0; g_spotCaught++; }
             if (c - from >= SPOT_WIDE && !off && !looked) { look_at_panes(now); looked = true; }
             for (int a = from, e; a < c; a = e) {     // the run, window by window
-                int pane = -1; HWND in = nullptr;
+                int pane = -1;
                 e = c;
                 if (looked) {
                     pane = pane_at(a * SPOT_W + SPOT_W / 2, y);
                     for (e = a + 1; e < c && pane_at(e * SPOT_W + SPOT_W / 2, y) == pane; e++) {}
-                    if (pane >= 0) in = g_panes[pane].w;
                 }
                 bool wide = looked && e - a >= SPOT_WIDE && pane >= 0 && now - g_panes[pane].since >= SPOT_FREE;
                 int free = 0;
-                if (wide) for (int k = a; k < e; k++) if (held[k] || beside(k, r, in)) free++;
+                if (wide) for (int k = a; k < e; k++) if (held[k] || moved[k] > now - SPOT_FREE) free++;   // it has been changing just now
                 bool pass = !wide || free * 2 >= e - a;
                 for (int k = a; k < e; k++) {
                     bool go = pass || held[k];
-                    if (wide && go) moved.push_back({(uint32_t)(r / down * cols + k), in});
+                    if (wide && go) moved[k] = now;
                     if (!go) {
                         if (k < hold.left) hold.left = k;
                         if (k >= hold.right) hold.right = k + 1;
@@ -1704,7 +1694,6 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
             from = c + 1;
         }
     }
-    for (auto& i : moved) S.moved[i.first] = {now, i.second};
     S.heldAt = 0;                                     // what was held before has been decided just now
     if (hold.right > hold.left) {                     // hold everything new in there, so that it comes in one piece
         size_t n = 0;
