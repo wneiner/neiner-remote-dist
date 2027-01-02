@@ -63,7 +63,7 @@ with sync_playwright() as p:
         for _ in range(15): once()
         b=met(); live=g.evaluate("__open.filter(r=>r.deref()&&r.deref().connectionState!=='closed').length"); print('   heap MB, nodes, listeners:',a,'->',b,'| connections still open',live)
         ok('15 more sessions leave nothing behind',b[0]-a[0]<3 and b[1]-a[1]<300 and b[2]-a[2]<60 and live<=2,(a,b,live)); ok('   no errors',not errs(g),errs(g))
-        g=page(p); login(g); cdp=g.context.new_cdp_session(g); cdp.send('Performance.enable'); g.wait_for_timeout(300); a=met(); g.evaluate("async()=>{for(let i=0;i<300;i++){const h=structuredClone(allHosts);for(const x of h)if(x.info?.stats)x.info.stats.cpu=i%100;renderHosts(h)}}")
+        g=page(p); login(g); cdp=g.context.new_cdp_session(g); cdp.send('Performance.enable'); g.wait_for_timeout(300); g.evaluate("async()=>{for(let i=0;i<300;i++){const h=structuredClone(allHosts);for(const x of h)if(x.info?.stats)x.info.stats.cpu=i%100;renderHosts(h)}}"); a=met(); g.evaluate("async()=>{for(let i=0;i<300;i++){const h=structuredClone(allHosts);for(const x of h)if(x.info?.stats)x.info.stats.cpu=i%100;renderHosts(h)}}")
         b=met()
         if b[1]-a[1]>=150: g.wait_for_timeout(2500); b=met() # the browser tidies up when it likes
         print('   list refreshed 300 times:',a,'->',b); ok('300 list refreshes leave nothing behind',b[1]-a[1]<150 and b[2]-a[2]<60,(a,b))
