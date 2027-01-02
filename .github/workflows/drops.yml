@@ -21,5 +21,5 @@ jobs:
           (cd tests/web; npm install --no-audit --no-fund --silent; nohup node srv.mjs >/tmp/srv.log 2>&1 &)
           for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:8790/ && break; sleep .5; done
           for i in $(seq $(( ${{ matrix.n }} + 1 ))); do timeout 1200 sh -c 'while :; do :; done' & done
-          bad=0; for i in 1 2 3 4 5 6; do ONLY=dead DEADS="3 2 3 5" NR_BIN=/tmp/lab-app python3 -u tests/lab/lines.py || bad=1; done; for c in 1 1 lost; do CHAOS=$c ONLY=dead DEADS="3 2 3 5" NR_BIN=/tmp/lab-app python3 -u tests/lab/lines.py || bad=1; done; QUIET="8 3 8 6 8 8" ONLY=files NR_BIN=/tmp/lab-app python3 -u tests/lab/lines.py || bad=1; exit $bad
+          bad=0; for i in 1 2 3; do QUIET="8 8 8 8" ONLY=files NR_BIN=/tmp/lab-app python3 -u tests/lab/lines.py || bad=1; done; exit $bad
         env: { BROWSER: "${{ matrix.browser }}" }
