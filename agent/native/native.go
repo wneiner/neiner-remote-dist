@@ -120,6 +120,15 @@ func DXGITest() string {
 // PlayMute makes fast capture deliver nothing, as on a PC whose monitor is off. Only for tests.
 func PlaySync(m int) { C.nr_play_sync(C.int(m)) }
 
+// Region reads a part of the picture (BGRA), for the tests.
+func Region(x, y, w, h int) []byte {
+	b := make([]byte, w*h*4)
+	if C.nr_region(C.int(x), C.int(y), C.int(w), C.int(h), (*C.uint8_t)(unsafe.Pointer(&b[0]))) != 0 {
+		return nil
+	}
+	return b
+}
+
 // Look counts the dots in a part of the picture that aren't the color they should be, for the tests.
 func Look(x, y, w, h, r, g, b, tol int) (n int, box [4]int, seen int) {
 	var x0, y0, x1, y1, s C.int

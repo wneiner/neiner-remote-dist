@@ -1605,6 +1605,15 @@ static void finish_copy() {
     BOOL done = FALSE; LONGLONG t = now_hns();
     while (S.ctx->GetData(q, &done, sizeof done, 0) == S_FALSE && now_hns() - t < 30 * HNS_PER_MS) SwitchToThread();
 }
+extern "C" int nr_region(int x, int y, int w, int h, uint8_t* out) {
+    if (!S.open || !S.bgra || x + w > S.texW || y + h > S.texH) return -1;
+    D3D11_TEXTURE2D_DESC d; S.bgra->GetDesc(&d); d.Width = w; d.Height = h; d.MipLevels = d.ArraySize = 1; d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.MiscFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D* t = nullptr; if (FAILED(S.dev->CreateTexture2D(&d, nullptr, &t))) return -2;
+    D3D11_BOX bx{(UINT)x, (UINT)y, 0, (UINT)(x + w), (UINT)(y + h), 1}; S.ctx->CopySubresourceRegion(t, 0, 0, 0, 0, S.bgra, 0, &bx);
+    D3D11_MAPPED_SUBRESOURCE m{}; int r = -3;
+    if (SUCCEEDED(S.ctx->Map(t, 0, D3D11_MAP_READ, 0, &m))) { for (int j = 0; j < h; j++) memcpy(out + (size_t)j * w * 4, (const uint8_t*)m.pData + (size_t)j * m.RowPitch, (size_t)w * 4); S.ctx->Unmap(t, 0); r = 0; }
+    t->Release(); return r;
+}
 // For the test: how many dots of a part of the picture are not the color they should be.
 extern "C" int nr_look(int x, int y, int w, int h, int r, int g, int b, int tol, int* x0, int* y0, int* x1, int* y1, int* seen) {
     if (!S.open || !S.bgra) return -1;

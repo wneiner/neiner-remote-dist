@@ -49,6 +49,7 @@ void nr_status(char* out, int n);          // thread safe: method in use and whe
 void nr_force_key(void);
 void nr_play_sync(int m);
 int nr_look(int x, int y, int w, int h, int r, int g, int b, int tol, int* x0, int* y0, int* x1, int* y1, int* seen);
+int nr_region(int x, int y, int w, int h, uint8_t* out);
 void nr_kick(void); // a viewer does something: the screen is about to change
 void nr_play_mute(int on); // for the tests           // thread safe
 void nr_set_bitrate(int kbps);     // thread safe

@@ -1,9 +1,13 @@
 package main
 
 import (
-	"errors"
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/jpeg"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"testing"
 	"time"
@@ -11,48 +15,66 @@ import (
 	"neinerremote/native"
 )
 
-// A window that isn't moving lies over one that changes all the time. What is below must never show through, not even for one picture.
+func shown(t *testing.T, name string, pix []byte, w, h int) {
+	m := image.NewRGBA(image.Rect(0, 0, w, h))
+	for i := 0; i < len(pix); i += 4 {
+		m.Pix[i], m.Pix[i+1], m.Pix[i+2], m.Pix[i+3] = pix[i+2], pix[i+1], pix[i], 255
+	}
+	var b bytes.Buffer
+	jpeg.Encode(&b, m, &jpeg.Options{Quality: 60})
+	t.Logf("JPG %s %s", name, base64.StdEncoding.EncodeToString(b.Bytes()))
+}
+
+// A browser window with words that stand still, something moving next to them, and a window that opens and closes behind it.
 func TestRealNothingShowsThrough(t *testing.T) {
 	if os.Getenv("REAL_WINDOWS") == "" {
 		t.Skip("REAL_WINDOWS isn't set")
 	}
-	const scene = `Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-function F($x,$y,$w,$h,$c){$f=New-Object Windows.Forms.Form;$f.FormBorderStyle='None';$f.StartPosition='Manual';$f.SetBounds($x,$y,$w,$h);$f.BackColor=$c;$f.TopMost=$true;$f.ShowInTaskbar=$false;$f}
-$a=F 60 60 800 600 ([Drawing.Color]::FromArgb(33,33,33));$b=F 200 180 420 300 ([Drawing.Color]::FromArgb(0,160,0));if($env:SEE -eq '1'){$b.Opacity=0.996}
-$l=New-Object Windows.Forms.Label;$l.SetBounds(0,0,420,20);$l.BackColor='Black';$l.ForeColor='White';$b.Controls.Add($l)
-$t=New-Object Windows.Forms.Timer;$t.Interval=16;$script:n=0
-$t.add_Tick({$script:n++;if($env:MOVE -eq '1'){$a.Left=60+($script:n%20)*3}else{$a.BackColor=if($script:n%2){[Drawing.Color]::FromArgb(33,33,33)}else{[Drawing.Color]::FromArgb(60,120,220)}};$l.Text="$($script:n)"})
-$a.add_Shown({$b.Show();$t.Start()});[Windows.Forms.Application]::Run($a)`
-	pshell(t, `Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force`)
-	for _, c := range []struct{ see, move string }{{"1", "0"}, {"1", "1"}, {"0", "0"}, {"0", "1"}} {
-		p := exec.Command("powershell", "-NoProfile", "-STA", "-Command", scene)
-		p.Env = append(os.Environ(), "SEE="+c.see, "MOVE="+c.move)
-		if err := p.Start(); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(5 * time.Second)
+	dir := t.TempDir()
+	html := filepath.Join(dir, "a.html")
+	os.WriteFile(html, []byte(`<title>nrtear</title><style>body{margin:0;background:#181818;color:#ddd;font:17px Segoe UI;overflow:hidden}p{margin:24px 50px}
+.s{background:linear-gradient(90deg,#666,#fff,#666) 0 0/200% 100%;-webkit-background-clip:text;color:transparent;animation:s 1.5s linear infinite}@keyframes s{to{background-position:-200% 0}}
+.d{width:10px;height:10px;border-radius:5px;background:#c65;animation:d 1s infinite alternate;margin:16px 50px}@keyframes d{to{opacity:.3}}
+.l{overflow:auto;height:420px;will-change:transform}</style><div class=d></div><div class=l><p>Used your computer, ran 3 commands, and something else<p style="will-change:opacity">The bar is running and it is being tested here. Something keeps nudging the mouse there, so if that is you, hands off for about five minutes and it will go faster.<p class=s>Using your computer, running a command in the background<p id=n>0</div><script>let i=0;setInterval(()=>n.textContent=++i+" s",1000)</script>`), 0o644)
+	edge := `C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`
+	pshell(t, `Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force; (New-Object -ComObject WScript.Shell).SendKeys('{ESC}')`)
+	b := exec.Command(edge, "--user-data-dir="+filepath.Join(dir, "p"), "--no-first-run", "--no-default-browser-check", "--window-position=150,120", "--window-size=640,520", "--app=file:///"+filepath.ToSlash(html))
+	b.Start()
+	defer b.Process.Kill()
+	behind := exec.Command("powershell", "-NoProfile", "-STA", "-Command", `Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);[DllImport("user32.dll")]public static extern bool SetWindowPos(IntPtr h,IntPtr a,int x,int y,int w,int g,uint f);}'
+Start-Sleep 6;$h=[W]::FindWindow('Chrome_WidgetWin_1','nrtear');[void][W]::SetWindowPos($h,[IntPtr](-1),150,120,640,520,0x40);"window $h"
+$a=New-Object Windows.Forms.Form;$a.StartPosition='Manual';$a.SetBounds(40,40,900,690);$a.BackColor=[Drawing.Color]::FromArgb(33,33,33);$a.Text='behind'
+$t=New-Object Windows.Forms.Timer;$t.Interval=700;$t.add_Tick({$a.WindowState=if($a.WindowState -eq 'Normal'){'Minimized'}else{'Normal'}});$a.add_Shown({$t.Start()});[Windows.Forms.Application]::Run($a)`)
+	behind.Start()
+	defer behind.Process.Kill()
+	time.Sleep(14 * time.Second)
+	for load := 0; load < 2; load++ {
 		var busy []*exec.Cmd
-		for i := 0; i < runtime.NumCPU()-1; i++ { // a PC that has its hands full
-			b := exec.Command("powershell", "-NoProfile", "-Command", "while($true){}")
-			b.Start()
-			busy = append(busy, b)
+		for i := 0; i < load*(runtime.NumCPU()-1); i++ {
+			c := exec.Command("powershell", "-NoProfile", "-Command", "while($true){}")
+			c.Start()
+			busy = append(busy, c)
 		}
 		time.Sleep(3 * time.Second)
-		for _, sync := range []int{0, 1} {
+		for mode, name := range []string{"as it is", "waiting", "gdi"} {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
 				runtime.LockOSThread()
 				defer native.Close()
-				native.PlaySync(sync)
-				open, n, bad, worst, box, col, ctl := false, 0, 0, 0, [4]int{}, 0, 0
-				for t0 := time.Now(); time.Since(t0) < 10*time.Second; {
+				native.PlaySync(mode & 1)
+				if mode == 2 {
+					native.PlayMute(1)
+					defer native.PlayMute(0)
+				}
+				const x, y, w, h = 170, 190, 590, 170 // the words that stand still
+				open, n := false, 0
+				seen := map[string]int{}
+				var last []byte
+				for t0 := time.Now(); time.Since(t0) < 15*time.Second; {
 					if !open {
 						if _, err := native.Open(0, 60, 4000, 1920, 1080); err != nil {
-							if !errors.Is(err, native.ErrRetry) {
-								t.Logf("open: %v", err)
-								return
-							}
 							time.Sleep(50 * time.Millisecond)
 							continue
 						}
@@ -63,29 +85,46 @@ $a.add_Shown({$b.Show();$t.Start()});[Windows.Forms.Application]::Run($a)`
 						open = false
 						continue
 					}
-					if k == nil || time.Since(t0) < time.Second {
+					if k == nil || time.Since(t0) < 2*time.Second {
 						continue
 					}
-					n++
-					if x, _, _ := native.Look(205, 205, 405, 270, 200, 0, 0, 14); x == 405*270 {
-						ctl++ // it does look at the picture
+					if p := native.Region(x, y, w, h); p != nil {
+						n++
+						seen[string(p)]++
+						last = p
 					}
-					if x, b, s := native.Look(205, 205, 405, 270, 0, 160, 0, 14); x > 0 {
-						if bad++; x > worst {
-							worst, box, col = x, b, s
+				}
+				most, kinds := "", 0
+				for k, c := range seen {
+					if c > seen[most] {
+						most = k
+					}
+				}
+				bad := 0
+				for k, c := range seen {
+					d := 0
+					for i := 0; i < len(k); i += 4 {
+						if dd := int(k[i+1]) - int(most[i+1]); dd > 5 || dd < -5 {
+							d++
+						}
+					}
+					if d > 300 {
+						bad += c
+						if kinds++; kinds < 4 {
+							shown(t, "odd", []byte(k), w, h)
 						}
 					}
 				}
-				t.Logf("see-through %s, moving %s, waiting %d: %d of %d pictures torn (%d looked at), worst %d dots in %v, %06x; %s", c.see, c.move, sync, bad, n, ctl, worst, box, col, native.Status())
+				t.Logf("RESULT load %d, %s: %d of %d pictures odd, %d kinds; %s", load, name, bad, n, kinds, native.Status())
+				if last != nil && load == 0 {
+					shown(t, "usual", []byte(most), w, h)
+				}
 			}()
 			<-done
 		}
-		for _, b := range busy {
-			b.Process.Kill()
-			b.Wait()
+		for _, c := range busy {
+			c.Process.Kill()
+			c.Wait()
 		}
-		p.Process.Kill()
-		p.Wait()
-		time.Sleep(time.Second)
 	}
 }
