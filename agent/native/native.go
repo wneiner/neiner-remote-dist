@@ -123,6 +123,13 @@ func PlaySync(m int) { C.nr_play_sync(C.int(m)) }
 // PlaySpots turns the second look off (tests), and says how many spots it has caught since it was last asked.
 func PlaySpots(off int) int { return int(C.nr_play_spots(C.int(off))) }
 
+// Watch (tests) says why bars were let through in a part of the picture.
+func Watch(l, t, r, b int) string {
+	var out [400]C.char
+	C.nr_watch(C.int(l), C.int(t), C.int(r), C.int(b), &out[0], 400)
+	return C.GoString(&out[0])
+}
+
 // Region reads a part of the picture (BGRA), for the tests.
 func Region(x, y, w, h int) []byte {
 	b := make([]byte, w*h*4)

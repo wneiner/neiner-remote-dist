@@ -84,6 +84,7 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 				native.PlaySpots(off)
 				native.PlaySpots(2)
 				x, y, w, h := 170, 190, 590, 145 // the words that stand still
+				native.Watch(192, 200, 704, 330)
 				if drag {
 					x, y, w, h = 790, 100, 130, 500 // where the moving windows can be seen
 				}
@@ -105,6 +106,9 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 					}
 					if k == nil || time.Since(t0) < 2*time.Second {
 						continue
+					}
+					if n == 0 {
+						native.Watch(192, 200, 704, 330)
 					}
 					if p := native.Region(x, y, w, h); p != nil {
 						n++
@@ -141,6 +145,9 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 							shown(t, "odd", []byte(k), w, h)
 						}
 					}
+				}
+				if off == 0 && bad < 20 {
+					t.Logf("RESULT why %d: %s", bad, native.Watch(0, 0, 0, 0))
 				}
 				x3 := total[name]
 				total[name] = [3]int{x3[0] + bad, x3[1] + n, x3[2] + native.PlaySpots(off)}

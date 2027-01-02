@@ -1610,6 +1610,8 @@ static int pane_at(int x, int y) {
     return -1;
 }
 
+static RECT g_watch{}; static long long g_why[7]; static char g_whyName[64];
+extern "C" void nr_watch(int l, int t, int r, int b, char* out, int n) { snprintf(out, n, "confirmed %lld, not looked %lld, no window %lld, narrow %lld, window moved %lld (%s), changing anyway %lld, timeout %lld", g_why[0], g_why[1], g_why[2], g_why[3], g_why[4], g_whyName, g_why[5], g_why[6]); memset(g_why, 0, sizeof g_why); g_watch = RECT{l, t, r, b}; }
 // Takes over the spots listed in S.spots from the picture in S.look.
 static LONGLONG take_spots(const D3D11_MAPPED_SUBRESOURCE& m, LONGLONG now) {
     const size_t pitch = (size_t)S.texW * 4;
@@ -1691,6 +1693,11 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
                     bool again = held[k] == 1 && S.heldPlain;   // plain bars have to be there once more
                     bool go = !again && (pass || held[k]);
                     if (wide && go) moved[k] = now;
+                    if (go && g_watch.right && k * SPOT_W >= g_watch.left && k * SPOT_W < g_watch.right && y >= g_watch.top && y < g_watch.bottom && one_color(px, m.RowPitch, k * SPOT_W, y)) {
+                        int why = held[k] ? 0 : !looked ? 1 : pane < 0 ? 2 : e - a < SPOT_WIDE ? 3 : now - g_panes[pane].since < SPOT_FREE ? 4 : 5;
+                        g_why[why]++;
+                        if (why == 4) { char t[40] = ""; GetWindowTextA(g_panes[pane].w, t, 39); snprintf(g_whyName, sizeof g_whyName, "%s/%d", t, pane); }
+                    }
                     if (!go) {
                         if (k < hold.left) hold.left = k;
                         if (k >= hold.right) hold.right = k + 1;
@@ -1733,7 +1740,7 @@ static bool held_due(LONGLONG now) {
     if (FAILED(S.ctx->Map(S.look, 0, D3D11_MAP_READ, 0, &m))) { S.seen.clear(); return false; }
     const int cols = (S.texW + SPOT_W - 1) / SPOT_W;
     S.spots.clear();
-    for (size_t i = 0; i < S.held.size(); i++) if (S.held[i]) { S.held[i] = 0; S.spots.push_back(((uint32_t)(i / cols * SPOT_H) << 16) | (uint32_t)(i % cols * SPOT_W)); }
+    for (size_t i = 0; i < S.held.size(); i++) if (S.held[i]) { S.held[i] = 0; if (g_watch.right && (int)(i % cols * SPOT_W) >= g_watch.left && (int)(i % cols * SPOT_W) < g_watch.right && (int)(i / cols * SPOT_H) >= g_watch.top && (int)(i / cols * SPOT_H) < g_watch.bottom) g_why[6]++; S.spots.push_back(((uint32_t)(i / cols * SPOT_H) << 16) | (uint32_t)(i % cols * SPOT_W)); }
     LONGLONG changed = take_spots(m, now);
     S.ctx->Unmap(S.look, 0);
     if (changed) { S.changedPx = changed; unsettle(changed); S.dirty = true; S.lastNewFrameHns = now; }
