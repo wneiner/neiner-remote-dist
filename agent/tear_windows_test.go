@@ -83,11 +83,11 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 				defer native.Close()
 				native.PlaySpots(off)
 				native.PlaySpots(2)
+				x, y, w, h := 170, 190, 590, 145 // the words that stand still
 				if drag {
 					x, y, w, h = 790, 100, 130, 500 // where the moving windows can be seen
 				}
 				defer native.PlaySpots(0)
-				x, y, w, h := 170, 190, 590, 145 // the words that stand still
 				open, n := false, 0
 				seen := map[string]int{}
 				for t0 := time.Now(); time.Since(t0) < 8*time.Second; {
