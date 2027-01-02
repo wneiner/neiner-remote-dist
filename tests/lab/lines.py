@@ -36,13 +36,16 @@ with sync_playwright() as p:
         print(f"   {name}: there after {t:.1f} s; {seen:.0f} of {statistics.mean(x[0] for x in a):.0f} pictures a second, stood still {stood:.0f}%, longest {max(gaps or [0]):.0f} ms; {statistics.mean(x[1] for x in a):.0f} kbit/s, aim {aim:.0f}; {keys} whole pictures, {g.evaluate('S.forceTrack')} {g.evaluate('Log.cur?.mends||0')}")
         ok(name+': the picture moves',c and seen>=fps and stood<=still,(seen,fps,stood,still)); ok('   the speed control finds what the line can do',aim>=least,(aim,least)); ok('   no storm of whole pictures',keys<=5,keys)
     if not only or only=='dead':
+        VID=bool(os.environ.get('VIDEO')); VID and g.evaluate("()=>{Prefs.set('decoder','video')}") # the picture as a video, which is what Firefox on a phone gets
         app('40,0.01,20000,400,3',(1024,768)); g.wait_for_timeout(3000); g.evaluate("()=>{window.pc0=S.pc}")
         g.evaluate('''()=>{window.sigs=[];const n=(...a)=>sigs.push([new Date().toISOString().slice(14,23),...a]),o=takeOffer,i=signal,c=onPcState;
           takeOffer=(s)=>{n('offer in',String(offerNo(s)),S.pc?.connectionState,String(S.pc?.offerNo));const r=o(s);r.then(()=>n('taken'),(e)=>n('not taken',e));return r};
           signal=(a,m)=>{n('out',m.type,m.no||'');return i(a,m)}; onPcState=(s)=>{n('state',s);return c(s)};
           S.pc.addEventListener('iceconnectionstatechange',()=>n('ice',S.pc?.iceConnectionState))}''')
+        if os.environ.get('CHAOS'): # the server is unwell at the same time: every third question gets no answer, or a wrong one
+            import random; g.route('**/api/client/*',lambda r: r.abort() if random.random()<.2 else r.fulfill(status=502,body='<html>bad gateway') if random.random()<.15 else r.continue_())
         for d in [float(x) for x in os.environ.get('DEADS','0.7 1.5 3 6 12').split()]:
-            g.evaluate('sigs.push([new Date().toISOString().slice(14,23),"== dead"])'); open(DEAD,'w').close(); time.sleep(d); g.evaluate('sigs.push([new Date().toISOString().slice(14,23),"== alive"])'); n=g.evaluate("[S.gen,WC.stat.painted]"); os.remove(DEAD); t=time.time(); b=until(g,f"S.connected&&WC.stat.painted>(S.gen==={n[0]}?{n[1]}:0)+3",25000); t=time.time()-t; same=g.evaluate("S.pc===pc0"); g.evaluate("()=>{pc0=S.pc}")
+            g.evaluate('sigs.push([new Date().toISOString().slice(14,23),"== dead"])'); open(DEAD,'w').close(); time.sleep(d); g.evaluate('sigs.push([new Date().toISOString().slice(14,23),"== alive"])'); PN="seenN" if VID else "WC.stat.painted"; n=g.evaluate(f"[S.gen,{PN}]"); os.remove(DEAD); t=time.time(); b=until(g,f"S.connected&&{PN}>({str(VID).lower()}||S.gen==={n[0]}?{n[1]}:0)+3",25000); t=time.time()-t; same=g.evaluate("S.pc===pc0"); g.evaluate("()=>{pc0=S.pc}")
             print(f'   dead for {d} s: back {t:.1f} s after it lives again, same session: {same}'); same or print('      why:',g.evaluate('JSON.stringify(Object.values(Log.all()).sort((a,b)=>b.start-a.start).slice(0,2).map(x=>x.ev))')[:1500],'\n'+open(D+'/agent.log').read()[-5000:],g.evaluate('sigs.map(x=>x.join(" ")).join("\\n")')); ok(f'nothing gets through for {d} s: back soon, in the same session',b and t<4 and same,(t,same)); g.wait_for_timeout(8000)
             if not(b and t<4 and same): print('\n'.join(l for l in open(D+'/out.log',errors='replace').read().split('\n')[-60:]))
     # a phone that goes on over another way while the old one falls silent: the PC goes along instead of hanging up
@@ -62,5 +65,14 @@ with sync_playwright() as p:
             at=g.evaluate("seenAt"); gaps=[y-x for x,y in zip(at,at[1:])]; stood=sum(x for x in gaps if x>150)/120
             print(f"   {name}: there after {t:.1f} s; {len(at)/12:.0f} of {statistics.mean(x[0] for x in a):.0f} a second, stood still {stood:.0f}%, longest {max(gaps or [0]):.0f} ms; {statistics.mean(x[1] for x in a):.0f} kbit/s, aim {a[-1][2]:.0f}, video {not g.evaluate('!!S.vstream')}, rtt {g.evaluate('Math.round(S.stats.rtt||0)')}, buffer {g.evaluate('Math.round(S.stats.jb||0)')} ms")
             ok(name,c and len(at)/12>=fps and stood<=still and not g.evaluate('!!S.vstream'),(len(at)/12,stood,g.evaluate('!!S.vstream')))
+    if not only or only=='files': # a download while the line goes silent: it goes on by itself, and is whole
+        import hashlib
+        app('20,0.002,40000,900,2',(1024,768)); g.evaluate("disconnect()"); g.wait_for_timeout(1500); W=tempfile.mkdtemp(prefix='nr-'); big=os.urandom(60<<20); os.chmod(W,0o755); open(W+'/big.bin','wb').write(big); os.chmod(W+'/big.bin',0o644); g.evaluate('window.showSaveFilePicker=undefined')
+        g.evaluate(f"Drive.open({H})"); until(g,"Drive.link?.up",20000); g.evaluate("p=>Drive.go(p)",W); until(g,"Drive.shown.length>0",15000)
+        for d in (3,8):
+            with g.expect_download(timeout=90000) as dl:
+                g.evaluate("Drive.get([Drive.shown.find(e=>e.n==='big.bin')])"); until(g,"DX.all.at(-1).got>4e6",20000); open(DEAD,'w').close(); time.sleep(d); n=g.evaluate("DX.all.at(-1).got"); os.remove(DEAD); t=time.time(); b=until(g,f"DX.all.at(-1).got>{n}+2e6",40000); t=time.time()-t
+            whole=hashlib.sha256(open(dl.value.path(),'rb').read()).digest()==hashlib.sha256(big).digest(); print(f'   files, dead for {d} s: goes on {t:.1f} s after it lives again, whole: {whole}'); ok(f'a download goes on after {d} s of silence, and is whole',b and t<6 and whole,(t,whole))
+            g.wait_for_timeout(4000)
     ok('no script errors',not errs(g),errs(g)); proc.terminate(); proc.wait(10); L=open(D+'/out.log').read(); ok('no crash','panic' not in L and 'fatal error' not in L,L[-1500:])
 done()

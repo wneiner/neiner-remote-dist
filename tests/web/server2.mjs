@@ -22,7 +22,9 @@ ok('two connects get different sessions',new Set((await Promise.all([1,2,3].map(
   const old=hear(0); await sleep(200); const neu=hear(0); await sleep(200); await say(1); const [o,w]=await Promise.all([old,neu]); ok('two requests at once: both hear it',ns(o)==='1'&&ns(w)==='1',[ns(o),ns(w)]);
   const next=hear(w.at); await sleep(300); await say(2); await say(3); let r=await next, got=ns(r); while(!got.endsWith('3')) { r=await hear(r.at); got+=','+ns(r); } ok('what has arrived does not come again, and nothing is left out',got==='2,3',got);
   ok('the last one is still there for whoever missed it',ns(await hear(w.at))==='2,3'); const late=ns(await hear(r.at)); ok('and quiet after that',late==='',late);
-  await say(4); ok('a page from before still gets its mail',(await call('/api/client/poll',{tok:T,body:{sid:x.sid,sidTok:x.sidTok,after:'x'}})).j.msgs.at(-1).data.n===4); }
+  await say(4); ok('a page from before still gets its mail',(await call('/api/client/poll',{tok:T,body:{sid:x.sid,sidTok:x.sidTok,after:'x'}})).j.msgs.at(-1).data.n===4);
+  await sql(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<250) INSERT INTO msgs (box, body, created) SELECT 'client:${x.sid}', '{"data":{"type":"cand"}}', ${Date.now()-600000} FROM n`);
+  await say(5); let all=[], q=await hear(r.at); while(q.msgs.length) { all.push(...q.msgs); if (all.some(m=>m.data.n===5)) break; q=await hear(q.at); } ok('a long session with hundreds of old ones still hears the new one',all.some(m=>m.data.n===5),all.length); }
 // setup code used on two PCs at once: exactly one wins
 const inst=await fetch(B+'/api/installer?name='+encodeURIComponent('A"<b>\r\n'+'x'.repeat(90)),{headers:{authorization:'Bearer '+T}}); const code=inst.headers.get('x-setup-code'); await inst.arrayBuffer(); ok('odd PC name gives a clean file name',/^neiner-remote-setup-[A-Z2-7-]{14}\.exe$/.test(inst.headers.get('content-disposition').match(/filename="([^"]+)"/)[1]));
 const race=await Promise.all(['pcA','pcB','pcC'].map(id=>call('/api/enroll',{body:{code,id}}))); ok('one setup code on three PCs at once: one wins',race.filter(r=>r.s===200).length===1,race.map(r=>r.s));

@@ -473,7 +473,7 @@ async function deviceOK(env, t, tok) {
 async function put(db, box, body) {
   // Flood guard: a healthy session uses a handful of messages. Drop once a box is saturated
   // so an authenticated caller can't balloon D1 (the 2-minute sweep reclaims the rest).
-  const c = await db.prepare("SELECT count(*) AS n FROM msgs WHERE box = ?").bind(box).first();
+  const c = await db.prepare("SELECT count(*) AS n FROM msgs WHERE box = ? AND created > ?").bind(box, Date.now() - 2 * 60000).first(); // what the sweep hasn't got to yet doesn't count
   if (c && c.n >= 200) return;
   await db.prepare("INSERT INTO msgs (box, body, created) VALUES (?, ?, ?)").bind(box, JSON.stringify(body), Date.now()).run();
 }
@@ -965,6 +965,7 @@ async function route(req, env, ctx) {
           if (age >= ONLINE_MS) return json({ error: "offline", age }, 409);
           await put(db, "host:" + id, msg);
         }
+        if (Math.random() < 0.05) ctx.waitUntil(housekeeping(db).catch(() => {})); // a session can be all there is for hours
         return json({ sid, sidTok: await sidToken(env, sid) });
       }
       if (p === "/api/client/send") {

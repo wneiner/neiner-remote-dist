@@ -4588,15 +4588,16 @@ class FsLink {
         else if (st === "disconnected") { this.on("wait"); this.lost = setTimeout(() => live() && pc.connectionState !== "connected" && again("The connection dropped."), 5000); }
         else if (st === "connected") { clearTimeout(this.lost); if (this.dc) { if (this.up) this.on("up"); return; }
           const dc = (this.dc = pc.createDataChannel("fs", { ordered: true })); dc.binaryType = "arraybuffer"; dc.bufferedAmountLowThreshold = 128 << 10; this.ahead = 256 << 10; this.upN = this.upO = this.upT = 0;
-          dc.onopen = () => { if (!live()) return; this.note("open"); this.up = this.was = true; this.tries = 0; for (const [ok] of this.waits.splice(0)) ok(); this.on("up"); };
+          dc.onopen = () => { if (!live()) return; this.note("open"); this.up = this.was = true; this.ear?.abort(); // nothing more comes that way
+            this.tries = 0; for (const [ok] of this.waits.splice(0)) ok(); this.on("up"); };
           dc.onclose = () => again("The connection dropped.");
           dc.onmessage = (e) => { if (live()) safely("files", () => this.take(e.data)); };
         }
       };
-      const box = { sid, sidTok, after: 0 }; let end = now() + 10000, offer = false;
+      const box = { sid, sidTok, after: 0 }, ear = (this.ear = new AbortController()); let end = now() + 10000, offer = false;
       while (live() && !this.up) {
         if (now() > end) return again(offer ? `Couldn't find a network path to ${h.name}.` : `${h.name} didn't answer. It may be asleep, turned off, or offline.`);
-        const r = await hear(box);
+        const r = await hear(box, ear.signal);
         if (!live()) return;
         for (const { data: d } of r.msgs || []) {
           this.note("got " + d?.type); if (d?.type === "offer") { offer = true; end = now() + 20000; await pc.setRemoteDescription(d); lateCands(pc); await pc.setLocalDescription(await pc.createAnswer()); send({ type: "answer", sdp: pc.localDescription.sdp }).then(answered); }
@@ -4606,12 +4607,12 @@ class FsLink {
         if (!offer) await sleep(60);
       }
     } catch (e) {
-      if (!live() || e.code === "auth") return;
+      if (!live() || e.code === "auth" || this.ear?.signal.aborted) return;
       again(e.status === 409 ? `${h.name} is offline.` : e.code === "net" ? NET_MSG : e.message, e.status === 409 && !this.was);
     }
   }
   drop() {
-    clearTimeout(this.t); clearTimeout(this.lost); this.up = false; const pc = this.pc; this.pc = this.dc = null;
+    clearTimeout(this.t); clearTimeout(this.lost); this.ear?.abort(); this.up = false; const pc = this.pc; this.pc = this.dc = null;
     if (pc) { pc.onconnectionstatechange = pc.ondatachannel = pc.onicecandidate = null; try { pc.close(); } catch { /* gone */ } }
     const rs = [...this.reqs.values()]; this.reqs.clear(); for (const r of rs) r.no(Object.assign(new Error("The connection dropped."), { code: "gone" }));
   }

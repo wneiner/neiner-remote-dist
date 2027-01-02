@@ -129,5 +129,6 @@ var labMux = sync.OnceValue(func() func(*webrtc.SettingEngine) {
 			c.push(1, b[:n], a)
 		}
 	}()
-	return func(se *webrtc.SettingEngine) { se.SetICEUDPMux(webrtc.NewICEUDPMux(nil, c)) }
+	mux := webrtc.NewICEUDPMux(nil, c) // one for all: two would take each other's packets
+	return func(se *webrtc.SettingEngine) { se.SetICEUDPMux(mux) }
 })
