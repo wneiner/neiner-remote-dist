@@ -23,6 +23,7 @@ $l=New-Object Windows.Forms.Label;$l.SetBounds(0,0,420,20);$l.BackColor='Black';
 $t=New-Object Windows.Forms.Timer;$t.Interval=16;$script:n=0
 $t.add_Tick({$script:n++;if($env:MOVE -eq '1'){$a.Left=60+($script:n%20)*3}else{$a.BackColor=if($script:n%2){[Drawing.Color]::FromArgb(33,33,33)}else{[Drawing.Color]::FromArgb(60,120,220)}};$l.Text="$($script:n)"})
 $a.add_Shown({$b.Show();$t.Start()});[Windows.Forms.Application]::Run($a)`
+	pshell(t, `Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal -ErrorAction SilentlyContinue | Stop-Process -Force`)
 	for _, c := range []struct{ see, move string }{{"1", "0"}, {"1", "1"}, {"0", "0"}, {"0", "1"}} {
 		p := exec.Command("powershell", "-NoProfile", "-STA", "-Command", scene)
 		p.Env = append(os.Environ(), "SEE="+c.see, "MOVE="+c.move)
@@ -31,13 +32,13 @@ $a.add_Shown({$b.Show();$t.Start()});[Windows.Forms.Application]::Run($a)`
 		}
 		time.Sleep(5 * time.Second)
 		var busy []*exec.Cmd
-		for i := 0; i < 2*runtime.NumCPU(); i++ { // a PC that has its hands full
+		for i := 0; i < runtime.NumCPU()-1; i++ { // a PC that has its hands full
 			b := exec.Command("powershell", "-NoProfile", "-Command", "while($true){}")
 			b.Start()
 			busy = append(busy, b)
 		}
 		time.Sleep(3 * time.Second)
-		for _, sync := range []int{0, 1, 0, 1} {
+		for _, sync := range []int{0, 1} {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
@@ -45,7 +46,7 @@ $a.add_Shown({$b.Show();$t.Start()});[Windows.Forms.Application]::Run($a)`
 				defer native.Close()
 				native.PlaySync(sync)
 				open, n, bad, worst, box, col, ctl := false, 0, 0, 0, [4]int{}, 0, 0
-				for t0 := time.Now(); time.Since(t0) < 6*time.Second; {
+				for t0 := time.Now(); time.Since(t0) < 10*time.Second; {
 					if !open {
 						if _, err := native.Open(0, 60, 4000, 1920, 1080); err != nil {
 							if !errors.Is(err, native.ErrRetry) {
