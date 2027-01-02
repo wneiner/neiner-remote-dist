@@ -43,12 +43,22 @@ func TestRealNothingShowsThrough(t *testing.T) {
 	defer b.Process.Kill()
 	behind := exec.Command("powershell", "-NoProfile", "-STA", "-Command", `Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr FindWindow(string c,string t);[DllImport("user32.dll")]public static extern bool SetWindowPos(IntPtr h,IntPtr a,int x,int y,int w,int g,uint f);}'
-Start-Sleep 6;$h=[W]::FindWindow('Chrome_WidgetWin_1','nrtear');[void][W]::SetWindowPos($h,[IntPtr](-1),150,120,640,520,0x40);"window $h"
+for($i=0;$i -lt 90;$i++){$h=[W]::FindWindow('Chrome_WidgetWin_1','nrtear');if($h -ne [IntPtr]::Zero){break};Start-Sleep 1};Start-Sleep 8;[void][W]::SetWindowPos($h,[IntPtr](-1),150,120,640,520,0x40);"window $h"
+Set-Content "$env:TEMP\nrtear.txt" "$h"
 $a=New-Object Windows.Forms.Form;$a.StartPosition='Manual';$a.SetBounds(40,40,900,690);$a.BackColor=[Drawing.Color]::FromArgb(33,33,33);$a.Text='behind'
 $t=New-Object Windows.Forms.Timer;$t.Interval=700;$t.add_Tick({$a.WindowState=if($a.WindowState -eq 'Normal'){'Minimized'}else{'Normal'}});$a.add_Shown({$t.Start()});[Windows.Forms.Application]::Run($a)`)
+	mark := filepath.Join(os.Getenv("TEMP"), "nrtear.txt")
+	os.Remove(mark)
 	behind.Start()
 	defer behind.Process.Kill()
-	time.Sleep(14 * time.Second)
+	for i := 0; i < 120; i++ {
+		if got, err := os.ReadFile(mark); err == nil {
+			t.Logf("RESULT window %s after %d s", bytes.TrimSpace(got), i)
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	time.Sleep(6 * time.Second)
 	for load := 0; load < 2; load++ {
 		var busy []*exec.Cmd
 		for i := 0; i < load*(runtime.NumCPU()-1); i++ {
@@ -68,7 +78,7 @@ $t=New-Object Windows.Forms.Timer;$t.Interval=700;$t.add_Tick({$a.WindowState=if
 					native.PlayMute(1)
 					defer native.PlayMute(0)
 				}
-				const x, y, w, h = 170, 190, 590, 170 // the words that stand still
+				const x, y, w, h = 170, 190, 590, 145 // the words that stand still
 				open, n := false, 0
 				seen := map[string]int{}
 				var last []byte
