@@ -72,14 +72,13 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 		}
 		time.Sleep(3 * time.Second)
 		for mode := 0; mode < 12; mode++ {
-			off, hold := 1-mode%2, []int{0, 4, 12}[mode/2%3]
-			name := []string{"two looks", "one look"}[off]
+			off := 1 - mode%2
+			name := []string{"held back", "as it is"}[off]
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
 				runtime.LockOSThread()
 				defer native.Close()
-				native.PlaySync(hold)
 				native.PlaySpots(off)
 				defer native.PlaySpots(0)
 				const x, y, w, h = 170, 190, 590, 145 // the words that stand still
@@ -129,7 +128,7 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 				}
 				x3 := total[name]
 				total[name] = [3]int{x3[0] + bad, x3[1] + n, x3[2] + native.PlaySpots(off)}
-				t.Logf("RESULT load %d, held %d ms, %s: %d of %d pictures odd; %s", load, hold, name, bad, n, native.Status())
+				t.Logf("RESULT load %d, %s: %d of %d pictures odd; %s", load, name, bad, n, native.Status())
 			}()
 			<-done
 		}
