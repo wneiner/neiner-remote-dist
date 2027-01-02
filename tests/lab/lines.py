@@ -37,13 +37,21 @@ with sync_playwright() as p:
         ok(name+': the picture moves',c and seen>=fps and stood<=still,(seen,fps,stood,still)); ok('   the speed control finds what the line can do',aim>=least,(aim,least)); ok('   no storm of whole pictures',keys<=5,keys)
     if not only or only=='dead':
         app('40,0.01,20000,400,3',(1024,768)); g.wait_for_timeout(3000); g.evaluate("()=>{window.pc0=S.pc}")
+        g.evaluate('''()=>{window.sigs=[];const n=(...a)=>sigs.push([new Date().toISOString().slice(14,23),...a]),o=takeOffer,i=signal,c=onPcState;
+          takeOffer=(s)=>{n('offer in',String(offerNo(s)),S.pc?.connectionState,String(S.pc?.offerNo));const r=o(s);r.then(()=>n('taken'),(e)=>n('not taken',e));return r};
+          signal=(a,m)=>{n('out',m.type,m.no||'');return i(a,m)}; onPcState=(s)=>{n('state',s);return c(s)};
+          S.pc.addEventListener('iceconnectionstatechange',()=>n('ice',S.pc?.iceConnectionState))}''')
         for d in [float(x) for x in os.environ.get('DEADS','0.7 1.5 3 6 12').split()]:
-            open(DEAD,'w').close(); time.sleep(d); n=g.evaluate("[S.gen,WC.stat.painted]"); os.remove(DEAD); t=time.time(); b=until(g,f"S.connected&&WC.stat.painted>(S.gen==={n[0]}?{n[1]}:0)+3",25000); t=time.time()-t; same=g.evaluate("S.pc===pc0"); g.evaluate("()=>{pc0=S.pc}")
-            print(f'   dead for {d} s: back {t:.1f} s after it lives again, same session: {same}'); same or print('      why:',g.evaluate('JSON.stringify(Object.values(Log.all()).sort((a,b)=>b.start-a.start).slice(0,2).map(x=>x.ev))')[:1500],'\n'+''.join(open(D+'/out.log').readlines()[-45:])); ok(f'nothing gets through for {d} s: back soon, in the same session',b and t<4 and same,(t,same)); g.wait_for_timeout(8000)
+            g.evaluate('sigs.push([new Date().toISOString().slice(14,23),"== dead"])'); open(DEAD,'w').close(); time.sleep(d); g.evaluate('sigs.push([new Date().toISOString().slice(14,23),"== alive"])'); n=g.evaluate("[S.gen,WC.stat.painted]"); os.remove(DEAD); t=time.time(); b=until(g,f"S.connected&&WC.stat.painted>(S.gen==={n[0]}?{n[1]}:0)+3",25000); t=time.time()-t; same=g.evaluate("S.pc===pc0"); g.evaluate("()=>{pc0=S.pc}")
+            print(f'   dead for {d} s: back {t:.1f} s after it lives again, same session: {same}'); same or print('      why:',g.evaluate('JSON.stringify(Object.values(Log.all()).sort((a,b)=>b.start-a.start).slice(0,2).map(x=>x.ev))')[:1500],'\n'+open(D+'/agent.log').read()[-5000:],g.evaluate('sigs.map(x=>x.join(" ")).join("\\n")')); ok(f'nothing gets through for {d} s: back soon, in the same session',b and t<4 and same,(t,same)); g.wait_for_timeout(8000)
             if not(b and t<4 and same): print('\n'.join(l for l in open(D+'/out.log',errors='replace').read().split('\n')[-60:]))
     # a phone that goes on over another way while the old one falls silent: the PC goes along instead of hanging up
     if not only or only=='two':
-        os.environ['LABTWO']='1'; app('8,0,50000,800,1',(1024,768)); g.wait_for_timeout(3000); g.evaluate("()=>{window.pc0=S.pc}"); open('/tmp/lab_two','w').close(); g.wait_for_timeout(15000); n=g.evaluate("WC.stat.painted"); g.wait_for_timeout(27000); m=g.evaluate("WC.stat.painted")
+        os.environ['LABTWO']='1'; app('8,0,50000,800,1',(1024,768)); g.wait_for_timeout(3000); g.evaluate("()=>{window.pc0=S.pc}")
+        g.evaluate('''()=>{window.sigs=[];const n=(...a)=>sigs.push([new Date().toISOString().slice(14,23),...a]),o=takeOffer,i=signal,c=onPcState;
+          takeOffer=(s)=>{n('offer in',String(offerNo(s)),S.pc?.connectionState,String(S.pc?.offerNo));const r=o(s);r.then(()=>n('taken'),(e)=>n('not taken',e));return r};
+          signal=(a,m)=>{n('out',m.type,m.no||'');return i(a,m)}; onPcState=(s)=>{n('state',s);return c(s)};
+          S.pc.addEventListener('iceconnectionstatechange',()=>n('ice',S.pc?.iceConnectionState))}'''); open('/tmp/lab_two','w').close(); g.wait_for_timeout(15000); n=g.evaluate("WC.stat.painted"); g.wait_for_timeout(27000); m=g.evaluate("WC.stat.painted")
         ok('another way than the PC picked: nobody hangs up',g.evaluate("S.pc===pc0&&S.connected") and m-n>300,(m-n,g.evaluate("(Log.cur?.ev||[]).map(e=>e.m)"))); del os.environ['LABTWO']; os.remove('/tmp/lab_two')
     # the other way the picture can come: as a video, which is what Firefox on a phone gets
     if (not only or only=='video') and BROWSER!='firefox': # the one for tests has no H.264 there
