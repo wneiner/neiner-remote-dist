@@ -76,10 +76,10 @@ with sync_playwright() as p:
         import hashlib
         app('20,0.002,40000,900,2',(1024,768)); g.evaluate("disconnect()"); g.wait_for_timeout(1500); W=tempfile.mkdtemp(prefix='nr-'); big=os.urandom(60<<20); os.chmod(W,0o755); open(W+'/big.bin','wb').write(big); os.chmod(W+'/big.bin',0o644); g.evaluate('window.showSaveFilePicker=undefined')
         g.evaluate(f"Drive.open({H})"); until(g,"Drive.link?.up",20000); g.evaluate("p=>Drive.go(p)",W); until(g,"Drive.shown.length>0",15000)
-        for d in (3,8):
+        for d in [float(x) for x in os.environ.get('QUIET','3 8').split()]:
             with g.expect_download(timeout=90000) as dl:
-                g.evaluate("Drive.get([Drive.shown.find(e=>e.n==='big.bin')])"); until(g,"DX.all.at(-1).got>4e6",20000); open(DEAD,'w').close(); time.sleep(d); n=g.evaluate("DX.all.at(-1).got"); os.remove(DEAD); t=time.time(); b=until(g,f"DX.all.at(-1).got>{n}+2e6",40000); t=time.time()-t
-            whole=hashlib.sha256(open(dl.value.path(),'rb').read()).digest()==hashlib.sha256(big).digest(); print(f'   files, dead for {d} s: goes on {t:.1f} s after it lives again, whole: {whole}'); ok(f'a download goes on after {d} s of silence, and is whole',b and t<6 and whole,(t,whole))
+                g.evaluate("()=>{DX.all=[];Drive.get([Drive.shown.find(e=>e.n==='big.bin')])}"); until(g,"DX.all.at(-1)?.got>4e6",20000); open(DEAD,'w').close(); time.sleep(d); n=g.evaluate("DX.all.at(-1).got"); os.remove(DEAD); t=time.time(); b=until(g,f"DX.all.at(-1).got>{n}+2e6",40000); t=time.time()-t
+            whole=hashlib.sha256(open(dl.value.path(),'rb').read()).digest()==hashlib.sha256(big).digest(); print(f'   files, dead for {d} s: goes on {t:.1f} s after it lives again, whole: {whole}'); t<6 or print('      '+g.evaluate("Drive.link.hist.slice(-16).join('\\n      ')+'\\n      now '+Math.round(performance.now())+' '+JSON.stringify(DX.all.map(t=>[t.st,t.got,t.size]))"),'\n',open(D+'/agent.log').read()[-2500:]); ok(f'a download goes on after {d} s of silence, and is whole',b and t<6 and whole,(t,whole))
             g.wait_for_timeout(4000)
     ok('no script errors',not errs(g),errs(g)); proc.terminate(); proc.wait(10); L=open(D+'/out.log').read(); ok('no crash','panic' not in L and 'fatal error' not in L,L[-1500:])
 done()
