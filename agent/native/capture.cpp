@@ -1573,7 +1573,6 @@ static void note_changes(const DXGI_OUTDUPL_FRAME_INFO& fi, LONGLONG now) {
 // changing anyway (scrolling, a video) and windows that are being moved.
 static const int SPOT_W = 64, SPOT_H = 8;            // in dots
 static const int SPOT_WIDE = 3;                      // so many changed spots side by side are wide
-static const LONGLONG SPOT_WAIT = 40 * 10000LL;      // how long to wait for the next picture
 static const LONGLONG SPOT_FREE = 300 * 10000LL;     // how long what moves goes through at once
 static std::atomic<int> g_spotOff{0};                // for the tests
 static std::atomic<long long> g_spotCaught{0}, g_spotHolds{0};
@@ -1733,8 +1732,11 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
 }
 
 // No next picture came: then what is held back is how the screen looks now.
+// Plain bars wait longer, as the strips come just when Windows is stuck for a moment. What follows
+// on something the viewer did (a row lights up, a page turns) has to feel immediate.
+static LONGLONG held_wait(LONGLONG now) { return (now - g_kick.load() < 3000000LL ? 25 : S.heldPlain ? 250 : 40) * HNS_PER_MS; }
 static bool held_due(LONGLONG now) {
-    if (!S.heldAt || now - S.heldAt < SPOT_WAIT * (S.heldPlain ? 2 : 1) || !S.look || S.seen.empty()) return false;
+    if (!S.heldAt || now - S.heldAt < held_wait(now) || !S.look || S.seen.empty()) return false;
     S.heldAt = 0;
     D3D11_MAPPED_SUBRESOURCE m{};
     if (FAILED(S.ctx->Map(S.look, 0, D3D11_MAP_READ, 0, &m))) { S.seen.clear(); return false; }
@@ -1866,7 +1868,7 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
         if (waitMs < timeout_ms) timeout_ms = (int)waitMs;
     }
     if (S.heldAt) {
-        LONGLONG w = (S.heldAt + SPOT_WAIT * (S.heldPlain ? 2 : 1) - now + HNS_PER_MS - 1) / HNS_PER_MS;
+        LONGLONG w = (S.heldAt + held_wait(now) - now + HNS_PER_MS - 1) / HNS_PER_MS;
         if (w < timeout_ms) timeout_ms = (int)w;
     }
     if (timeout_ms < 0) timeout_ms = 0;
