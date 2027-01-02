@@ -2641,7 +2641,8 @@ function startReofferListen() {
   let since = now();
   const look = () => {
     if (!alive() || S.pc?.connectionState !== "disconnected") return;
-    if (now() - since > 6500 && navigator.onLine && !Xfer.cur) autoRetry("The connection dropped.");
+    // Firefox says disconnected after one lost check, with the picture still running: silence counts from the last word heard.
+    if (now() - Math.max(since, S.pongAt) > 6500 && navigator.onLine && !Xfer.cur) autoRetry("The connection dropped.");
     else S.discT = setTimeout(look, 500);
   };
   clearTimeout(S.discT); S.discT = setTimeout(look, 6600);
