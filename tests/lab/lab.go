@@ -29,6 +29,7 @@ type badConn struct {
 	loss, kbps float64
 	limit      int
 	second     sync.Map
+	toOld      sync.Map // the checks sent to the old way: these get no answer, those to the new one do
 }
 
 func (c *badConn) push(d int, b []byte, a net.Addr) {
@@ -70,6 +71,8 @@ func (c *badConn) WriteTo(b []byte, a net.Addr) (int, error) {
 	if labTwo {
 		if v, ok := c.second.Load(a.String()); ok {
 			a = v.(net.Addr)
+		} else if len(b) >= 20 && b[0] == 0 && b[1] == 1 {
+			c.toOld.Store(string(b[8:20]), true)
 		}
 	}
 	c.push(0, b, a)
@@ -81,8 +84,10 @@ func (c *badConn) ReadFrom(b []byte) (int, net.Addr, error) {
 		return 0, nil, net.ErrClosed
 	}
 	if _, err := os.Stat("/tmp/lab_two"); labTwo && err == nil {
-		if len(p.b) > 1 && p.b[0] == 1 && p.b[1] == 1 { // the answer to a check
-			return c.ReadFrom(b)
+		if len(p.b) >= 20 && p.b[0] == 1 && p.b[1] == 1 { // the answer to a check
+			if _, old := c.toOld.Load(string(p.b[8:20])); old {
+				return c.ReadFrom(b)
+			}
 		}
 		if u, ok := p.a.(*net.UDPAddr); ok {
 			to := &net.UDPAddr{IP: u.IP, Port: u.Port + twoUp}
