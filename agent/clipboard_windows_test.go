@@ -179,7 +179,7 @@ func TestRealClipboardOldAndTwice(t *testing.T) {
 	got := make(chan string, 20)
 	var on atomic.Bool
 	defer on.Store(false)
-	NewClipboard(on.Load, func() bool { return true },
+	cb := NewClipboard(on.Load, func() bool { return true },
 		func(s string, old bool) { got <- fmt.Sprint(s, " ", old) },
 		func(_ []byte, w, h int, old bool) { got <- fmt.Sprint(w, "x", h, " ", old) },
 		func(l []string, old bool) { got <- fmt.Sprint(l, " ", old) })
@@ -209,6 +209,7 @@ func TestRealClipboardOldAndTwice(t *testing.T) {
 		{``, true, "[gone true]"},
 	} {
 		on.Store(c.on)
+		cb.Look()
 		if c.script != "" {
 			time.Sleep(400 * time.Millisecond)
 			pshell(t, c.script)
