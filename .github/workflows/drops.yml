@@ -1,0 +1,25 @@
+name: drops
+# Many short line drops in a row, on a machine that is kept busy: [drops] in a commit message.
+on: { push: { branches: ['test/**'] } }
+permissions: { contents: read }
+jobs:
+  drops:
+    if: "contains(github.event.head_commit.message, '[drops]')"
+    strategy: { fail-fast: false, matrix: { browser: [firefox, chrome], n: [1, 2, 3, 4] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.24', cache-dependency-path: linux/go.sum }
+      - run: command -v nasm || { sudo apt-get update -q && sudo apt-get install -yq nasm; }
+      - run: |
+          pip install -q playwright pillow --break-system-packages || pip install -q playwright pillow; python3 -m playwright install --with-deps ${{ matrix.browser == 'firefox' && 'firefox' || 'chromium' }} | tail -1
+          bash tests/lab/build.sh /tmp/lab-app
+          (cd tests/web; npm install --no-audit --no-fund --silent; nohup node srv.mjs >/tmp/srv.log 2>&1 &)
+          for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:8790/ && break; sleep .5; done
+          for i in $(seq $(( ${{ matrix.n }} + 1 ))); do timeout 1200 sh -c 'while :; do :; done' & done
+          bad=0; for i in 1 2 3; do ONLY=dead DEADS="3 3 2 3 4 1.5 3 5 3 2.5" NR_BIN=/tmp/lab-app python3 -u tests/lab/lines.py || bad=1; done; exit $bad
+        env: { BROWSER: "${{ matrix.browser }}" }

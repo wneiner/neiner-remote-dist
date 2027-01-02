@@ -37,9 +37,9 @@ with sync_playwright() as p:
         ok(name+': the picture moves',c and seen>=fps and stood<=still,(seen,fps,stood,still)); ok('   the speed control finds what the line can do',aim>=least,(aim,least)); ok('   no storm of whole pictures',keys<=5,keys)
     if not only or only=='dead':
         app('40,0.01,20000,400,3',(1024,768)); g.wait_for_timeout(3000); g.evaluate("()=>{window.pc0=S.pc}")
-        for d in (0.7,1.5,3,6,12):
-            open(DEAD,'w').close(); time.sleep(d); n=g.evaluate("WC.stat.painted"); os.remove(DEAD); t=time.time(); b=until(g,f"S.connected&&WC.stat.painted>{n}+3",25000); t=time.time()-t; same=g.evaluate("S.pc===pc0"); g.evaluate("()=>{pc0=S.pc}")
-            print(f'   dead for {d} s: back {t:.1f} s after it lives again, same session: {same}'); ok(f'nothing gets through for {d} s: back soon, in the same session',b and t<4 and same,(t,same)); g.wait_for_timeout(8000)
+        for d in [float(x) for x in os.environ.get('DEADS','0.7 1.5 3 6 12').split()]:
+            open(DEAD,'w').close(); time.sleep(d); n=g.evaluate("[S.gen,WC.stat.painted]"); os.remove(DEAD); t=time.time(); b=until(g,f"S.connected&&WC.stat.painted>(S.gen==={n[0]}?{n[1]}:0)+3",25000); t=time.time()-t; same=g.evaluate("S.pc===pc0"); g.evaluate("()=>{pc0=S.pc}")
+            print(f'   dead for {d} s: back {t:.1f} s after it lives again, same session: {same}'); same or print('      why:',g.evaluate('JSON.stringify(Object.values(Log.all()).sort((a,b)=>b.start-a.start).slice(0,2).map(x=>x.ev))')[:1500],'\n'+''.join(open(D+'/out.log').readlines()[-45:])); ok(f'nothing gets through for {d} s: back soon, in the same session',b and t<4 and same,(t,same)); g.wait_for_timeout(8000)
             if not(b and t<4 and same): print('\n'.join(l for l in open(D+'/out.log',errors='replace').read().split('\n')[-60:]))
     # a phone that goes on over another way while the old one falls silent: the PC goes along instead of hanging up
     if not only or only=='two':
