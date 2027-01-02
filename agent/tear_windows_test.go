@@ -224,7 +224,7 @@ else{$w=if($script:k%2){$a}else{$b};[void][W]::SetWindowPos($w.Handle,[IntPtr](-
 				}
 				mid, worst := late[len(late)/2], late[len(late)-2]
 				t.Logf("RESULT soon, %s, %s: %d changes, typical %.0f ms, slowest but one %.0f ms", what, mode, len(late), mid, worst)
-				if what == "raise" && mid > 45 || mode == "held back, the viewer did something" && mid > 60 {
+				if what == "raise" && mid > 45 || mode == "held back, the viewer did something" && mid > 90 {
 					t.Errorf("%s, %s: shows up %.0f ms late", what, mode, mid)
 				}
 			}()

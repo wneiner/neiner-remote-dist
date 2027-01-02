@@ -926,7 +926,7 @@ body:has(#drive[open]) #toast{bottom:calc(152px + var(--sab));top:auto}
 
 <script>
 "use strict";
-const VERSION = "0.6.6", NONCE = document.currentScript.nonce;
+const VERSION = "0.6.7", NONCE = document.currentScript.nonce;
 const $ = (id) => document.getElementById(id);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -2540,7 +2540,7 @@ async function connectNow() {
   pc.onicecandidate = (e) => { if (e.candidate) sigReady.then(() => { if (alive()) signal(sid, { type: "cand", c: e.candidate.toJSON() }); }); };
   pc.onconnectionstatechange = () => { if (alive()) onPcState(pc.connectionState); };
 
-  const ac = new AbortController(); S.pollAbort = ac;
+  const box = S.box = { sid, sidTok, after: 0 }, ac = new AbortController(); S.pollAbort = ac;
   const deadline = Date.now() + 10000;
   let offer = null, missed = 0;
   try {
@@ -2549,7 +2549,7 @@ async function connectNow() {
       if (left <= 0) break;
       const t = setTimeout(() => ac.abort(), left);
       let res;
-      try { res = await api("/api/client/poll", { sid, sidTok }, ac.signal); }
+      try { res = await hear(box, ac.signal); }
       catch (e) { if (e.code !== "net" || !alive() || ++missed > 3) throw e; await sleep(400); continue; }
       finally { clearTimeout(t); }
       for (const m of res.msgs || []) {
@@ -2580,7 +2580,7 @@ async function connectNow() {
   const ac2 = new AbortController(); S.pollAbort = ac2;
   while (alive() && !S.connected) {
     let res;
-    try { res = await api("/api/client/poll", { sid, sidTok }, ac2.signal); } catch { return; }
+    try { res = await hear(box, ac2.signal); } catch { return; }
     if (!alive()) return;
     for (const m of res.msgs || []) {
       if (m.data?.type === "cand") lateCand(pc, m.data);
@@ -2588,6 +2588,9 @@ async function connectNow() {
     }
   }
 }
+// What the PC has sent through the server. It stays there until the next question says it has arrived: an answer to a question
+// nobody waits for any more is lost, and with it went the new way after a dropped line.
+async function hear(box, signal) { const r = await api("/api/client/poll", box, signal); if (signal?.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" }); if (r.at > box.after) box.after = r.at; return r; }
 // The PC sends its offer as soon as it can and the slower ways to reach it afterwards.
 // They may even overtake the offer, so they wait until it's in.
 function lateCand(pc, m) {
@@ -2644,7 +2647,7 @@ function startReofferListen() {
     try {
       while (alive() && S.pc && (S.pc.connectionState !== "connected" || Mend.on) && S.pc.connectionState !== "closed") {
         let res;
-        try { res = await api("/api/client/poll", { sid: S.sid, sidTok: S.sidTok }, ac.signal); }
+        try { res = await hear(S.box, ac.signal); }
         catch (e) { if (!alive() || e.code === "auth") break; since = now(); await sleep(1000); continue; } // this device is offline for a moment: keep listening
         if (!alive() || !S.pc) break;
         for (const m of res.msgs || []) {
@@ -4590,10 +4593,10 @@ class FsLink {
           dc.onmessage = (e) => { if (live()) safely("files", () => this.take(e.data)); };
         }
       };
-      let end = now() + 10000, offer = false;
+      const box = { sid, sidTok, after: 0 }; let end = now() + 10000, offer = false;
       while (live() && !this.up) {
         if (now() > end) return again(offer ? `Couldn't find a network path to ${h.name}.` : `${h.name} didn't answer. It may be asleep, turned off, or offline.`);
-        const r = await api("/api/client/poll", { sid, sidTok });
+        const r = await hear(box);
         if (!live()) return;
         for (const { data: d } of r.msgs || []) {
           this.note("got " + d?.type); if (d?.type === "offer") { offer = true; end = now() + 20000; await pc.setRemoteDescription(d); lateCands(pc); await pc.setLocalDescription(await pc.createAnswer()); send({ type: "answer", sdp: pc.localDescription.sdp }).then(answered); }

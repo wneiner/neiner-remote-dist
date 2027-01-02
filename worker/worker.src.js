@@ -500,6 +500,16 @@ async function take(db, box, wait, every, soon = every) {
   return [];
 }
 
+async function look(db, box, after, wait, every, soon) {
+  const end = Date.now() + wait, q = db.prepare("SELECT id, body, created FROM msgs WHERE box = ?1 AND id > ?2 ORDER BY id LIMIT 50").bind(box, after);
+  for (let i = 0; i < 40; i++) {
+    const { results } = await q.all();
+    if (results.length || Date.now() + soon > end) return results;
+    await sleep(soon); soon = Math.min(every, soon * 1.35);
+  }
+  return [];
+}
+
 // PCs that can wake h: on now, new enough to know how, and behind the same internet connection
 // (same address, or the same /64 for IPv6).
 const net64 = (ip) => ip.includes(":") ? ip.replace(/::.*/, "").split(":").slice(0, 4).join(":") : ip;
@@ -964,7 +974,12 @@ async function route(req, env, ctx) {
       }
       if (p === "/api/client/poll") {
         if (!safeEqual(String(body.sidTok || ""), await sidToken(env, String(body.sid || "")))) return json({ error: "bad session" }, 403);
-        return json({ msgs: await take(db, "client:" + body.sid, 8000, 800, 120) });
+        // A page that stops listening can leave a request behind that still waits here. It must not take what the next one is
+        // waiting for, so pages say what they have (after) and nothing is gone by being read. The sweep clears up.
+        const box = "client:" + body.sid;
+        if (!Number.isSafeInteger(body.after)) return json({ msgs: await take(db, box, 8000, 800, 120) }); // a page from before 0.6.7
+        const rows = await look(db, box, body.after, 8000, 800, 120);
+        return json({ msgs: claimed(rows), at: rows.reduce((m, r) => Math.max(m, r.id), body.after) });
       }
       if (p === "/api/hosts/forget") {
         const id = String(body.id || "");

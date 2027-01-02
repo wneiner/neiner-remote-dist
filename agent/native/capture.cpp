@@ -1727,7 +1727,7 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
 // No next picture came: then what is held back is how the screen looks now.
 // Plain bars wait longer, as the strips come just when Windows is stuck for a moment. What follows
 // on something the viewer did (a row lights up, a page turns) has to feel immediate.
-static LONGLONG held_wait(LONGLONG now) { return (now - g_kick.load() < 3000000LL ? 25 : S.heldPlain ? 400 : 40) * HNS_PER_MS; }
+static LONGLONG held_wait(LONGLONG now) { return (now - g_kick.load() < 3000000LL ? 25 : S.heldPlain ? 250 : 40) * HNS_PER_MS; }
 static bool held_due(LONGLONG now) {
     if (!S.heldAt || now - S.heldAt < held_wait(now) || !S.look || S.seen.empty()) return false;
     S.heldAt = 0;
