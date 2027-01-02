@@ -84,7 +84,8 @@ static struct State {
     ID3D11Texture2D* look = nullptr;                 // see steady_copy
     std::vector<uint8_t> held;                       // spots whose change waits for the next picture
     LONGLONG heldAt = 0;                             // since when, 0 = none
-    RECT freeArea{}; LONGLONG freeUntil = 0;
+    std::vector<LONGLONG> moved;                     // when something wide last moved in each square of 64 dots
+    std::vector<uint32_t> movedNow;
     std::vector<uint8_t> seen;                       // the picture as it was last taken, same as bgra
     std::vector<uint32_t> spots;
     bool secure = false;                             // opened on a desktop other than Default
@@ -1023,7 +1024,7 @@ static void release_video() {
     SafeRelease(S.inView);
     SafeRelease(S.bgra);
     SafeRelease(S.look);
-    S.seen.clear(); S.held.clear(); S.heldAt = S.freeUntil = 0;
+    S.seen.clear(); S.held.clear(); S.heldAt = 0;
     SafeRelease(S.tileTex);
     S.tcols = S.trows = 0; S.tileAt.clear(); S.tileSent.clear(); S.tileStale.clear();
     SafeRelease(S.vp);
@@ -1608,6 +1609,7 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
     const uint8_t* px = (const uint8_t*)m.pData;
     if (S.seen.empty()) {
         S.seen.resize(pitch * H); S.held.assign((size_t)cols * ((H + SPOT_H - 1) / SPOT_H), 0); S.heldAt = 0;
+        S.moved.assign((size_t)cols * ((H + SPOT_W - 1) / SPOT_W), 0);
         for (int y = 0; y < H; y++) memcpy(&S.seen[y * pitch], px + (size_t)y * m.RowPitch, pitch);
         S.ctx->Unmap(S.look, 0);
         S.ctx->UpdateSubresource(S.bgra, 0, nullptr, S.seen.data(), (UINT)pitch, 0);
@@ -1616,18 +1618,14 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
     }
     S.spots.clear();
     bool off = g_spotOff.load() != 0;
-    bool moving = now < S.freeUntil;
-    const RECT area = S.freeArea;                     // where something is known to be moving, in spots
-    auto within = [](const RECT& q, int c, int r) { return c >= q.left && c < q.right && r >= q.top && r < q.bottom; };
-    auto widen = [](RECT& q, int c, int r, int by) {
-        RECT n{c - by, r - by * SPOT_W / SPOT_H, c + 1 + by, r + 1 + by * SPOT_W / SPOT_H};
-        if (q.right <= q.left) { q = n; return; }
-        if (n.left < q.left) q.left = n.left;
-        if (n.top < q.top) q.top = n.top;
-        if (n.right > q.right) q.right = n.right;
-        if (n.bottom > q.bottom) q.bottom = n.bottom;
+    const int down = SPOT_W / SPOT_H, rows = (H + SPOT_W - 1) / SPOT_W;
+    auto near = [&](int c, int r) {                   // has anything wide been moving next to this spot?
+        for (int j = r / down - 1; j <= r / down + 1; j++) for (int i = c - 1; i <= c + 1; i++)
+            if (i >= 0 && j >= 0 && i < cols && j < rows && S.moved[(size_t)j * cols + i] > now - SPOT_FREE) return true;
+        return false;
     };
-    RECT hold{}, moved{};
+    std::vector<uint32_t>& moved = S.movedNow; moved.clear();
+    RECT hold{W, H, 0, 0};
     for (int y = 0, r = 0; y < H; y += SPOT_H, r++) {
         int h = H - y < SPOT_H ? H - y : SPOT_H;
         uint8_t* held = &S.held[(size_t)r * cols];
@@ -1643,23 +1641,32 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
             int x = c * SPOT_W;
             if (c < cols && !same(x, W - x < SPOT_W ? W - x : SPOT_W)) continue;
             if (c < cols && held[c]) { held[c] = 0; g_spotCaught++; }
-            bool wide = c - from >= SPOT_WIDE;
+            int len = c - from, free = 0;
+            bool wide = len >= SPOT_WIDE;
+            if (wide && !off) for (int k = from; k < c; k++) if (held[k] || near(k, r)) free++;
+            bool pass = !wide || off || free * 2 >= len;
             for (int k = from; k < c; k++) {
-                if (wide && (held[k] || (moving && within(area, k, r)))) widen(moved, k, r, 2);
-                else if (wide && !off) widen(hold, k, r, 0);
-                S.spots.push_back(((uint32_t)y << 16) | (uint32_t)(k * SPOT_W) | (held[k] ? 1u : 0u));
+                bool go = pass || held[k];
+                if (wide && go) moved.push_back((uint32_t)(r / down * cols + k));
+                if (!go) {
+                    if (k < hold.left) hold.left = k;
+                    if (k >= hold.right) hold.right = k + 1;
+                    if (r < hold.top) hold.top = r;
+                    if (r >= hold.bottom) hold.bottom = r + 1;
+                }
+                S.spots.push_back(((uint32_t)y << 16) | (uint32_t)(k * SPOT_W) | (held[k] || (wide && go) ? 1u : 0u));
                 held[k] = 0;
             }
             from = c + 1;
         }
     }
-    if (moved.right > moved.left) { S.freeArea = moved; S.freeUntil = now + SPOT_FREE; }
+    for (uint32_t i : moved) S.moved[i] = now;
     S.heldAt = 0;                                     // what was held before has been decided just now
     if (hold.right > hold.left) {                     // hold everything new in there, so that it comes in one piece
         size_t n = 0;
         for (uint32_t s : S.spots) {
             int c = (int)((s & 0xfffe) / SPOT_W), r = (int)(s >> 16) / SPOT_H;
-            if (!(s & 1) && within(hold, c, r) && !(moving && within(area, c, r))) { S.held[(size_t)r * cols + c] = 1; S.heldAt = now; }
+            if (!(s & 1) && c >= hold.left && c < hold.right && r >= hold.top && r < hold.bottom) { S.held[(size_t)r * cols + c] = 1; S.heldAt = now; }
             else S.spots[n++] = s;
         }
         S.spots.resize(n);
