@@ -1593,13 +1593,13 @@ static std::vector<Pane> g_panes;
 static void look_at_panes(LONGLONG now) {
     std::vector<Pane> v; v.reserve(64);
     EnumWindows(one_pane, (LPARAM)&v);
-    size_t last = 0;                                  // a window that is further front than before counts as moved
-    for (auto& n : v) {
-        n.since = now;
-        for (size_t i = 0; i < g_panes.size(); i++) if (g_panes[i].w == n.w) {
-            if (EqualRect(&g_panes[i].r, &n.r) && i >= last) { n.since = g_panes[i].since; last = i; }
-            break;
-        }
+    std::vector<size_t> was(v.size(), SIZE_MAX);
+    for (size_t k = 0; k < v.size(); k++) for (size_t i = 0; i < g_panes.size(); i++) if (g_panes[i].w == v[k].w) { was[k] = i; break; }
+    size_t behind = SIZE_MAX;                         // the frontmost place any of the windows further back had before
+    for (size_t k = v.size(); k-- > 0;) {             // one that came forward over another counts as moved
+        bool stays = was[k] != SIZE_MAX && was[k] < behind && EqualRect(&g_panes[was[k]].r, &v[k].r);
+        v[k].since = stays ? g_panes[was[k]].since : now;
+        if (was[k] < behind) behind = was[k];
     }
     g_panes.swap(v);
 }
@@ -1657,6 +1657,7 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
     S.spots.clear();
     bool off = g_spotOff.load() != 0;
     bool looked = false;
+    const bool acted = now - g_kick.load() < 3000000LL;   // what follows on something the viewer did shows up sooner
     RECT hold{W, H, 0, 0};
     for (int y = 0, r = 0; y < H; y += SPOT_H, r++) {
         int h = H - y < SPOT_H ? H - y : SPOT_H;
@@ -1686,7 +1687,7 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
                 if (wide) for (int k = a; k < e; k++) if (held[k] || moved[k] > now - SPOT_FREE) free++;   // it has been changing just now
                 bool pass = !wide || free * 2 >= e - a;
                 for (int k = a; k < e; k++) {
-                    bool again = held[k] == 1 && S.heldPlain;   // plain bars have to be there once more
+                    bool again = held[k] == 1 && S.heldPlain && !acted;   // plain bars have to be there once more
                     bool go = !again && (pass || held[k]);
                     if (wide && go) moved[k] = now;
                     if (!go) {

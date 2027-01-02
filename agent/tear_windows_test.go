@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"syscall"
 	"testing"
 	"time"
 
@@ -159,5 +161,76 @@ $u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;f
 		t.Log("RESULT another window was in front, this run says nothing")
 	} else if is[0]*1000 > is[1]*3 {
 		t.Errorf("%d of %d pictures had something showing through", is[0], is[1])
+	}
+}
+
+// How much later does something show up because wide changes are held back? Looks at one dot, on the screen itself and in our picture.
+func TestStripsShowSoon(t *testing.T) {
+	if os.Getenv("REAL_STRIPS") == "" {
+		t.Skip("REAL_STRIPS isn't set")
+	}
+	u, g := syscall.NewLazyDLL("user32.dll"), syscall.NewLazyDLL("gdi32.dll")
+	getDC, getPixel := u.NewProc("GetDC"), g.NewProc("GetPixel")
+	pshell(t, `Get-Process WWAHost, UserOOBEBroker, wsl, WindowsTerminal, OpenConsole -ErrorAction SilentlyContinue | Stop-Process -Force; (New-Object -ComObject WScript.Shell).SendKeys('{ESC}')`)
+	for _, what := range []string{"page", "raise"} {
+		c := exec.Command("powershell", "-NoProfile", "-STA", "-Command", `Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll")]public static extern bool SetWindowPos(IntPtr h,IntPtr a,int x,int y,int w,int g,uint f);}'
+function F($c,$n){$f=New-Object Windows.Forms.Form;$f.StartPosition='Manual';$f.SetBounds(100,100,700,500);$f.BackColor=$c;$f.Text=$n;$f.ShowInTaskbar=$false;$f.Show();$f}
+$a=F ([Drawing.Color]::FromArgb(200,40,40)) 'a';$b=F ([Drawing.Color]::FromArgb(40,40,200)) 'b';$k=0
+[void][W]::SetWindowPos($a.Handle,[IntPtr](-1),0,0,0,0,0x13);[void][W]::SetWindowPos($b.Handle,[IntPtr](-1),0,0,0,0,0x13)
+$t=New-Object Windows.Forms.Timer;$t.Interval=900;$t.add_Tick({$script:k++
+if('`+what+`' -eq 'page'){$b.BackColor=if($script:k%2){[Drawing.Color]::FromArgb(200,40,40)}else{[Drawing.Color]::FromArgb(40,40,200)}}
+else{$w=if($script:k%2){$a}else{$b};[void][W]::SetWindowPos($w.Handle,[IntPtr](-1),0,0,0,0,0x13)}});$t.Start();[Windows.Forms.Application]::Run()`)
+		c.Start()
+		time.Sleep(8 * time.Second)
+		for _, mode := range []string{"as it is", "held back", "held back, the viewer did something"} {
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				runtime.LockOSThread()
+				defer native.Close()
+				if mode == "as it is" {
+					native.PlaySpots(1)
+				}
+				defer native.PlaySpots(0)
+				if _, err := native.Open(0, 60, 4000, 1920, 1080); err != nil {
+					t.Error(err)
+					return
+				}
+				dc, _, _ := getDC.Call(0)
+				red := func(r, b int) bool { return r > b }
+				real := func() bool { v, _, _ := getPixel.Call(dc, 420, 380); return red(int(v&255), int(v>>16&255)) }
+				var late []float64
+				was, at, waiting := real(), time.Now(), false
+				for t0 := time.Now(); time.Since(t0) < 20*time.Second; {
+					if r := real(); r != was {
+						was, at, waiting = r, time.Now(), true
+						if mode != "as it is" && mode != "held back" {
+							native.Kick()
+						}
+					}
+					if _, _, err := native.Frame(2); err != nil {
+						t.Log(err)
+						return
+					}
+					if p := native.Region(420, 380, 1, 1); waiting && p != nil && red(int(p[2]), int(p[0])) == was {
+						late, waiting = append(late, float64(time.Since(at).Microseconds())/1000), false
+					}
+				}
+				sort.Float64s(late)
+				if len(late) < 10 {
+					t.Errorf("RESULT soon, %s, %s: only %d changes seen", what, mode, len(late))
+					return
+				}
+				mid, worst := late[len(late)/2], late[len(late)-2]
+				t.Logf("RESULT soon, %s, %s: %d changes, typical %.0f ms, slowest but one %.0f ms", what, mode, len(late), mid, worst)
+				if what == "raise" && mid > 45 || mode == "held back, the viewer did something" && mid > 60 {
+					t.Errorf("%s, %s: shows up %.0f ms late", what, mode, mid)
+				}
+			}()
+			<-done
+		}
+		c.Process.Kill()
+		c.Wait()
 	}
 }
