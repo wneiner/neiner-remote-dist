@@ -83,6 +83,7 @@ static struct State {
     std::vector<uint8_t> cpuNv12;
     ID3D11Texture2D* look = nullptr;                 // see steady_copy
     std::vector<uint8_t> held;                       // spots whose change waits for the next picture
+    bool heldPlain = false;                          // and nearly all of it is of a single color
     LONGLONG heldAt = 0;                             // since when, 0 = none
     std::vector<LONGLONG> moved;                     // when each spot last was part of a wide change
     std::vector<uint8_t> seen;                       // the picture as it was last taken, same as bgra
@@ -1626,6 +1627,14 @@ static LONGLONG take_spots(const D3D11_MAPPED_SUBRESOURCE& m, LONGLONG now) {
     return changed;
 }
 
+// Whether the middle line of a spot has a single color.
+static bool one_color(const uint8_t* px, UINT pitch, int x, int y) {
+    int i = y + SPOT_H / 2 < S.texH ? y + SPOT_H / 2 : S.texH - 1, w = S.texW - x < SPOT_W ? S.texW - x : SPOT_W;
+    const uint32_t* q = (const uint32_t*)(px + (size_t)i * pitch) + x;
+    for (int k = 1; k < w; k++) if (q[k] != q[0]) return false;
+    return true;
+}
+
 // Brings S.bgra and S.seen up to date. Returns how many dots changed, or -1 if it can't be done this way.
 static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
     const int W = S.texW, H = S.texH, cols = (W + SPOT_W - 1) / SPOT_W; const size_t pitch = (size_t)W * 4;
@@ -1679,7 +1688,8 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
                 if (wide) for (int k = a; k < e; k++) if (held[k] || moved[k] > now - SPOT_FREE) free++;   // it has been changing just now
                 bool pass = !wide || free * 2 >= e - a;
                 for (int k = a; k < e; k++) {
-                    bool go = pass || held[k];
+                    bool again = held[k] == 1 && S.heldPlain;   // plain bars have to be there once more
+                    bool go = !again && (pass || held[k]);
                     if (wide && go) moved[k] = now;
                     if (!go) {
                         if (k < hold.left) hold.left = k;
@@ -1687,25 +1697,29 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
                         if (r < hold.top) hold.top = r;
                         if (r >= hold.bottom) hold.bottom = r + 1;
                     }
-                    S.spots.push_back(((uint32_t)y << 16) | (uint32_t)(k * SPOT_W) | (held[k] || pass ? 1u : 0u));
+                    S.spots.push_back(((uint32_t)y << 16) | (uint32_t)(k * SPOT_W) | (go ? 1u : 0u) | (again ? 2u : 0u));
                     held[k] = 0;
                 }
             }
             from = c + 1;
         }
     }
-    S.heldAt = 0;                                     // what was held before has been decided just now
+    LONGLONG since = S.heldAt; S.heldAt = 0;
     if (hold.right > hold.left) {                     // hold everything new in there, so that it comes in one piece
-        size_t n = 0;
+        size_t n = 0, plain = 0, all = 0;
         for (uint32_t s : S.spots) {
-            int c = (int)((s & 0xfffe) / SPOT_W), r = (int)(s >> 16) / SPOT_H;
-            if (!(s & 1) && c >= hold.left && c < hold.right && r >= hold.top && r < hold.bottom) { S.held[(size_t)r * cols + c] = 1; S.heldAt = now; }
-            else S.spots[n++] = s;
+            int c = (int)((s & 0xffc0) / SPOT_W), r = (int)(s >> 16) / SPOT_H;
+            if (!(s & 1) && c >= hold.left && c < hold.right && r >= hold.top && r < hold.bottom) {
+                S.held[(size_t)r * cols + c] = s & 2 ? 2 : 1;
+                S.heldAt = since ? since : now;
+                all++; plain += one_color(px, m.RowPitch, c * SPOT_W, r * SPOT_H);
+            } else S.spots[n++] = s;
         }
         S.spots.resize(n);
+        S.heldPlain = plain * 10 >= all * 8;
         if (S.heldAt) g_spotHolds++;
     }
-    for (uint32_t& s : S.spots) s &= ~1u;
+    for (uint32_t& s : S.spots) s &= ~3u;
     LONGLONG changed = take_spots(m, now);
     S.ctx->Unmap(S.look, 0);
     return changed;
@@ -1713,7 +1727,7 @@ static LONGLONG steady_copy(ID3D11Texture2D* tex, LONGLONG now) {
 
 // No next picture came: then what is held back is how the screen looks now.
 static bool held_due(LONGLONG now) {
-    if (!S.heldAt || now - S.heldAt < SPOT_WAIT || !S.look || S.seen.empty()) return false;
+    if (!S.heldAt || now - S.heldAt < SPOT_WAIT * (S.heldPlain ? 2 : 1) || !S.look || S.seen.empty()) return false;
     S.heldAt = 0;
     D3D11_MAPPED_SUBRESOURCE m{};
     if (FAILED(S.ctx->Map(S.look, 0, D3D11_MAP_READ, 0, &m))) { S.seen.clear(); return false; }
@@ -1845,7 +1859,7 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
         if (waitMs < timeout_ms) timeout_ms = (int)waitMs;
     }
     if (S.heldAt) {
-        LONGLONG w = (S.heldAt + SPOT_WAIT - now + HNS_PER_MS - 1) / HNS_PER_MS;
+        LONGLONG w = (S.heldAt + SPOT_WAIT * (S.heldPlain ? 2 : 1) - now + HNS_PER_MS - 1) / HNS_PER_MS;
         if (w < timeout_ms) timeout_ms = (int)w;
     }
     if (timeout_ms < 0) timeout_ms = 0;
