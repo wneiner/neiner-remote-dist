@@ -30,6 +30,13 @@ $a.add_Shown({$b.Show();$t.Start()});[Windows.Forms.Application]::Run($a)`
 			t.Fatal(err)
 		}
 		time.Sleep(5 * time.Second)
+		var busy []*exec.Cmd
+		for i := 0; i < 2*runtime.NumCPU(); i++ { // a PC that has its hands full
+			b := exec.Command("powershell", "-NoProfile", "-Command", "while($true){}")
+			b.Start()
+			busy = append(busy, b)
+		}
+		time.Sleep(3 * time.Second)
 		for _, sync := range []int{0, 1, 0, 1} {
 			done := make(chan struct{})
 			go func() {
@@ -37,7 +44,7 @@ $a.add_Shown({$b.Show();$t.Start()});[Windows.Forms.Application]::Run($a)`
 				runtime.LockOSThread()
 				defer native.Close()
 				native.PlaySync(sync)
-				open, n, bad, worst, box, col := false, 0, 0, 0, [4]int{}, 0
+				open, n, bad, worst, box, col, ctl := false, 0, 0, 0, [4]int{}, 0, 0
 				for t0 := time.Now(); time.Since(t0) < 6*time.Second; {
 					if !open {
 						if _, err := native.Open(0, 60, 4000, 1920, 1080); err != nil {
@@ -59,15 +66,22 @@ $a.add_Shown({$b.Show();$t.Start()});[Windows.Forms.Application]::Run($a)`
 						continue
 					}
 					n++
+					if x, _, _ := native.Look(205, 205, 405, 270, 200, 0, 0, 14); x == 405*270 {
+						ctl++ // it does look at the picture
+					}
 					if x, b, s := native.Look(205, 205, 405, 270, 0, 160, 0, 14); x > 0 {
 						if bad++; x > worst {
 							worst, box, col = x, b, s
 						}
 					}
 				}
-				t.Logf("see-through %s, moving %s, waiting %d: %d of %d pictures torn, worst %d dots in %v, %06x; %s", c.see, c.move, sync, bad, n, worst, box, col, native.Status())
+				t.Logf("see-through %s, moving %s, waiting %d: %d of %d pictures torn (%d looked at), worst %d dots in %v, %06x; %s", c.see, c.move, sync, bad, n, ctl, worst, box, col, native.Status())
 			}()
 			<-done
+		}
+		for _, b := range busy {
+			b.Process.Kill()
+			b.Wait()
 		}
 		p.Process.Kill()
 		p.Wait()
