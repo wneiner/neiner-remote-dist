@@ -174,19 +174,19 @@ func AudioOpen(kbps int) error {
 	return nil
 }
 
-// AudioRead returns one 10 ms Opus packet, nil on timeout, an empty one for 10 ms of silence that needn't be sent.
-func AudioRead(buf []byte, timeoutMs int) ([]byte, error) {
+// AudioRead returns one 10 ms Opus packet, nil on timeout, or how many packets of silence went by that needn't be sent.
+func AudioRead(buf []byte, timeoutMs int) (pkt []byte, silent int, err error) {
 	n := C.nr_audio_read((*C.uint8_t)(unsafe.Pointer(&buf[0])), C.int(len(buf)), C.int(timeoutMs))
-	if n == -100 {
-		return buf[:0], nil
+	if n < -100 {
+		return nil, int(-100 - n), nil
 	}
 	if n < 0 {
-		return nil, errors.New("audio device lost")
+		return nil, 0, errors.New("audio device lost")
 	}
 	if n == 0 {
-		return nil, nil
+		return nil, 0, nil
 	}
-	return buf[:n], nil
+	return buf[:n], 0, nil
 }
 
 func AudioClose() { C.nr_audio_close() }

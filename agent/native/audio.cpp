@@ -166,6 +166,17 @@ extern "C" int nr_audio_read(uint8_t* out, int cap, int timeout_ms) {
             // Loopback delivers nothing while the PC is silent. Keep the RTP clock moving with
             // 10 ms of silence per 10 ms of wall time once nothing arrived for 30 ms.
             ULONGLONG now = GetTickCount64();
+            if (A.quiet > 20 && A.pcm.empty()) {     // silence that lasts: look fifty times a second, and count what went by
+                int due = (int)((now - A.lastData) / 10) - 2;
+                if (due <= 0) {
+                    if ((int)(now - start) >= timeout_ms) return 0;
+                    Sleep(20);
+                    continue;
+                }
+                if (due > 50) { A.lastData = now - 30; due = 1; }
+                if (A.quiet / 40 == (A.quiet + due) / 40) { A.quiet += due; A.lastData += due * 10; return -100 - due; }
+                if (due > 1) { A.quiet += 40 - A.quiet % 40 - 1; A.lastData += (due - 1) * 10; return -100 - (due - 1); } // the next one goes out
+            }
             if (now - A.lastData >= 30) {
                 A.pcm.insert(A.pcm.end(), FRAME, 0.0f);
                 A.lastData += 10;
@@ -173,7 +184,7 @@ extern "C" int nr_audio_read(uint8_t* out, int cap, int timeout_ms) {
                 continue;
             }
             if ((int)(now - start) >= timeout_ms) return 0;
-            Sleep(A.quiet > 20 ? 8 : 3);
+            Sleep(3);
             continue;
         }
         A.lastData = GetTickCount64();
@@ -187,7 +198,7 @@ extern "C" int nr_audio_read(uint8_t* out, int cap, int timeout_ms) {
     bool sound = false;
     for (size_t i = 0; i < FRAME && !sound; i++) sound = A.pcm[i] != 0.0f;
     if (sound) A.quiet = 0;
-    else if (++A.quiet > 20 && A.quiet % 40) { A.pcm.erase(A.pcm.begin(), A.pcm.begin() + FRAME); return -100; }
+    else if (++A.quiet > 20 && A.quiet % 40) { A.pcm.erase(A.pcm.begin(), A.pcm.begin() + FRAME); return -101; }
     int len = opus_encode_float(A.enc, A.pcm.data(), 480, out, cap);
     A.pcm.erase(A.pcm.begin(), A.pcm.begin() + FRAME);
     return len < 0 ? 0 : len;

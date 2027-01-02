@@ -104,8 +104,8 @@ func (x *sharpSender) reset(w, h int) {
 	x.s.broadcast(map[string]any{"t": "tiles", "w": w, "h": h, "size": native.TileSize, "g": x.gen.Add(1)})
 }
 
-// tick runs on the video thread after every capture attempt.
-func (x *sharpSender) tick(now time.Time) {
+// tick runs on the video thread after every capture attempt, and says whether it has work in hand.
+func (x *sharpSender) tick(now time.Time) bool {
 	if x.restart.Load() {
 		x.reset(x.w, x.h)
 	}
@@ -132,23 +132,25 @@ func (x *sharpSender) tick(now time.Time) {
 	}
 	dt := now.Sub(x.last)
 	if dt < sharpEvery {
-		return
+		return false
 	}
 	x.last = now
 	on, clear := x.viewers()
 	if on == 0 {
-		return
+		return false
 	}
 	// Use at most 60% of what the connection can take, saved up for no more than a quarter second.
 	rate := float64(x.s.target.Load()) * 1000 / 8 * 0.6
 	x.credit += rate*min(dt.Seconds(), 0.25) - float64(x.spent.Swap(0))
 	x.credit = min(x.credit, rate/4)
 	if x.credit < 0 || !clear || len(x.jobs) == cap(x.jobs) || x.s.wcBacklog() > rateSlackMs {
-		return
+		return false
 	}
 	if tiles := native.SharpNext(sharpStillMs, 16); len(tiles) > 0 {
 		x.jobs <- sharpJob{x.gen.Load(), tiles}
+		return true
 	}
+	return len(x.again) > 0
 }
 
 func (x *sharpSender) encode() {

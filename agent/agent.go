@@ -860,7 +860,7 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 		held = time.Now()
 		wait := 20 // Windows says at once when something changes; this is only how often we look around in between
 		if held.Sub(moved) > 2*time.Second {
-			wait = 50
+			wait = 100
 		}
 		pkt, _, err := native.Frame(wait)
 		if err != nil {
@@ -869,7 +869,9 @@ func (s *Streamer) encodeLoop(stop chan struct{}, info native.Info, startKbps in
 			return
 		}
 		now := time.Now()
-		s.sharp.tick(now) // before the frame goes out: changed parts drop their exact pixels first
+		if s.sharp.tick(now) { // before the frame goes out: changed parts drop their exact pixels first
+			moved = now
+		}
 		if pkt != nil {
 			// Advance the RTP clock by the real elapsed time (empty payload = SkipSamples),
 			// then send the frame stamped "now".
@@ -985,11 +987,14 @@ func (s *Streamer) audioLoop(stop, prev, done chan struct{}) {
 				return
 			default:
 			}
-			pkt, err := native.AudioRead(buf, 50)
+			pkt, silent, err := native.AudioRead(buf, 50)
 			if err != nil {
 				say(fmt.Sprintf("audio: %v (reopening)", err))
 				time.Sleep(500 * time.Millisecond)
 				break
+			}
+			if silent > 0 { // nothing goes out, but the clock of the sound goes on
+				s.audio.WriteSample(media.Sample{Duration: time.Duration(silent) * 10 * time.Millisecond})
 			}
 			if pkt != nil {
 				s.audio.WriteSample(media.Sample{Data: pkt, Duration: 10 * time.Millisecond})
