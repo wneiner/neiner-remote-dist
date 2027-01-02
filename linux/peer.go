@@ -217,6 +217,9 @@ func newAPI(tw *twice, way *follow) (*webrtc.API, error) {
 	se := webrtc.SettingEngine{}
 	se.SetICETimeouts(5*time.Second, 25*time.Second, 1*time.Second) // gone for good only after half a minute: see follow.go
 	se.SetICEBindingRequestHandler(way.asked)
+	// It asks five times a second on every way, and by default gives each up after seven times. When a line drops for a few
+	// seconds the search begins while it's still dead, so it has to go on for longer than that.
+	se.SetICEMaxBindingRequests(60)
 	se.SetSTUNGatherTimeout(1500 * time.Millisecond)
 	// Browsers hide their local address, so their best path always counts as "reflexive", and by
 	// default the library sits on such a path for a full second in case a nicer one turns up.
