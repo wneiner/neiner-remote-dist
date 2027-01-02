@@ -1746,9 +1746,15 @@ extern "C" int nr_frame(int timeout_ms, uint8_t** data, int* len, int* key) {
             tex->Release();
         }
     }
-    if (res) res->Release();
+    IDXGIResource* res2 = res;
     if (fresh) { S.changedPx = (LONGLONG)S.texW * S.texH; note_changes(fi, now); unsettle(S.changedPx); S.perf[0] += fi.AccumulatedFrames; S.perf[1]++; }
     if (fresh && g_sync.load() == 1) finish_copy();
+    if (fresh && g_sync.load() > 1) {          // look again a little later, with the frame still held
+        finish_copy(); Sleep(g_sync.load());
+        ID3D11Texture2D* t2 = nullptr;
+        if (res2 && SUCCEEDED(res2->QueryInterface(IID_PPV_ARGS(&t2)))) { S.ctx->CopyResource(S.bgra, t2); t2->Release(); finish_copy(); }
+    }
+    SafeRelease(res2);
     S.dup->ReleaseFrame();
     S.perf[5] += (double)(now_hns() - now) / HNS_PER_MS;
 

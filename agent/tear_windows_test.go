@@ -46,7 +46,10 @@ Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllI
 for($i=0;$i -lt 90;$i++){$h=[W]::FindWindow('Chrome_WidgetWin_1','nrtear');if($h -ne [IntPtr]::Zero){break};Start-Sleep 1};Start-Sleep 8;[void][W]::SetWindowPos($h,[IntPtr](-1),150,120,640,520,0x40);"window $h"
 Set-Content "$env:TEMP\nrtear.txt" "$h"
 $a=New-Object Windows.Forms.Form;$a.StartPosition='Manual';$a.SetBounds(40,40,900,690);$a.BackColor=[Drawing.Color]::FromArgb(33,33,33);$a.Text='behind'
-$t=New-Object Windows.Forms.Timer;$t.Interval=700;$t.add_Tick({$a.WindowState=if($a.WindowState -eq 'Normal'){'Minimized'}else{'Normal'}});$a.add_Shown({$t.Start()});[Windows.Forms.Application]::Run($a)`)
+$t=New-Object Windows.Forms.Timer;$t.Interval=700;$t.add_Tick({$a.WindowState=if($a.WindowState -eq 'Normal'){'Minimized'}else{'Normal'}});$a.add_Shown({$t.Start()});
+$fs=@();$k=0;foreach($q in 0..3){$f=New-Object Windows.Forms.Form;$f.StartPosition='Manual';$f.SetBounds(20+40*$q,60+60*$q,820,300);$f.BackColor=[Drawing.Color]::FromArgb(33,33,33);$f.Text="b$q";$f.Show();$fs+=$f}
+$u=New-Object Windows.Forms.Timer;$u.Interval=15;$u.add_Tick({$script:k++;$n=0;foreach($f in $fs){$n++;$f.Top=100+50*$n+[int](60*[Math]::Sin($script:k/5+$n))}});$u.Start()
+[Windows.Forms.Application]::Run($a)`)
 	mark := filepath.Join(os.Getenv("TEMP"), "nrtear.txt")
 	os.Remove(mark)
 	behind.Start()
@@ -67,14 +70,14 @@ $t=New-Object Windows.Forms.Timer;$t.Interval=700;$t.add_Tick({$a.WindowState=if
 			busy = append(busy, c)
 		}
 		time.Sleep(3 * time.Second)
-		for mode, name := range []string{"as it is", "waiting", "gdi"} {
+		for mode, name := range []string{"as it is", "waiting", "3 ms", "8 ms", "16 ms", "gdi"} {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
 				runtime.LockOSThread()
 				defer native.Close()
-				native.PlaySync(mode & 1)
-				if mode == 2 {
+				native.PlaySync([]int{0, 1, 3, 8, 16, 0}[mode])
+				if mode == 5 {
 					native.PlayMute(1)
 					defer native.PlayMute(0)
 				}
@@ -82,7 +85,7 @@ $t=New-Object Windows.Forms.Timer;$t.Interval=700;$t.add_Tick({$a.WindowState=if
 				open, n := false, 0
 				seen := map[string]int{}
 				var last []byte
-				for t0 := time.Now(); time.Since(t0) < 15*time.Second; {
+				for t0 := time.Now(); time.Since(t0) < 11*time.Second; {
 					if !open {
 						if _, err := native.Open(0, 60, 4000, 1920, 1080); err != nil {
 							time.Sleep(50 * time.Millisecond)
